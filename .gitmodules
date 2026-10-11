@@ -1,0 +1,3 @@
+[submodule "litellm-proxy"]
+	path = litellm-proxy
+	url = https://github.com/tamB2203579/litellm-proxy.git
