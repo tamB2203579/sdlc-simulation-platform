@@ -11,22 +11,16 @@ interface ScrollHintProps {
 
 /**
  * Faint "Scroll down" cue pinned to the bottom of the hero. Clicking it jumps
- * to the workspace; it fades out once the user starts scrolling.
+ * to the target; it fades out once the user starts scrolling.
  */
 export function ScrollHint({ targetId }: ScrollHintProps) {
   const [hidden, setHidden] = useState(false);
 
   useEffect(() => {
-    const scroller = document.scrollingElement ?? document.documentElement;
-    const onScroll = () => setHidden((scroller.scrollTop ?? 0) > 40);
-    // the snap container is the nearest scrollable ancestor (document here)
-    const el = document.querySelector<HTMLElement>(".snap-y");
-    const target = el ?? window;
-    const handler = () =>
-      setHidden((el ? el.scrollTop : window.scrollY) > 40);
-    target.addEventListener("scroll", handler, { passive: true });
+    const onScroll = () => setHidden(window.scrollY > 40);
+    window.addEventListener("scroll", onScroll, { passive: true });
     onScroll();
-    return () => target.removeEventListener("scroll", handler);
+    return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
   function scrollToTarget() {

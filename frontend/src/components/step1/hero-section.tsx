@@ -7,17 +7,18 @@ import { SparklesIcon } from "lucide-react";
  */
 export function HeroSection() {
   return (
-    <div className="grid items-center gap-10 lg:grid-cols-2">
+    <div className="grid items-center gap-10 lg:grid-cols-[1.1fr_0.9fr]">
       <div className="space-y-6">
         <span className="animate-fade-up inline-flex items-center gap-2 rounded-full border border-border bg-card/70 px-3 py-1 font-mono text-xs text-muted-foreground backdrop-blur">
           <SparklesIcon className="size-3.5 text-brand-secondary" />
           Multi-agent requirements engineering
         </span>
 
-        <h1 className="animate-fade-up delay-100 font-heading text-5xl font-extrabold leading-[1.03] tracking-tight sm:text-6xl">
-          From Simple Ideas to
-          <br />
-          <span className="text-gradient-brand">Software Reality</span>
+        <h1 className="animate-fade-up delay-100 font-heading text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-5xl">
+          <span className="block sm:whitespace-nowrap">
+            From Simple Ideas to
+          </span>
+          <span className="block text-gradient-brand">Software Reality</span>
         </h1>
 
         <p className="animate-fade-up delay-200 font-heading text-lg font-semibold text-foreground sm:text-xl">
