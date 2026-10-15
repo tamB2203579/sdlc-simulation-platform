@@ -1,40 +1,53 @@
 import Image from "next/image";
+import { SparklesIcon } from "lucide-react";
 
 /**
- * Top hero panel. On first load this fills the viewport; the workflow +
- * specification panels sit below and are revealed on scroll.
+ * Top hero panel. Fills the viewport on first load; the workspace sits below
+ * and is revealed on scroll.
  */
 export function HeroSection() {
   return (
-    <section className="rounded-3xl border border-border/60 bg-gradient-to-br from-accent/60 via-card to-card p-8 shadow-sm sm:p-12">
-      <div className="grid items-center gap-8 lg:grid-cols-2">
-        <div className="space-y-5">
-          <h1 className="font-heading text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-5xl">
-            From Simple Ideas to
-            <br />
-            <span className="text-gradient-brand">Software Reality</span>
-          </h1>
-          <p className="font-heading text-lg font-semibold text-foreground sm:text-xl">
-            Autonomous Multi-Agent SDLC Specification Engine
-          </p>
-          <p className="max-w-md text-balance text-muted-foreground">
-            Simulate stakeholder dynamics through multi-agent interactions to
-            resolve requirement trade-offs and deliver verified software
-            specifications.
-          </p>
-        </div>
+    <div className="grid items-center gap-10 lg:grid-cols-2">
+      <div className="space-y-6">
+        <span className="animate-fade-up inline-flex items-center gap-2 rounded-full border border-border bg-card/70 px-3 py-1 font-mono text-xs text-muted-foreground backdrop-blur">
+          <SparklesIcon className="size-3.5 text-brand-secondary" />
+          Multi-agent requirements engineering
+        </span>
 
-        <div className="rounded-2xl border border-border/60 bg-card p-6 shadow-sm">
+        <h1 className="animate-fade-up delay-100 font-heading text-5xl font-extrabold leading-[1.03] tracking-tight sm:text-6xl">
+          From Simple Ideas to
+          <br />
+          <span className="text-gradient-brand">Software Reality</span>
+        </h1>
+
+        <p className="animate-fade-up delay-200 font-heading text-lg font-semibold text-foreground sm:text-xl">
+          Autonomous Multi-Agent SDLC Specification Engine
+        </p>
+
+        <p className="animate-fade-up delay-200 max-w-md text-pretty leading-relaxed text-muted-foreground">
+          Simulate stakeholder dynamics through multi-agent interactions to
+          resolve requirement trade-offs and deliver verified software
+          specifications.
+        </p>
+      </div>
+
+      <div className="animate-fade-up delay-300 relative">
+        {/* soft brand glow */}
+        <div
+          aria-hidden
+          className="bg-gradient-brand absolute inset-6 -z-10 rounded-[2rem] opacity-20 blur-3xl"
+        />
+        <div className="rounded-3xl border border-border/60 bg-card/80 p-8 shadow-xl shadow-brand-primary/5 backdrop-blur">
           <Image
             src="/agora-logo.jpg"
             alt="Multi-agent SDLC simulation"
             width={560}
             height={380}
-            className="mx-auto h-auto w-full max-w-md object-contain"
+            className="mx-auto h-auto w-full max-w-md object-contain mix-blend-multiply dark:mix-blend-normal"
             priority
           />
         </div>
       </div>
-    </section>
+    </div>
   );
 }

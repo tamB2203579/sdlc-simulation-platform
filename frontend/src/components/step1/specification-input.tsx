@@ -73,7 +73,7 @@ export function SpecificationInput() {
   }
 
   return (
-    <Card className="h-full p-6">
+    <Card className="flex h-full flex-col gap-0 overflow-hidden p-6">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
@@ -83,7 +83,7 @@ export function SpecificationInput() {
           </h2>
         </div>
         <Badge className="gap-1.5 bg-brand-secondary/15 text-brand-secondary">
-          <span className="size-1.5 rounded-full bg-brand-secondary" />
+          <span className="size-1.5 animate-pulse rounded-full bg-brand-secondary" />
           <span className="font-mono text-xs">Ready for Stream</span>
         </Badge>
       </div>
@@ -105,18 +105,22 @@ export function SpecificationInput() {
         value={description}
         onChange={(e) => setDescription(e.target.value)}
         placeholder="Describe your initial idea of your product..."
-        className="mt-2 min-h-32 resize-none font-mono text-sm"
+        className="mt-2 h-28 min-h-0 flex-none resize-none bg-muted/40 font-mono text-sm"
         disabled={isSubmitting}
       />
 
       {/* Attachments */}
-      <p className="mt-6 font-mono text-xs tracking-wider text-muted-foreground">
-        ATTACH SOURCE MATERIALS
+      <p className="mt-5 flex-none font-mono text-xs uppercase tracking-widest text-muted-foreground">
+        Attach source materials
       </p>
 
-      <div className="mt-2 space-y-3">
+      <div className="mt-2 flex min-h-0 flex-1 flex-col gap-3">
         {files.length === 0 ? (
-          <FileDropzone onFilesAccepted={addFiles} disabled={isSubmitting} />
+          <FileDropzone
+            onFilesAccepted={addFiles}
+            disabled={isSubmitting}
+            className="flex-1"
+          />
         ) : (
           <>
             <FileDropzone
@@ -124,12 +128,12 @@ export function SpecificationInput() {
               onFilesAccepted={addFiles}
               disabled={isSubmitting}
               trailing={
-                <Badge className="bg-brand-secondary/15 font-mono text-xs text-brand-secondary">
+                <Badge className="shrink-0 bg-brand-secondary/15 font-mono text-xs text-brand-secondary">
                   {files.length} File{files.length > 1 ? "s" : ""} Attached
                 </Badge>
               }
             />
-            <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
+            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
               {files.map((file) => (
                 <AttachedFileRow
                   key={fileKey(file)}
@@ -147,7 +151,7 @@ export function SpecificationInput() {
         type="button"
         onClick={handleSubmit}
         disabled={!canSubmit}
-        className="mt-6 h-12 w-full justify-between bg-gradient-brand font-mono text-base text-white hover:opacity-95 disabled:bg-none disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
+        className="mt-5 h-12 w-full flex-none justify-between bg-gradient-brand font-mono text-base text-white shadow-md shadow-brand-primary/20 transition-all hover:shadow-lg hover:brightness-105 disabled:bg-none disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none"
       >
         <span className="flex items-center gap-2">
           {isSubmitting ? (

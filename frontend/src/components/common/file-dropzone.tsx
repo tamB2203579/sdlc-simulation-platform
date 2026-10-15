@@ -20,6 +20,8 @@ interface FileDropzoneProps {
   /** Trailing adornment for the compact variant (e.g. a count badge). */
   trailing?: React.ReactNode;
   disabled?: boolean;
+  /** Extra classes for the root element (e.g. to let it grow). */
+  className?: string;
 }
 
 /**
@@ -32,6 +34,7 @@ export function FileDropzone({
   variant = "empty",
   trailing,
   disabled = false,
+  className,
 }: FileDropzoneProps) {
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -93,6 +96,7 @@ export function FileDropzone({
           "flex items-center gap-3 rounded-lg border border-dashed px-4 py-3 transition-colors",
           isDragging ? "border-primary bg-accent/50" : "border-border",
           disabled && "opacity-60",
+          className,
         )}
       >
         {hiddenInput}
@@ -128,9 +132,12 @@ export function FileDropzone({
       onDragOver={handleDragOver}
       onDragLeave={() => setIsDragging(false)}
       className={cn(
-        "flex cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border border-dashed px-6 py-10 text-center transition-colors",
-        isDragging ? "border-primary bg-accent/50" : "border-border hover:bg-accent/30",
+        "flex min-h-40 cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border border-dashed px-6 py-10 text-center transition-colors",
+        isDragging
+          ? "border-primary bg-accent/50"
+          : "border-border hover:border-primary/50 hover:bg-accent/30",
         disabled && "cursor-not-allowed opacity-60",
+        className,
       )}
     >
       {hiddenInput}
