@@ -38,3 +38,10 @@ yarn-error.log*
 .idea/
 *.swp
 *.swo
+
+# Logs
+backend/logs
+
+# Agent configuration
+.claude
+.codegraph

@@ -1,7 +1,7 @@
 {
-  "name": "LVTN",
+  "name": "Agora",
   "version": "0.1.0",
-  "description": "none",
+  "description": "Autonomous multi-agent SDLC simulation platform for software requirements specification",
   "scripts": {
     "setup": "npm install && cd frontend && npm install",
     "setup:backend": "cd backend && uv sync",
