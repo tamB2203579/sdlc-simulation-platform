@@ -1,7 +1,7 @@
 [project]
-name = "lvtn-backend"
+name = "agora-backend"
 version = "0.1.0"
-description = "LVTN Backend API"
+description = "Agora Backend API"
 requires-python = ">=3.11,<3.12"
 
 dependencies = [
@@ -18,4 +18,11 @@ dependencies = [
     "chardet>=5.0.0",
     "python-dotenv>=1.0.0",
     "pydantic>=2.0.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+filterwarnings = [
+    "ignore::DeprecationWarning:zep_cloud.*",
+    "ignore:invalid escape sequence.*:DeprecationWarning",
 ]
