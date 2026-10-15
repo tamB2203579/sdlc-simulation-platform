@@ -4,8 +4,9 @@
 > **Scope of this plan:** the Input Ingestion slice of the platform — frontend scaffolding
 > (TS-03), the intake/home screen + upload-to-project wiring (TS-04), multi-format document
 > readers (TS-05), and text cleaning + semantic chunking (TS-06).
-> **STATUS: plan approved (2026-10-16). TS-03 ✅ and TS-04 ✅ complete (committed). TS-05/06 next.**
-> Decisions locked: PyMuPDF (PDF) + python-docx (docx) for TS-05; brand = Agora.
+> **STATUS: plan approved (2026-10-16). TS-03 ✅ TS-04 ✅ TS-05 ✅ TS-06 ✅ complete (committed).**
+> Decisions locked: PyMuPDF (PDF) + python-docx (docx); brand = Agora; commits carry no
+> Claude attribution (per user, 2026-10-16).
 
 ---
 
@@ -186,10 +187,18 @@ Frontend:
 
 ---
 
-### TS-05 — Multi-format document readers
-**Goal:** robust readers for **PDF, Word, Markdown, Text** with UTF-8 detection and corrupt-file
-handling. Reference: **CatRAG** patterns; implement with **PyMuPDF** (PDF) + **python-docx**
-(docx).
+### TS-05 — Multi-format document readers  ✅ DONE (2026-10-16)
+**As-built:** `services/document_parser/` package — `base.py` (`ParsedDocument`, `BaseReader`),
+`pdf_reader.py` (PyMuPDF / `import pymupdf`; handles encrypted + scanned-image PDFs),
+`docx_reader.py` (python-docx; paragraphs + tables), `text_reader.py` (txt/md with
+UTF-8-sig → charset-normalizer → chardet → lossy-UTF-8 detection), `factory.py`
+(`parse_document(path)` dispatch by extension), `errors.py` (typed
+`UnsupportedFormatError` / `CorruptedFileError` / `EmptyDocumentError`). Dep added:
+`python-docx`. Tests: `tests/test_document_parser.py`. Borrowed CatRAG's UTF-8 handling.
+
+**Original plan:** robust readers for **PDF, Word, Markdown, Text** with UTF-8 detection and
+corrupt-file handling. Reference: **CatRAG** patterns; implement with **PyMuPDF** (PDF) +
+**python-docx** (docx).
 
 Steps:
 1. Fetch & analyze CatRAG parser/chunking/cleaning code (post-approval).
@@ -211,9 +220,19 @@ inputs raise typed errors (no crashes); tests green.
 
 ---
 
-### TS-06 — Preprocessing & semantic chunking
-**Goal:** clean raw text (strip junk/control chars, normalize whitespace/unicode) and split into
-overlapping chunks ready for the LLM/ontology stage.
+### TS-06 — Preprocessing & semantic chunking  ✅ DONE (2026-10-16)
+**As-built:** `services/text_processor/` — `cleaner.py` (`clean_text`: NFC normalize, unify
+newlines, strip Unicode control/format chars by category [language-agnostic, keeps Vietnamese],
+de-hyphenate PDF line-wraps, collapse whitespace; idempotent) and `chunker.py` (`chunk_text` →
+`Chunk{index,text,char_count,source}`: dependency-free recursive splitter paragraph→line→
+sentence→word→char + overlapping merge, size/overlap from `Config` 500/50, injectable).
+`services/ingestion_pipeline.py` (`ingest_file` = parse→clean→chunk → `IngestionResult`).
+Tests: `tests/test_text_processor.py`. Kept case/punctuation (LLM stage) unlike CatRAG's
+lowercase+strip (embedding stage). NOTE: char spans dropped as unreliable after cleaning; chunks
+keyed by `index` — add spans later if traceability needs them.
+
+**Original plan:** clean raw text (strip junk/control chars, normalize whitespace/unicode) and
+split into overlapping chunks ready for the LLM/ontology stage.
 
 Steps:
 1. `services/text_processor/cleaner.py`:
