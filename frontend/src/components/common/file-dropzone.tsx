@@ -106,7 +106,7 @@ export function FileDropzone({
           <button
             type="button"
             onClick={openPicker}
-            className="font-medium text-primary underline underline-offset-2"
+            className="font-medium text-primary hover:underline"
           >
             browse
           </button>{" "}
@@ -146,7 +146,7 @@ export function FileDropzone({
       </span>
       <p className="font-mono text-sm text-foreground">
         Drag &amp; drop files about your desired product or{" "}
-        <span className="font-medium text-primary underline underline-offset-2">
+        <span className="font-medium text-primary hover:underline">
           click to browse files
         </span>
       </p>

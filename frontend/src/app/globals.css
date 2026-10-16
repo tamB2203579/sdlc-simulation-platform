@@ -11,9 +11,9 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-sans), var(--font-sans-fallback);
-  --font-mono: var(--font-mono), var(--font-mono-fallback);
-  --font-heading: var(--font-heading), var(--font-heading-fallback);
+  --font-sans: var(--font-geist-sans), var(--font-sans-fallback);
+  --font-mono: var(--font-jetbrains-mono), var(--font-mono-fallback);
+  --font-heading: var(--font-plus-jakarta), var(--font-heading-fallback);
   /* Raw brand colors → bg-brand-primary / text-brand-secondary / ... */
   --color-brand-primary: var(--brand-primary);
   --color-brand-secondary: var(--brand-secondary);
@@ -63,7 +63,7 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground font-sans;
   }
   html {
     @apply font-sans;
@@ -80,6 +80,17 @@
     background-clip: text;
     -webkit-background-clip: text;
     color: transparent;
+  }
+
+  /* Dotted-grid canvas backdrop for the knowledge-graph view. */
+  .graph-dotgrid {
+    background-color: var(--card);
+    background-image: radial-gradient(
+      color-mix(in oklab, var(--muted-foreground) 35%, transparent) 1px,
+      transparent 1px
+    );
+    background-size: 22px 22px;
+    background-position: -1px -1px;
   }
 
   /* Soft page backdrop: subtle brand-tinted radial washes. */
@@ -149,3 +160,16 @@
     animation: none;
   }
 }
+
+/* Step 1 Workspace sliding layout track: pushes workbench in from the right edge */
+@media (min-width: 1024px) {
+  .workspace-track-workbench {
+    transform: translate3d(calc(-60% - 0.625rem), 0, 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workspace-track-workbench {
+    transition: none !important;
+  }
+}
+

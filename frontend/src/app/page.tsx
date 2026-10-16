@@ -1,8 +1,8 @@
 import { SiteHeader } from "@/components/common/site-header";
 import { ScrollHint } from "@/components/common/scroll-hint";
-import { HeroSection } from "@/components/step1/hero-section";
-import { WorkflowPanel } from "@/components/step1/workflow-panel";
-import { SpecificationInput } from "@/components/step1/specification-input";
+import { HeroSection } from "@/components/home/hero-section";
+import { WorkflowPanel } from "@/components/home/workflow-panel";
+import { SpecificationInput } from "@/components/home/specification-input";
 
 const WORKSPACE_ID = "workspace";
 
