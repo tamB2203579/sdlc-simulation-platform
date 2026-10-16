@@ -1,39 +1,63 @@
 /**
- * Project + graph endpoints.
+ * Project + ontology endpoints (Step 1: ingestion + ontology generation).
  *
- * NOTE: these call the backend REST API that is delivered in TS-04/TS-08:
- *   POST   /api/projects                 → create project from brief + files
- *   GET    /api/projects/:id             → project metadata/status
- *   GET    /api/projects/:id/graph       → { nodes, edges }
- * The client is written against that contract so the UI can be built against
- * it; it will light up as soon as the endpoints exist.
+ * Backend contract (file-based persistence):
+ *   POST   /api/graph/ontology/generate  → create project, extract text, generate ontology
+ *   GET    /api/graph/project/:id         → project metadata/status
+ *   GET    /api/graph/project/list        → all projects
+ *   DELETE /api/graph/project/:id         → delete a project
+ * Responses are wrapped in a { success, data } envelope which is unwrapped here.
  */
 
-import { apiFetch } from "@/api/client";
-import type { CreateProjectInput, GraphData, Project } from "@/lib/types";
+import { apiFetch, ApiError } from "@/api/client";
+import type { CreateProjectInput, Project } from "@/lib/types";
 
-/** Create a new project from a text brief and optional uploaded documents. */
-export function createProject({
+/** Backend { success, data } response envelope. */
+interface ApiEnvelope<T> {
+  success: boolean;
+  data?: T;
+  error?: string;
+}
+
+/** Unwrap a { success, data } envelope, throwing ApiError on failure. */
+function unwrap<T>(envelope: ApiEnvelope<T>): T {
+  if (!envelope.success || envelope.data === undefined) {
+    throw new ApiError(envelope.error || "Request failed", 0, envelope);
+  }
+  return envelope.data;
+}
+
+/**
+ * Create a new project from a text brief and uploaded documents, generating
+ * its ontology. The brief maps to the backend's `simulation_requirement`.
+ */
+export async function createProject({
   description,
   files,
 }: CreateProjectInput): Promise<Project> {
   const form = new FormData();
-  form.append("description", description);
+  form.append("simulation_requirement", description);
   for (const file of files) {
     form.append("files", file);
   }
-  return apiFetch<Project>("/api/projects", {
-    method: "POST",
-    formData: form,
-  });
+  const envelope = await apiFetch<ApiEnvelope<Project>>(
+    "/api/graph/ontology/generate",
+    { method: "POST", formData: form },
+  );
+  return unwrap(envelope);
 }
 
 /** Fetch a single project's metadata and status. */
-export function getProject(projectId: string): Promise<Project> {
-  return apiFetch<Project>(`/api/projects/${projectId}`);
+export async function getProject(projectId: string): Promise<Project> {
+  const envelope = await apiFetch<ApiEnvelope<Project>>(
+    `/api/graph/project/${projectId}`,
+  );
+  return unwrap(envelope);
 }
 
-/** Fetch the knowledge-graph nodes and edges for a project. */
-export function getProjectGraph(projectId: string): Promise<GraphData> {
-  return apiFetch<GraphData>(`/api/projects/${projectId}/graph`);
+/** Delete a project and its files. */
+export async function deleteProject(projectId: string): Promise<void> {
+  await apiFetch<ApiEnvelope<unknown>>(`/api/graph/project/${projectId}`, {
+    method: "DELETE",
+  });
 }

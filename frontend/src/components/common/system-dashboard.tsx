@@ -1,0 +1,101 @@
+"use client";
+
+/**
+ * Dark console panel streaming build/system events for the active phase.
+ * Mono log lines with severity dots; auto-scrolls to the newest line and
+ * provides a trash control to clear the buffer.
+ */
+
+import { useEffect, useRef } from "react";
+import { Trash2, Zap } from "lucide-react";
+import { cn } from "@/lib/utils";
+
+export interface LogLine {
+  id: string;
+  time: string;
+  level: "info" | "success" | "warn";
+  message: string;
+}
+
+const LEVEL_DOT: Record<LogLine["level"], string> = {
+  info: "bg-sky-400",
+  success: "bg-emerald-400",
+  warn: "bg-amber-400",
+};
+
+interface SystemDashboardProps {
+  logs: LogLine[];
+  onClear: () => void;
+  title?: string;
+  className?: string;
+}
+
+export function SystemDashboard({
+  logs,
+  onClear,
+  title = "SYSTEM DASHBOARD",
+  className,
+}: SystemDashboardProps) {
+  const logContainerRef = useRef<HTMLDivElement>(null);
+
+  // Auto-scroll to the latest log entry whenever `logs` updates
+  useEffect(() => {
+    const el = logContainerRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [logs]);
+
+  return (
+    <section
+      className={cn(
+        "overflow-hidden rounded-xl border border-slate-800 bg-[#070d19] text-slate-200 shadow-inner",
+        className,
+      )}
+    >
+      <header className="flex items-center justify-between border-b border-white/10 px-4 py-2.5">
+        <div className="flex items-center gap-2">
+          <Zap className="size-4 text-sky-400" aria-hidden />
+          <span className="font-mono text-xs font-semibold tracking-widest text-slate-300">
+            {title}
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={onClear}
+          aria-label="Clear console"
+          className="inline-flex size-7 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-white/10 hover:text-slate-200"
+        >
+          <Trash2 className="size-3.5" aria-hidden />
+        </button>
+      </header>
+
+      <div
+        ref={logContainerRef}
+        className="h-40 space-y-1.5 overflow-y-auto px-4 py-3 font-mono text-xs leading-relaxed"
+        role="log"
+        aria-live="polite"
+      >
+        {logs.length === 0 ? (
+          <p className="text-slate-500">— no events —</p>
+        ) : (
+          logs.map((line) => (
+            <div key={line.id} className="flex items-start gap-2.5">
+              <span className="shrink-0 tabular-nums text-slate-500">
+                {line.time}
+              </span>
+              <span
+                className={cn(
+                  "mt-1.5 size-1.5 shrink-0 rounded-full",
+                  LEVEL_DOT[line.level],
+                )}
+                aria-hidden
+              />
+              <span className="text-slate-300">{line.message}</span>
+            </div>
+          ))
+        )}
+      </div>
+    </section>
+  );
+}

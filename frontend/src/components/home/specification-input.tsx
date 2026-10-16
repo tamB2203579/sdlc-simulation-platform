@@ -17,8 +17,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { FileDropzone } from "@/components/common/file-dropzone";
 import { AttachedFileRow } from "@/components/common/attached-file-row";
-import { createProject } from "@/api/projects";
-import { ApiError } from "@/api/client";
 import { useProjectStore } from "@/stores/project-store";
 
 /** De-dupe key for an attached file. */
@@ -26,7 +24,7 @@ const fileKey = (f: File) => `${f.name}:${f.size}:${f.lastModified}`;
 
 export function SpecificationInput() {
   const router = useRouter();
-  const setCurrentProject = useProjectStore((s) => s.setCurrentProject);
+  const setPendingUpload = useProjectStore((s) => s.setPendingUpload);
 
   const [description, setDescription] = useState("");
   const [files, setFiles] = useState<File[]>([]);
@@ -53,23 +51,11 @@ export function SpecificationInput() {
     setFiles((prev) => prev.filter((f) => fileKey(f) !== fileKey(target)));
   }
 
-  async function handleSubmit() {
+  function handleSubmit() {
     if (!canSubmit) return;
     setIsSubmitting(true);
-    try {
-      const project = await createProject({ description, files });
-      setCurrentProject(project);
-      toast.success("Project created. Starting simulation…");
-      router.push(`/project/${project.project_id}`);
-    } catch (error) {
-      const message =
-        error instanceof ApiError
-          ? error.message
-          : "Something went wrong while creating the project.";
-      toast.error(message);
-    } finally {
-      setIsSubmitting(false);
-    }
+    setPendingUpload(files, description.trim());
+    router.push("/project/new");
   }
 
   return (
