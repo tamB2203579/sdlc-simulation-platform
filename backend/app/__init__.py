@@ -1,8 +1,4 @@
-"""Flask application factory.
-
-Wires configuration, CORS, the SQLite database, JSON error handlers, and the
-API blueprints together into an app instance.
-"""
+"""Flask application factory."""
 
 import os
 
@@ -11,7 +7,6 @@ from flask_cors import CORS
 from werkzeug.exceptions import HTTPException
 
 from app.config import Config
-from app.core.database import init_db
 from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -29,9 +24,6 @@ def create_app(config_object: type[Config] = Config) -> Flask:
     # Ensure runtime directories exist.
     os.makedirs(config_object.UPLOAD_FOLDER, exist_ok=True)
 
-    # Initialize the database schema.
-    init_db()
-
     _register_blueprints(app)
     _register_error_handlers(app)
 
@@ -44,11 +36,11 @@ def create_app(config_object: type[Config] = Config) -> Flask:
 
 
 def _register_blueprints(app: Flask) -> None:
-    from app.api.project_routes import project_bp
     from app.api.graph_routes import graph_bp
+    from app.api.project_routes import project_bp
 
-    app.register_blueprint(project_bp)
     app.register_blueprint(graph_bp)
+    app.register_blueprint(project_bp)
 
 
 def _register_error_handlers(app: Flask) -> None:
