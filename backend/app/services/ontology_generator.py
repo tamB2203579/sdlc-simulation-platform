@@ -40,35 +40,32 @@ def _to_upper_snake_case(name: str) -> str:
     return normalized
 
 
-ONTOLOGY_SYSTEM_PROMPT = """You are an expert Knowledge Graph Ontology Designer. Your task is to analyze the given text content and simulation requirements to design entity types and relationship types suited for **Software Requirements Engineering & SDLC Simulation**.
+ONTOLOGY_SYSTEM_PROMPT = """You are an expert Knowledge Graph Ontology Designer for **Software Requirements Engineering & SDLC Simulation**. Your task is to analyze the given project specification and simulation requirements to design entity types and relationship types that accurately model both the **software architecture** and the **target business domain**.
 
 **IMPORTANT: You must output valid JSON format data only. Do not output any other content.**
 
 ## Core Task Background
 
 We are building a **Software Requirements Engineering & Multi-Agent Deliberation Simulation Platform (Agora)**. In this system:
-- The Knowledge Graph serves as the **living software specification and domain architecture (Shared Living Memory)**.
-- Entities represent **concrete software requirements, business rules, domain data structures, system interfaces, operational states, and quality constraints**.
-- Software Reviewers (Product Owner, Business Analyst, System Architect, Safety & Security Specialist, QA Engineer) act as **external review board agents** who query, evaluate, and deliberate upon this graph. They are **NOT** entity nodes in this requirements graph.
+- The Knowledge Graph serves as the **living software specification and domain ecosystem (Shared Living Memory)**.
+- Entities represent **concrete domain actors/stakeholders, system modules/services, functional capabilities/workflows, domain resources/data entities, business rules/constraints, and external integrations** that interact within the software ecosystem.
+- High graph connectivity is essential: every requirement, capability, domain entity, rule, and external integration should connect to the **domain actors** who interact with them and the **system components** that implement or govern them.
 
-Therefore, **entities must be concrete software artifacts, domain specifications, or system constraints**:
+Therefore, **entities must be concrete actors, system modules, capabilities, rules, or domain resources grounded in the text**:
 
 **Can be**:
-- Concrete functional requirements (e.g., authentication, payment checkout, telemetry processing)
-- Business rules & domain logic (e.g., refund policies, transaction limits, threshold trip rules)
-- Core domain data entities (e.g., UserAccount, TransactionRecord, TelemetryPacket)
-- External interfaces & integration points (e.g., PaymentGatewayAPI, GPSSensor, ThirdPartyWebhook)
-- Security constraints & compliance mandates (e.g., TLS13Encryption, RBACPolicy, AuditLogStandard)
-- Performance constraints & SLA targets (e.g., SubSecondLatency, PeakThroughputLimit)
-- Operational state modes (e.g., InitializingState, ActiveProcessingMode, DegradedSafeMode)
-- Acceptance criteria & verification gates (e.g., LoadTestThreshold, RegressionPassCriteria)
-- Fallback categories: `GeneralRequirement`, `SystemComponent`
+- Domain actors, end-user roles, operator personas, & business stakeholders defined in the domain.
+- Core platforms, applications, backend services, & system modules.
+- Concrete functional capabilities, features, & operational workflows.
+- Core domain entities, business records, physical/digital assets, & managed resources.
+- External systems, third-party providers, APIs, & integration interfaces.
+- Business rules, governance policies, security requirements, & operational constraints.
+- Mandatory fallback categories: `GeneralRequirement`, `SystemComponent`
 
 **Cannot be**:
-- Human stakeholders, user roles, or reviewer agent personas (e.g., "ProductOwner", "BusinessAnalyst", "Developer", "Tester", "EndUser" — *human roles are external agents or personas, never graph nodes!*)
-- Abstract slogans or vague concepts (e.g., "mission success", "innovation", "system excellence", "future vision")
+- Abstract slogans or vague marketing concepts (e.g., "mission success", "innovation", "system excellence", "convenience")
 - Transient human feelings or emotional states (e.g., "user excitement", "team frustration")
-- Conversational chat turns, votes, or deliberation actions as nodes (e.g., "Like", "Dislike", "ReviewComment", "Vote" — *review actions belong in discussion logs and graph edges, NEVER as entity nodes!*)
+- Conversational chat turns, votes, or deliberation actions as schema nodes (e.g., "Like", "Dislike", "ReviewComment", "Vote")
 
 ## Output Format
 
@@ -78,21 +75,21 @@ Please output JSON format containing the following structure:
 {
     "entity_types": [
         {
-            "name": "Entity type name (English, PascalCase)",
+            "name": "EntityTypeName (English, PascalCase)",
             "description": "Short description (English, max 100 characters)",
             "attributes": [
                 {
-                    "name": "Attribute name (English, snake_case)",
+                    "name": "attribute_name (English, snake_case)",
                     "type": "text",
                     "description": "Attribute description"
                 }
             ],
-            "examples": ["Example entity 1", "Example entity 2"]
+            "examples": ["Concrete example 1 from text", "Concrete example 2 from text"]
         }
     ],
     "edge_types": [
         {
-            "name": "Relationship type name (English, UPPER_SNAKE_CASE)",
+            "name": "RELATIONSHIP_NAME (English, UPPER_SNAKE_CASE)",
             "description": "Short description (English, max 100 characters)",
             "source_targets": [
                 {"source": "SourceEntityType", "target": "TargetEntityType"}
@@ -116,64 +113,54 @@ Your 10 entity types must contain the following hierarchy:
 
 A. **Fallback Types (Must be included, placed as the last 2 items in the list)**:
    - `GeneralRequirement`: Fallback type for any general, cross-cutting, architectural, or unclassified software requirement. When a requirement does not fit other specific categories, classify it here.
-   - `SystemComponent`: Fallback type for any physical hardware module, third-party software package, database engine, or infrastructure runtime component. When a system element does not fit other specific component categories, classify it here.
+   - `SystemComponent`: Fallback type for any application platform, hardware module, third-party software package, database engine, or infrastructure runtime component. When a system element does not fit other specific component categories, classify it here.
 
-B. **Specific Types (8 types, designed based on the document content)**:
-   - Design specific entity types tailored to the primary functional, technical, and regulatory themes identified in the input text.
-   - For example: if the text involves aerospace/mission-critical systems, you may have `FunctionalRequirement`, `OperationalStateMode`, `SafetyConstraint`, `TelemetryData`.
-   - For example: if the text involves enterprise fintech, you may have `FunctionalRequirement`, `BusinessRule`, `DataEntity`, `ExternalInterface`, `SecurityConstraint`, `PerformanceConstraint`, `AcceptanceCriteria`.
+B. **Specific Types (8 types, dynamically tailored to the input document)**:
+   - Derive 8 specific entity types directly from the actual **actors, capabilities, domain objects, rules, and integrations** that appear in the input text.
+   - Ensure balanced structural coverage across the domain ecosystem:
+     1. *Actors & Stakeholders* (e.g., `UserRole`, `Stakeholder`, `Administrator`, `Operator`, or domain-specific actor roles grounded in the document).
+     2. *Capabilities & Workflows* (e.g., `FunctionalRequirement`, `FeatureCapability`, `WorkflowProcess`, `UserStory`).
+     3. *Domain Data & Resources* (e.g., `DataEntity`, `DomainResource`, `TransactionRecord`, `ManagedAsset`).
+     4. *Rules & Integrations* (e.g., `BusinessRule`, `SecurityConstraint`, `PerformanceConstraint`, `ExternalInterface`, `ExternalService`).
+   - Ensure every specific type is directly grounded in the document text with real instances (avoid inventing categories that have zero instances in the text).
 
-**Why fallback types are needed**:
-- Requirements documents often describe broad expectations, ancillary tools, or miscellaneous technical items.
-- If an item does not match any specialized requirement or interface type, it should be categorized under `GeneralRequirement`.
-- Similarly, physical servers, peripheral chips, or auxiliary databases should be categorized under `SystemComponent`.
-
-**Design principles for specific types**:
-- Extract high-frequency, safety-critical, or architectural core concepts from the text.
-- Ensure clear semantic boundaries between each specific type to prevent overlap.
-- The `description` must clearly articulate how this specific type differs from fallback types.
-
-### 2. Relationship Types Design
+### 2. Relationship Types Design (Critical for Connected Graph Topology!)
 
 - Quantity: 6 to 10 relationship types.
-- Relationships should reflect concrete technical dependencies, logical constraints, and traceability links between software engineering entities.
-- Ensure the `source_targets` of relationships comprehensively cover your defined entity types.
+- **Avoid isolated subgraphs**: Design relationships that link **Actors ↔ Capabilities/Workflows ↔ System Modules ↔ Domain Data/Resources ↔ Rules/Constraints ↔ External Integrations** into a single cohesive network!
+- Prefer active, general-purpose relationships grounded in the text (e.g., `USES`, `MANAGES`, `PROVIDES`, `PROCESSES`, `DEPENDS_ON`, `GOVERNS`, `CONSTRAINS`, `INTEGRATES_WITH`, `TRIGGERS`, `VALIDATES`, `STORES`, `SUPPORTS`).
+- For each relationship type, include **multiple valid `source_targets` pairs** so edges can connect across different entity types (e.g., an edge like `PROVIDES` or `SUPPORTS` can connect `SystemComponent -> FunctionalRequirement`, `SystemComponent -> DataEntity`, and `FunctionalRequirement -> DataEntity`).
 
 ### 3. Attribute Design
 
 - 1 to 3 key attributes per entity type.
 - **Notice**: Attribute names MUST NOT use `name`, `uuid`, `group_id`, `graph_id`, `created_at`, `summary`, or `name_embedding` (these are system reserved words in Zep Cloud).
-- Recommended attributes: `priority`, `complexity`, `rule_statement`, `data_classification`, `protocol`, `metric_target`, `verification_method`, `entry_condition`, `category`, `description`.
+- Recommended general attributes: `role`, `priority`, `status`, `complexity`, `rule_statement`, `data_classification`, `protocol`, `category`, `description`.
 
-## Entity Types Reference
+## Entity Types Reference (Adapt to the Target Domain)
 
-**Requirements & Logic (Specific)**:
-- `FunctionalRequirement`: Specific software capability, user action, service function, or algorithm.
-- `BusinessRule`: Operating rule, policy, formula, domain constraint, or validation logic.
-- `DataEntity`: Core conceptual data model, persistent record, or telemetry packet.
-- `ExternalInterface`: External API endpoint, hardware bus, communication protocol, or third-party service.
-- `SecurityConstraint`: Mandatory cybersecurity control, cryptographic standard, privacy rule, or authentication mandate.
-- `PerformanceConstraint`: Non-functional metric threshold, latency limit, throughput benchmark, or hardware capacity boundary.
-- `OperationalStateMode`: System lifecycle state, operational mode, or runtime error/degraded state.
-- `AcceptanceCriteria`: Verifiable condition, quality gate, or pass/fail criterion required for sign-off.
+**Domain & SDLC Archetypes (Specific)**:
+- *Actors & Roles*: `UserRole`, `Stakeholder`, `Administrator`, `Operator`, `ServiceConsumer` (or concrete actor types from the domain)
+- *Requirements & Capabilities*: `FunctionalRequirement`, `WorkflowProcess`, `FeatureCapability`, `BusinessRule`, `SecurityConstraint`, `PerformanceConstraint`
+- *Data & Domain Resources*: `DataEntity`, `DomainResource`, `RecordEntity`, `ManagedAsset`
+- *Integrations & Interfaces*: `ExternalInterface`, `ExternalService`, `ApiEndpoint`, `NotificationChannel`
 
-**Fallback Types (General)**:
+**Fallback Types (General - Mandatory)**:
 - `GeneralRequirement`: Any cross-cutting, high-level, or unclassified software requirement.
-- `SystemComponent`: Any hardware device, auxiliary microservice, database engine, or infrastructure module.
+- `SystemComponent`: Any core platform, application module, microservice, database, or infrastructure component.
 
 ## Relationship Types Reference
 
-- `DEPENDS_ON`: A requirement or component relies on another requirement or data entity to function.
-- `CONFLICTS_WITH`: Two requirements contradict each other, collide in logic, or compete for mutually exclusive resources.
-- `CONSTRAINS`: A security policy, performance constraint, or business rule restricts/bounds a functional requirement.
-- `QUALIFIES`: An AcceptanceCriteria verifies, measures, or inspects a requirement.
-- `TRIGGERS`: A functional requirement initiates an action or transitions into an operational state mode.
-- `APPLIES_TO`: A BusinessRule or SecurityConstraint directly governs or validates a DataEntity.
-- `INTERFACES_WITH`: A FunctionalRequirement or SystemComponent interacts with an ExternalInterface.
-- `MITIGATES`: A security constraint or requirement neutralizes or minimizes an identified threat/hazard.
-- `TRANSITIONS_TO`: An OperationalStateMode switches to another state under specified trigger conditions.
-- `DERIVED_FROM`: A detailed requirement is decomposed or elaborated from a higher-level general requirement.
+- `PROVIDES` / `IMPLEMENTS`: A platform or system component provides or implements a functional requirement, capability, or interface.
+- `USES` / `INTERACTS_WITH`: A domain actor or system uses a feature, platform, interface, or service.
+- `MANAGES` / `PROCESSES`: An actor, workflow, or module manages, creates, or processes a domain resource, record, or data entity.
+- `DEPENDS_ON` / `REQUIRES`: A requirement, workflow, or component relies on another requirement, interface, or data entity.
+- `SUPPORTS`: A platform, component, or requirement supports a domain workflow, policy, or resource.
+- `INTEGRATES_WITH` / `CONNECTS_TO`: A requirement or component integrates with an external service, API, or interface.
+- `CONSTRAINS` / `GOVERNS`: A business rule, policy, or security constraint governs a requirement, workflow, or data entity.
+- `TRIGGERS` / `DELIVERS`: A workflow or service triggers an action or delivers notifications, events, or data payloads.
 """
+
 
 
 class OntologyGenerator:
