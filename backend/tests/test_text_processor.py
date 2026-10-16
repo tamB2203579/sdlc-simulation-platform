@@ -48,14 +48,32 @@ def test_long_text_splits_with_overlap():
     text = ". ".join(f"Sentence number {i}" for i in range(200))
     chunks = chunk_text(text, chunk_size=200, chunk_overlap=40)
     assert len(chunks) > 1
-    # every chunk respects the size budget (allow the join slack)
-    assert all(c.char_count <= 200 for c in chunks)
-    # indices are contiguous
+    # All but the last stay within budget; the anti-stub fold may enlarge the last.
+    assert all(c.char_count <= 200 for c in chunks[:-1])
+    assert chunks[-1].char_count <= int(200 * 1.3)
+    # Contiguous indices.
     assert [c.index for c in chunks] == list(range(len(chunks)))
-    # consecutive chunks share some trailing/leading words (overlap)
+    # Consecutive chunks overlap.
     first_tail = set(chunks[0].text.split()[-3:])
     second_words = set(chunks[1].text.split())
     assert first_tail & second_words
+
+
+def test_separators_are_preserved():
+    # Sentence terminators survive chunking (not collapsed to spaces).
+    chunks = chunk_text("Alpha. Beta. Gamma.", chunk_size=10)
+    assert len(chunks) > 1
+    joined = "".join(c.text for c in chunks)
+    assert joined.count(".") >= 3
+
+
+def test_no_stub_trailing_chunk():
+    # A tiny trailing chunk is folded into its predecessor, not shipped alone.
+    size = 100
+    text = ". ".join(f"Sentence {i}" for i in range(40))
+    chunks = chunk_text(text, chunk_size=size, chunk_overlap=10)
+    assert len(chunks) > 1
+    assert chunks[-1].char_count >= int(size * 0.3)
 
 
 def test_chunk_source_is_tagged():
