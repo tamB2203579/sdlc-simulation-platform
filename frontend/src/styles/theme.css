@@ -1,0 +1,123 @@
+/* =============================================================================
+ * theme.css — SINGLE SOURCE OF TRUTH FOR BRAND STYLING
+ * -----------------------------------------------------------------------------
+ * Edit fonts, colors, and radius HERE. Nothing else in the app hardcodes a
+ * brand color or font — everything reads these CSS variables (wired into
+ * Tailwind via the `@theme inline` block in globals.css).
+ *
+ *   • Fonts  → BRAND FONTS below. The real faces are loaded in
+ *              src/app/layout.tsx via next/font and bound to --font-sans
+ *              (body), --font-heading (titles), --font-mono (labels/UI chrome).
+ *              To swap a font: change it in layout.tsx (and the fallback here).
+ *   • Colors → edit the BRAND PALETTE tokens. Change --brand-primary (or the
+ *              semantic --primary) to re-skin the app. Light = :root, dark = .dark.
+ *   • Radius → change --radius once to rescale every rounded corner.
+ *
+ * Brand palette (from the design system):
+ *   Primary #1F5CA9 · Secondary #00AFEF · Tertiary #059669 · Neutral #0F172A
+ * You may paste any valid CSS color (hex, rgb, oklch, hsl).
+ * ========================================================================== */
+
+:root {
+  /* ---- BRAND FONTS (fallback stacks; real faces come from next/font) ------ */
+  --font-sans-fallback: ui-sans-serif, system-ui, -apple-system, "Segoe UI",
+    Roboto, Arial, sans-serif;
+  --font-heading-fallback: var(--font-sans-fallback);
+  --font-mono-fallback: ui-monospace, "SFMono-Regular", "Menlo", "Consolas",
+    monospace;
+
+  /* ---- RADIUS ------------------------------------------------------------ */
+  --radius: 0.75rem;
+
+  /* ---- BRAND PALETTE (raw brand colors — reuse via bg-brand-* utilities) -- */
+  --brand-primary: #1f5ca9;
+  --brand-secondary: #00afef;
+  --brand-tertiary: #059669;
+  --brand-neutral: #0f172a;
+  /* Shared brand gradient (hero accent text, primary CTA) */
+  --brand-gradient: linear-gradient(
+    90deg,
+    var(--brand-primary) 0%,
+    var(--brand-secondary) 100%
+  );
+  /* Attached-file document icon accent (kept consistent app-wide) */
+  --doc-accent: #ef4444;
+
+  /* ---- SEMANTIC COLORS · LIGHT ------------------------------------------- */
+  --background: #f4f7fb;
+  --foreground: #0f172a;
+  --card: #ffffff;
+  --card-foreground: #0f172a;
+  --popover: #ffffff;
+  --popover-foreground: #0f172a;
+
+  --primary: var(--brand-primary);
+  --primary-foreground: #ffffff;
+
+  --secondary: #eef3f9;
+  --secondary-foreground: #0f172a;
+  --muted: #eef3f9;
+  --muted-foreground: #64748b;
+  --accent: #e6f0fb;
+  --accent-foreground: #1f5ca9;
+  --destructive: #ef4444;
+  --border: #e2e8f0;
+  --input: #e2e8f0;
+  --ring: #1f5ca9;
+
+  /* Chart / knowledge-graph palette */
+  --chart-1: var(--brand-primary);
+  --chart-2: var(--brand-secondary);
+  --chart-3: var(--brand-tertiary);
+  --chart-4: #64748b;
+  --chart-5: var(--brand-neutral);
+
+  /* Sidebar */
+  --sidebar: #ffffff;
+  --sidebar-foreground: #0f172a;
+  --sidebar-primary: var(--brand-primary);
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e6f0fb;
+  --sidebar-accent-foreground: #1f5ca9;
+  --sidebar-border: #e2e8f0;
+  --sidebar-ring: #1f5ca9;
+}
+
+.dark {
+  /* ---- SEMANTIC COLORS · DARK -------------------------------------------- */
+  --background: #0b1220;
+  --foreground: #e2e8f0;
+  --card: #0f172a;
+  --card-foreground: #e2e8f0;
+  --popover: #0f172a;
+  --popover-foreground: #e2e8f0;
+
+  --primary: #3b82f6;
+  --primary-foreground: #ffffff;
+
+  --secondary: #1e293b;
+  --secondary-foreground: #e2e8f0;
+  --muted: #1e293b;
+  --muted-foreground: #94a3b8;
+  --accent: #1e293b;
+  --accent-foreground: #e2e8f0;
+  --destructive: #f87171;
+  --border: #1e293b;
+  --input: #1e293b;
+  --ring: #3b82f6;
+
+  --chart-1: #3b82f6;
+  --chart-2: var(--brand-secondary);
+  --chart-3: #34d399;
+  --chart-4: #94a3b8;
+  --chart-5: #e2e8f0;
+
+  --sidebar: #0f172a;
+  --sidebar-foreground: #e2e8f0;
+  --sidebar-primary: #3b82f6;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #1e293b;
+  --sidebar-accent-foreground: #e2e8f0;
+  --sidebar-border: #1e293b;
+  --sidebar-ring: #3b82f6;
+}

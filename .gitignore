@@ -42,6 +42,10 @@ yarn-error.log*
 # Logs
 backend/logs
 
+# Backend runtime data (SQLite DB, uploaded files & checkpoints)
+backend/data/
+backend/uploads/
+
 # Agent configuration
 .claude
 .codegraph
