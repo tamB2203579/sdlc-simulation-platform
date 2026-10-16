@@ -13,16 +13,18 @@ from app.config import Config
 
 
 class ProjectStatus(str, Enum):
-    """Lifecycle status of a project (Step 1: ingestion + ontology only)."""
+    """Lifecycle status of a project."""
 
-    CREATED = "created"                          # Just created, files uploaded
-    ONTOLOGY_GENERATED = "ontology_generated"    # Ontology schema generated
-    FAILED = "failed"                            # Generation failed
+    CREATED = "created"
+    ONTOLOGY_GENERATED = "ontology_generated"
+    GRAPH_BUILDING = "graph_building"
+    GRAPH_COMPLETED = "graph_completed"
+    FAILED = "failed"
 
 
 @dataclass
 class Project:
-    """A project created from uploaded documents and a simulation brief."""
+    """Project entity created from uploaded documents and simulation brief."""
 
     project_id: str
     name: str
@@ -30,24 +32,27 @@ class Project:
     created_at: str
     updated_at: str
 
-    # File information: [{filename, size}]
     files: List[Dict[str, Any]] = field(default_factory=list)
     total_text_length: int = 0
 
-    # Ontology information (populated after ontology generation)
     ontology: Optional[Dict[str, Any]] = None
     analysis_summary: Optional[str] = None
 
-    # Configuration
+    graph_id: Optional[str] = None
+    graph_build_task_id: Optional[str] = None
+    zep_batch_id: Optional[str] = None
+    zep_batch_operation_id: Optional[str] = None
+    graph_node_count: int = 0
+    graph_edge_count: int = 0
+
     simulation_requirement: Optional[str] = None
     chunk_size: int = Config.DEFAULT_CHUNK_SIZE
     chunk_overlap: int = Config.DEFAULT_CHUNK_OVERLAP
 
-    # Error information
     error: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
-        """Serialize to a JSON-friendly dict (API response shape)."""
+        """Serialize to a JSON-compatible dictionary."""
         return {
             "project_id": self.project_id,
             "name": self.name,
@@ -58,6 +63,12 @@ class Project:
             "total_text_length": self.total_text_length,
             "ontology": self.ontology,
             "analysis_summary": self.analysis_summary,
+            "graph_id": self.graph_id,
+            "graph_build_task_id": self.graph_build_task_id,
+            "zep_batch_id": self.zep_batch_id,
+            "zep_batch_operation_id": self.zep_batch_operation_id,
+            "graph_node_count": self.graph_node_count,
+            "graph_edge_count": self.graph_edge_count,
             "simulation_requirement": self.simulation_requirement,
             "chunk_size": self.chunk_size,
             "chunk_overlap": self.chunk_overlap,
@@ -66,7 +77,7 @@ class Project:
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "Project":
-        """Build a Project from a persisted dict, parsing the status enum."""
+        """Deserialize Project from dictionary."""
         status = data.get("status", "created")
         if isinstance(status, str):
             status = ProjectStatus(status)
@@ -81,6 +92,12 @@ class Project:
             total_text_length=data.get("total_text_length", 0),
             ontology=data.get("ontology"),
             analysis_summary=data.get("analysis_summary"),
+            graph_id=data.get("graph_id"),
+            graph_build_task_id=data.get("graph_build_task_id"),
+            zep_batch_id=data.get("zep_batch_id"),
+            zep_batch_operation_id=data.get("zep_batch_operation_id"),
+            graph_node_count=data.get("graph_node_count", 0),
+            graph_edge_count=data.get("graph_edge_count", 0),
             simulation_requirement=data.get("simulation_requirement"),
             chunk_size=data.get("chunk_size", Config.DEFAULT_CHUNK_SIZE),
             chunk_overlap=data.get("chunk_overlap", Config.DEFAULT_CHUNK_OVERLAP),
@@ -89,24 +106,18 @@ class Project:
 
 
 class ProjectManager:
-    """Manages project persistence and retrieval on the local filesystem."""
+    """Manages project persistence on the local filesystem."""
 
-    # Root directory for all persisted projects.
     PROJECTS_DIR = os.path.join(Config.UPLOAD_FOLDER, "projects")
 
     @classmethod
     def _projects_dir(cls) -> str:
-        """Resolve the projects root from the current Config.UPLOAD_FOLDER.
-
-        Resolving lazily (instead of trusting the class attribute captured at
-        import time) lets tests monkeypatch ``Config.UPLOAD_FOLDER`` onto a
-        temp directory without littering the real uploads folder.
-        """
+        """Resolve projects root dynamically from Config.UPLOAD_FOLDER."""
         return os.path.join(Config.UPLOAD_FOLDER, "projects")
 
     @classmethod
     def _ensure_projects_dir(cls):
-        """Ensure the projects root directory exists."""
+        """Ensure projects root directory exists."""
         os.makedirs(cls._projects_dir(), exist_ok=True)
 
     @classmethod
@@ -116,29 +127,27 @@ class ProjectManager:
 
     @classmethod
     def _get_project_meta_path(cls, project_id: str) -> str:
-        """Return a project's metadata file path (project.json)."""
+        """Return project metadata file path (project.json)."""
         return os.path.join(cls._get_project_dir(project_id), "project.json")
 
     @classmethod
     def _get_project_files_dir(cls, project_id: str) -> str:
-        """Return a project's uploaded-files directory (files/)."""
+        """Return uploaded files directory path (files/)."""
         return os.path.join(cls._get_project_dir(project_id), "files")
 
     @classmethod
     def _get_project_text_path(cls, project_id: str) -> str:
-        """Return a project's extracted-text file path (extracted_text.txt)."""
+        """Return extracted text file path (extracted_text.txt)."""
         return os.path.join(cls._get_project_dir(project_id), "extracted_text.txt")
 
     @classmethod
+    def _get_project_graph_path(cls, project_id: str) -> str:
+        """Return extracted graph file path (graph.json)."""
+        return os.path.join(cls._get_project_dir(project_id), "graph.json")
+
+    @classmethod
     def create_project(cls, name: str = "Unnamed Project") -> Project:
-        """Create a new project with its on-disk directory structure.
-
-        Args:
-            name: Human-readable project name.
-
-        Returns:
-            The newly created Project (status CREATED).
-        """
+        """Create and persist a new project directory structure."""
         cls._ensure_projects_dir()
 
         project_id = f"proj_{uuid.uuid4().hex[:12]}"
@@ -152,7 +161,6 @@ class ProjectManager:
             updated_at=now,
         )
 
-        # Create the project directory structure (project dir + files/).
         os.makedirs(cls._get_project_dir(project_id), exist_ok=True)
         os.makedirs(cls._get_project_files_dir(project_id), exist_ok=True)
 
@@ -161,7 +169,7 @@ class ProjectManager:
 
     @classmethod
     def save_project(cls, project: Project) -> None:
-        """Persist a project's metadata to its project.json file."""
+        """Persist project metadata to project.json."""
         project.updated_at = datetime.now().isoformat()
         meta_path = cls._get_project_meta_path(project.project_id)
 
@@ -170,7 +178,7 @@ class ProjectManager:
 
     @classmethod
     def get_project(cls, project_id: str) -> Optional[Project]:
-        """Load a project by id, or return None if it does not exist."""
+        """Load project by ID, or return None if not found."""
         meta_path = cls._get_project_meta_path(project_id)
 
         if not os.path.exists(meta_path):
@@ -183,14 +191,7 @@ class ProjectManager:
 
     @classmethod
     def list_projects(cls, limit: Optional[int] = 50) -> List[Project]:
-        """List persisted projects, newest first.
-
-        Args:
-            limit: Maximum number of projects to return (None for all).
-
-        Returns:
-            Projects sorted by creation time, descending.
-        """
+        """List persisted projects sorted by creation time descending."""
         cls._ensure_projects_dir()
 
         projects: List[Project] = []
@@ -204,11 +205,7 @@ class ProjectManager:
 
     @classmethod
     def delete_project(cls, project_id: str) -> bool:
-        """Delete a project directory and all its files.
-
-        Returns:
-            True if the project existed and was removed, False otherwise.
-        """
+        """Delete project directory and contents. Return True if removed."""
         project_dir = cls._get_project_dir(project_id)
 
         if not os.path.exists(project_dir):
@@ -221,20 +218,10 @@ class ProjectManager:
     def save_file_to_project(
         cls, project_id: str, file_storage, original_filename: str
     ) -> Dict[str, Any]:
-        """Save an uploaded file into the project's files/ directory.
-
-        Args:
-            project_id: Target project id.
-            file_storage: Flask FileStorage object to persist.
-            original_filename: The client-supplied filename.
-
-        Returns:
-            File info dict {original_filename, saved_filename, path, size}.
-        """
+        """Save an uploaded file to project's files directory."""
         files_dir = cls._get_project_files_dir(project_id)
         os.makedirs(files_dir, exist_ok=True)
 
-        # Generate a safe, collision-resistant filename, keeping the extension.
         ext = os.path.splitext(original_filename)[1].lower()
         safe_filename = f"{uuid.uuid4().hex[:8]}{ext}"
         file_path = os.path.join(files_dir, safe_filename)
@@ -251,14 +238,14 @@ class ProjectManager:
 
     @classmethod
     def save_extracted_text(cls, project_id: str, text: str) -> None:
-        """Persist the merged extracted text for a project."""
+        """Persist extracted text for a project."""
         text_path = cls._get_project_text_path(project_id)
         with open(text_path, "w", encoding="utf-8") as f:
             f.write(text)
 
     @classmethod
     def get_extracted_text(cls, project_id: str) -> Optional[str]:
-        """Return a project's merged extracted text, or None if absent."""
+        """Return extracted text for a project, or None."""
         text_path = cls._get_project_text_path(project_id)
 
         if not os.path.exists(text_path):
@@ -268,8 +255,26 @@ class ProjectManager:
             return f.read()
 
     @classmethod
+    def save_graph(cls, project_id: str, graph: Dict[str, Any]) -> None:
+        """Persist extracted graph data to graph.json."""
+        graph_path = cls._get_project_graph_path(project_id)
+        with open(graph_path, "w", encoding="utf-8") as f:
+            json.dump(graph, f, ensure_ascii=False, indent=2)
+
+    @classmethod
+    def get_graph(cls, project_id: str) -> Optional[Dict[str, Any]]:
+        """Return extracted graph data, or None."""
+        graph_path = cls._get_project_graph_path(project_id)
+
+        if not os.path.exists(graph_path):
+            return None
+
+        with open(graph_path, "r", encoding="utf-8") as f:
+            return json.load(f)
+
+    @classmethod
     def get_project_files(cls, project_id: str) -> List[str]:
-        """Return the paths of all files stored under a project."""
+        """Return all file paths under a project's files directory."""
         files_dir = cls._get_project_files_dir(project_id)
 
         if not os.path.exists(files_dir):
