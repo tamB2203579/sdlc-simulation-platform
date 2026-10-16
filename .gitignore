@@ -49,3 +49,7 @@ backend/uploads/
 # Agent configuration
 .claude
 .codegraph
+
+# Documentations
+*.md
+!README.md

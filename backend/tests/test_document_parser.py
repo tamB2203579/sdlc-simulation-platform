@@ -13,8 +13,6 @@ from app.services.document_parser import (
 from app.services.document_parser.text_reader import decode_bytes
 
 
-# ---- fixtures -------------------------------------------------------------
-
 def _make_pdf(path, text="Functional requirement: the system shall log in users."):
     doc = pymupdf.open()
     page = doc.new_page()
@@ -29,8 +27,6 @@ def _make_docx(path, paragraphs=("Requirement one.", "Requirement two.")):
         document.add_paragraph(para)
     document.save(str(path))
 
-
-# ---- readers --------------------------------------------------------------
 
 def test_parse_txt_utf8(tmp_path):
     p = tmp_path / "brief.txt"
@@ -66,21 +62,15 @@ def test_parse_docx(tmp_path):
     assert "Requirement two." in result.text
 
 
-# ---- encoding detection ---------------------------------------------------
-
 def test_decode_bytes_utf8_with_bom():
     assert decode_bytes("héllo".encode("utf-8-sig")) == "héllo"
 
 
 def test_decode_bytes_non_utf8_falls_back():
-    # A realistic latin-1 passage (invalid UTF-8) should decode recognizably.
-    # Short samples are inherently ambiguous, so use enough text to detect.
     original = "Le café est déjà prêt. Les élèves étudient à l'école. " * 5
     decoded = decode_bytes(original.encode("latin-1"))
     assert "caf" in decoded and "cole" in decoded
 
-
-# ---- error handling -------------------------------------------------------
 
 def test_unsupported_extension(tmp_path):
     p = tmp_path / "data.exe"

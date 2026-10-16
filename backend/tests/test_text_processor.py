@@ -6,8 +6,6 @@ from app.services.ingestion_pipeline import ingest_file
 from app.services.text_processor import chunk_text, clean_text
 
 
-# ---- cleaner --------------------------------------------------------------
-
 def test_clean_collapses_whitespace():
     assert clean_text("a    b\t\tc") == "a b c"
 
@@ -34,8 +32,6 @@ def test_clean_is_idempotent():
 def test_clean_empty():
     assert clean_text("") == ""
 
-
-# ---- chunker --------------------------------------------------------------
 
 def test_chunk_empty_returns_nothing():
     assert chunk_text("") == []
@@ -71,8 +67,6 @@ def test_chunk_rejects_bad_size():
     with pytest.raises(ValueError):
         chunk_text("hello", chunk_size=0)
 
-
-# ---- pipeline -------------------------------------------------------------
 
 def test_ingest_file_end_to_end(tmp_path):
     p = tmp_path / "brief.txt"

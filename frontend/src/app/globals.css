@@ -1,6 +1,5 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "shadcn/tailwind.css";
 /* Brand tokens (colors, fonts, radius) live in ONE place: */
 @import "../styles/theme.css";
 

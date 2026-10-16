@@ -40,45 +40,39 @@ def _to_upper_snake_case(name: str) -> str:
     return normalized
 
 
-ONTOLOGY_SYSTEM_PROMPT = """You are an expert Knowledge Graph Ontology Designer specializing in NASA Software Engineering Requirements (NPR 7150.2 / NASA SWE-109). Your task is to analyze the provided project documentation, specifications, and simulation objectives, and design entity types and relationship types tailored for **NASA SWE-109 Software Requirements Specification (SRS) Multi-Agent Deliberation and Review Simulation**.
+ONTOLOGY_SYSTEM_PROMPT = """You are an expert Knowledge Graph Ontology Designer. Your task is to analyze the given text content and simulation requirements to design entity types and relationship types suited for **Software Requirements Engineering & SDLC Simulation**.
 
-**IMPORTANT: You must output valid JSON format data only. Do not output markdown fences, commentary, or any other content.**
+**IMPORTANT: You must output valid JSON format data only. Do not output any other content.**
 
 ## Core Task Background
 
-We are building an **Autonomous Multi-Agent NASA SWE-109 Requirements Deliberation & Engineering System**. In this system:
-- Each agent roleplays a key multidisciplinary stakeholder defined by NASA NPR 7150.2 and standard systems engineering practices (e.g., Project Sponsor/Acquirer, Business Analyst, Software Architect, Safety Engineer, Security Specialist, Verification & Test Engineer, End-User/Operator).
-- Agents actively review specifications across all 18 NASA Computer Software Configuration Item (CSCI) requirement domains, debate functional logic, interrogate timing and performance boundaries, challenge safety hazards and security vulnerabilities, negotiate resource budgets, define qualification provisions, and reach consensus.
-- We simulate a formal NASA Requirements Review Board (e.g., System Requirements Review - SRR, Software Specification Review - SSR) to discover omissions, hazardous contradictions, interface mismatches, and unverified assumptions before architectural baselining.
+We are building a **Software Requirements Engineering & Multi-Agent Deliberation Simulation Platform (Agora)**. In this system:
+- The Knowledge Graph serves as the **living software specification and domain architecture (Shared Living Memory)**.
+- Entities represent **concrete software requirements, business rules, domain data structures, system interfaces, operational states, and quality constraints**.
+- Software Reviewers (Product Owner, Business Analyst, System Architect, Safety & Security Specialist, QA Engineer) act as **external review board agents** who query, evaluate, and deliberate upon this graph. They are **NOT** entity nodes in this requirements graph.
 
-Therefore, **entities must be real, concrete participants (speaking roles) or concrete requirement items/artifacts adhering to NASA SWE-109**:
+Therefore, **entities must be concrete software artifacts, domain specifications, or system constraints**:
 
-**Valid entities include**:
-- Specific stakeholder & reviewer roles capable of speaking, evaluating, and debating:
-  - Acquirer & Project Governance (ProjectAcquirer, ProductOwner, ComplianceAuditor)
-  - Requirements & Domain Specialists (BusinessAnalyst, DomainExpert)
-  - Engineering & Technical Authorities (SoftwareArchitect, TechLead, SystemsEngineer)
-  - Safety & Mission Assurance (SafetySpecialist, SMAOfficer)
-  - Security & Cybersecurity Specialists (SecuritySpecialist)
-  - Verification & Test Engineers (VerificationEngineer, QualityAssurance)
-  - Operations & Human Factors (SystemOperator, EndUserRepresentative, HumanFactorsSpecialist)
-- Concrete requirement items & technical artifacts adhering to NASA SWE-109:
-  - Functional & Operational Requirements (FunctionalRequirement, OperationalStateMode)
-  - Interface Requirements (ExternalInterface, InternalInterface, InternalDataRequirement)
-  - Safety & Security Requirements (SafetyRequirement, SecurityRequirement)
-  - Performance, Timing & Resource Constraints (PerformanceRequirement, ComputerResourceConstraint)
-  - Design & Quality Constraints (DesignConstraint, QualityCharacteristic)
-  - Human & Operational Requirements (PersonnelRequirement, TrainingRequirement)
-  - Verification Provisions & Precedence (QualificationProvision, PrecedenceCriticality)
+**Can be**:
+- Concrete functional requirements (e.g., authentication, payment checkout, telemetry processing)
+- Business rules & domain logic (e.g., refund policies, transaction limits, threshold trip rules)
+- Core domain data entities (e.g., UserAccount, TransactionRecord, TelemetryPacket)
+- External interfaces & integration points (e.g., PaymentGatewayAPI, GPSSensor, ThirdPartyWebhook)
+- Security constraints & compliance mandates (e.g., TLS13Encryption, RBACPolicy, AuditLogStandard)
+- Performance constraints & SLA targets (e.g., SubSecondLatency, PeakThroughputLimit)
+- Operational state modes (e.g., InitializingState, ActiveProcessingMode, DegradedSafeMode)
+- Acceptance criteria & verification gates (e.g., LoadTestThreshold, RegressionPassCriteria)
+- Fallback categories: `GeneralRequirement`, `SystemComponent`
 
-**Invalid entities include**:
-- Abstract, vague concepts (e.g., "mission success", "software excellence", "system quality", "efficiency", "future vision")
-- Transient emotional states or moods (e.g., "frustration", "satisfaction", "doubt", "excitement")
-- Stances, opinions, or conversational replies as entities (e.g., "supporters", "opponents", "approval", "rejection", "objection", "speaking turn", "chat message" — **these must be represented as relationships/edges, NEVER as entity nodes!**)
+**Cannot be**:
+- Human stakeholders, user roles, or reviewer agent personas (e.g., "ProductOwner", "BusinessAnalyst", "Developer", "Tester", "EndUser" — *human roles are external agents or personas, never graph nodes!*)
+- Abstract slogans or vague concepts (e.g., "mission success", "innovation", "system excellence", "future vision")
+- Transient human feelings or emotional states (e.g., "user excitement", "team frustration")
+- Conversational chat turns, votes, or deliberation actions as nodes (e.g., "Like", "Dislike", "ReviewComment", "Vote" — *review actions belong in discussion logs and graph edges, NEVER as entity nodes!*)
 
 ## Output Format
 
-Please output in JSON format with the following structure:
+Please output JSON format containing the following structure:
 
 ```json
 {
@@ -106,105 +100,79 @@ Please output in JSON format with the following structure:
             "attributes": []
         }
     ],
-    "analysis_summary": "Brief analytical summary of the requirements document and deliberation schema design"
+    "analysis_summary": "Brief analytical summary of the requirements and ontology design"
 }
 ```
 
-## Design Guidelines (Strictly Enforced!)
+## Design Guidelines (Extremely Important!)
 
-### 1. Entity Types Design - Must Strictly Follow
+### 1. Entity Types Design - Strictly Followed
 
-**Quantity Requirement: Must output exactly 10 entity types**
+**Quantity requirement: Exactly 10 entity types**
 
-**Hierarchical Structure (Specific Types + Fallback Types)**:
+**Hierarchy requirement (Must include both specific types and fallback types)**:
 
 Your 10 entity types must contain the following hierarchy:
 
-A. **Fallback Types (MUST BE included, placed in the last 2 positions of the list)**:
-   - `Stakeholder`: Fallback for any human, participant, external reviewer, committee member, or agency representative in the NASA SDLC when they do not fit more specific stakeholder roles.
-   - `SystemComponent`: Fallback for any Computer Software Configuration Item (CSCI), hardware subsystem, microservice, database, external interface, or ground equipment component.
+A. **Fallback Types (Must be included, placed as the last 2 items in the list)**:
+   - `GeneralRequirement`: Fallback type for any general, cross-cutting, architectural, or unclassified software requirement. When a requirement does not fit other specific categories, classify it here.
+   - `SystemComponent`: Fallback type for any physical hardware module, third-party software package, database engine, or infrastructure runtime component. When a system element does not fit other specific component categories, classify it here.
 
-B. **Specific Types (8 types, designed based on the input text and NASA SWE-109 context)**:
-   - Identify pivotal debating roles and primary requirement artifacts directly from the project materials.
-   - For safety-critical or flight software: emphasize `SafetySpecialist`, `SafetyRequirement`, `OperationalStateMode`, `VerificationEngineer`.
-   - For mission ground systems or enterprise data platforms: emphasize `BusinessAnalyst`, `FunctionalRequirement`, `SecurityRequirement`, `ExternalInterface`.
-   - For real-time embedded or distributed systems: emphasize `SoftwareArchitect`, `PerformanceRequirement`, `ComputerResourceConstraint`, `DesignConstraint`.
+B. **Specific Types (8 types, designed based on the document content)**:
+   - Design specific entity types tailored to the primary functional, technical, and regulatory themes identified in the input text.
+   - For example: if the text involves aerospace/mission-critical systems, you may have `FunctionalRequirement`, `OperationalStateMode`, `SafetyConstraint`, `TelemetryData`.
+   - For example: if the text involves enterprise fintech, you may have `FunctionalRequirement`, `BusinessRule`, `DataEntity`, `ExternalInterface`, `SecurityConstraint`, `PerformanceConstraint`, `AcceptanceCriteria`.
 
 **Why fallback types are needed**:
-- In real-world software documentation, peripheral actors appear (e.g., "independent review team", "center director", "third-party vendor", "occasional operator"). Without a dedicated type, they must be safely classified as `Stakeholder`.
-- Similarly, miscellaneous hardware sensors, legacy telemetry buses, or auxiliary scripts must be classified as `SystemComponent`.
+- Requirements documents often describe broad expectations, ancillary tools, or miscellaneous technical items.
+- If an item does not match any specialized requirement or interface type, it should be categorized under `GeneralRequirement`.
+- Similarly, physical servers, peripheral chips, or auxiliary databases should be categorized under `SystemComponent`.
 
 **Design principles for specific types**:
-- Extract high-frequency, pivotal roles and core NASA SWE-109 requirement categories from the input materials.
-- Each specific type must have clear, distinct semantic boundaries with zero overlap.
-- The `description` field must explicitly clarify how this type differs from the fallback types (`Stakeholder` or `SystemComponent`).
+- Extract high-frequency, safety-critical, or architectural core concepts from the text.
+- Ensure clear semantic boundaries between each specific type to prevent overlap.
+- The `description` must clearly articulate how this specific type differs from fallback types.
 
-### 2. Relationship Types Design (Edge Types)
+### 2. Relationship Types Design
 
 - Quantity: 6 to 10 relationship types.
-- Must reflect real-world dynamics of NASA SWE-109 requirements review, debate, verification, and traceability:
-  - **Deliberation & Review Actions**:
-    - `PROPOSES`: A role submits a requirement, operational mode, or interface specification.
-    - `OBJECTS_TO`: A role rejects, dissents, or raises technical objections citing hazard analysis, performance bottlenecks, or feasibility limits (with rationale).
-    - `APPROVES`: A role formally signs off, baseline-endorses, or accepts a requirement into the specification.
-    - `CHALLENGES`: A role interrogates assumptions, edge cases, timing margins, human error risks, or testability.
-    - `AMENDS`: A role suggests a revised specification, compromise, or mitigation to resolve an impasse.
-  - **NASA Traceability & Verification Relationships**:
-    - `QUALIFIES`: A QualificationProvision verifies a requirement (specifying Test, Demonstration, Analysis, or Inspection).
-    - `CONFLICTS_WITH`: Two requirements contradict each other or compete for incompatible system resources or safety margins.
-    - `CONSTRAINS`: A safety constraint, security policy, or physical resource limit restricts a functional requirement.
-    - `DEPENDS_ON`: A requirement or CSCI relies on another requirement or interface to operate.
-    - `MITIGATES`: A software requirement controls, neutralizes, or eliminates an identified hazard or risk.
-- Ensure all `source_targets` pairs reference defined `entity_types` (or base `Entity`).
+- Relationships should reflect concrete technical dependencies, logical constraints, and traceability links between software engineering entities.
+- Ensure the `source_targets` of relationships comprehensively cover your defined entity types.
 
 ### 3. Attribute Design
 
 - 1 to 3 key attributes per entity type.
-- **Notice**: Attribute names MUST NEVER use `name`, `uuid`, `group_id`, `graph_id`, `name_embedding`, `summary`, or `created_at` (these are system reserved words in Zep Cloud).
-- Recommended attribute names: `role_title`, `priority`, `criticality_level`, `qualification_method`, `timing_constraint`, `hazard_id`, `rationale`, `csci_identifier`.
+- **Notice**: Attribute names MUST NOT use `name`, `uuid`, `group_id`, `graph_id`, `created_at`, `summary`, or `name_embedding` (these are system reserved words in Zep Cloud).
+- Recommended attributes: `priority`, `complexity`, `rule_statement`, `data_classification`, `protocol`, `metric_target`, `verification_method`, `entry_condition`, `category`, `description`.
 
 ## Entity Types Reference
 
-**Stakeholder Roles (Specific)**:
-- ProjectAcquirer: Defines high-level mission goals, funding boundaries, and operational concepts.
-- BusinessAnalyst: Elicits detailed functional flows, use cases, and bidirectional requirements traceability.
-- SoftwareArchitect: Evaluates CSCI architecture, timing budgets, resource utilization, and interface designs.
-- SafetySpecialist: Identifies software-contributed hazards, failure modes, and safety-critical constraints.
-- SecuritySpecialist: Specifies cryptographic standards, access controls, vulnerability mitigations, and audit logging.
-- VerificationEngineer: Formulates qualification provisions (Test, Demonstration, Analysis, Inspection) and testability criteria.
-- SystemOperator: Represents flight crew or ground operators, evaluating usability, workload, and human error prevention.
-- DomainExpert: Provides deep specialized scientific, aerospace, or business domain rules.
+**Requirements & Logic (Specific)**:
+- `FunctionalRequirement`: Specific software capability, user action, service function, or algorithm.
+- `BusinessRule`: Operating rule, policy, formula, domain constraint, or validation logic.
+- `DataEntity`: Core conceptual data model, persistent record, or telemetry packet.
+- `ExternalInterface`: External API endpoint, hardware bus, communication protocol, or third-party service.
+- `SecurityConstraint`: Mandatory cybersecurity control, cryptographic standard, privacy rule, or authentication mandate.
+- `PerformanceConstraint`: Non-functional metric threshold, latency limit, throughput benchmark, or hardware capacity boundary.
+- `OperationalStateMode`: System lifecycle state, operational mode, or runtime error/degraded state.
+- `AcceptanceCriteria`: Verifiable condition, quality gate, or pass/fail criterion required for sign-off.
 
-**Stakeholder Roles (Fallback)**:
-- Stakeholder: Any human, role, or committee participant not fitting the specific roles above.
-
-**Requirements & Technical Artifacts (NASA SWE-109 Specific)**:
-- FunctionalRequirement: Specifies core actions, input validity checks, operational sequences, and error recovery.
-- OperationalStateMode: Defines operational states (e.g., Idle, Ready, Active, Degraded, Emergency, Testing, Backup).
-- ExternalInterface: Specifies hardware, software, or communications interface inputs, outputs, formats, and protocols.
-- SafetyRequirement: Specifies mandatory mitigations and controls for system and software hazards.
-- SecurityRequirement: Specifies protection against unauthorized access, data integrity checks, and privacy rules.
-- PerformanceRequirement: Defines measurable throughput, latency bounds, timing constraints, and peak capacity.
-- ComputerResourceConstraint: Specifies processor utilization, memory capacity, storage limits, and network bandwidth.
-- DesignConstraint: Imposes mandatory architectural standards, implementation limits, or programming language rules.
-- PersonnelRequirement: Defines user skill levels, responsibilities, ergonomics, and human error mitigation.
-- QualificationProvision: Specifies the mandatory verification method (Test, Demo, Analysis, Inspection) for a requirement.
-
-**Requirements & Technical Artifacts (Fallback)**:
-- SystemComponent: Any CSCI, hardware device, subsystem, database, external service, or infrastructure component.
+**Fallback Types (General)**:
+- `GeneralRequirement`: Any cross-cutting, high-level, or unclassified software requirement.
+- `SystemComponent`: Any hardware device, auxiliary microservice, database engine, or infrastructure module.
 
 ## Relationship Types Reference
 
-- PROPOSES: A stakeholder proposes a functional requirement, operational mode, or interface specification.
-- OBJECTS_TO: A stakeholder rejects or raises technical objections against a proposal with justifications.
-- APPROVES: A stakeholder agrees with, endorses, and baselines a requirement into the specification.
-- CHALLENGES: A stakeholder questions assumptions, edge cases, timing margins, or testability feasibility.
-- AMENDS: A stakeholder proposes an improved formulation, compromise, or refinement for a requirement.
-- CONFLICTS_WITH: Two requirements contradict, collide, or compete for mutually exclusive system resources.
-- CONSTRAINS: A safety, security, resource, or design constraint restricts a functional requirement.
-- DEPENDS_ON: A requirement or CSCI relies on another requirement or interface to function correctly.
-- QUALIFIES: A qualification provision (Test, Demo, Analysis, Inspection) verifies a requirement.
-- MITIGATES: A software requirement neutralizes or controls a recognized safety hazard or security risk.
+- `DEPENDS_ON`: A requirement or component relies on another requirement or data entity to function.
+- `CONFLICTS_WITH`: Two requirements contradict each other, collide in logic, or compete for mutually exclusive resources.
+- `CONSTRAINS`: A security policy, performance constraint, or business rule restricts/bounds a functional requirement.
+- `QUALIFIES`: An AcceptanceCriteria verifies, measures, or inspects a requirement.
+- `TRIGGERS`: A functional requirement initiates an action or transitions into an operational state mode.
+- `APPLIES_TO`: A BusinessRule or SecurityConstraint directly governs or validates a DataEntity.
+- `INTERFACES_WITH`: A FunctionalRequirement or SystemComponent interacts with an ExternalInterface.
+- `MITIGATES`: A security constraint or requirement neutralizes or minimizes an identified threat/hazard.
+- `TRANSITIONS_TO`: An OperationalStateMode switches to another state under specified trigger conditions.
+- `DERIVED_FROM`: A detailed requirement is decomposed or elaborated from a higher-level general requirement.
 """
 
 
@@ -276,10 +244,9 @@ class OntologyGenerator:
         sections.append(
             "Please design the SDLC domain ontology schema based on the above materials.\n"
             "Remember:\n"
-            "1. Output exactly 10 entity types.\n"
-            "2. The last 2 entity types must be `Stakeholder` and `SystemComponent` as fallbacks.\n"
-            "3. Entity names must be PascalCase. Edge names must be UPPER_SNAKE_CASE.\n"
-            "4. Do not use reserved attribute names (name, uuid, group_id, graph_id, etc.)."
+            "1. Output exactly 10 entity types (8 specific types + 2 fallback types: GeneralRequirement, SystemComponent).\n"
+            "2. Entity names must be PascalCase. Edge names must be UPPER_SNAKE_CASE.\n"
+            "3. Do not use reserved attribute names (name, uuid, group_id, graph_id, etc.)."
         )
 
         return "\n\n".join(sections)
@@ -341,40 +308,48 @@ class OntologyGenerator:
 
         result["entity_types"] = processed_entities
 
-        # 2. Enforce SDLC fallback types (Stakeholder and SystemComponent)
-        stakeholder_fallback = {
-            "name": "Stakeholder",
-            "description": "Any human, team, or organization role participating in the SDLC.",
+        # 2. Fallback entity types definition
+        general_requirement_fallback = {
+            "name": "GeneralRequirement",
+            "description": "Fallback for any cross-cutting, high-level, or unclassified software requirement.",
             "attributes": [
-                {"name": "role_title", "type": "text", "description": "Title or designation of the stakeholder"},
-                {"name": "priority", "type": "text", "description": "Priority or influence level"}
+                {"name": "category", "type": "text", "description": "Category or domain of the requirement"},
+                {"name": "priority", "type": "text", "description": "Priority or importance level"},
             ],
-            "examples": ["Business Sponsor", "External Auditor"]
+            "examples": ["SystemMaintainability", "UserAccessibilityStandard"],
         }
 
         system_component_fallback = {
             "name": "SystemComponent",
-            "description": "Any software service, module, or technical unit not fitting other specific types.",
+            "description": "Fallback for any hardware device, auxiliary microservice, database engine, or infrastructure module.",
             "attributes": [
                 {"name": "component_type", "type": "text", "description": "Architecture category of component"},
-                {"name": "tech_stack", "type": "text", "description": "Technologies or protocols used"}
+                {"name": "tech_stack", "type": "text", "description": "Technologies or protocols used"},
             ],
-            "examples": ["NotificationWorker", "CacheLayer"]
+            "examples": ["NotificationWorker", "RedisCacheCluster"],
         }
 
-        existing_names = {e["name"] for e in result["entity_types"]}
+        # Check whether fallback types already exist in the entities
+        entity_names = {e["name"] for e in result["entity_types"]}
+        has_general_requirement = "GeneralRequirement" in entity_names
+        has_system_component = "SystemComponent" in entity_names
+
+        # Fallback types that need to be appended
         fallbacks_to_add = []
-        if "Stakeholder" not in existing_names:
-            fallbacks_to_add.append(stakeholder_fallback)
-        if "SystemComponent" not in existing_names:
+        if not has_general_requirement:
+            fallbacks_to_add.append(general_requirement_fallback)
+        if not has_system_component:
             fallbacks_to_add.append(system_component_fallback)
 
         if fallbacks_to_add:
             current_count = len(result["entity_types"])
             needed_slots = len(fallbacks_to_add)
+
+            # If adding fallbacks exceeds MAX_ONTOLOGY_TYPES, remove from the end to keep high-priority specific types
             if current_count + needed_slots > MAX_ONTOLOGY_TYPES:
                 to_remove = current_count + needed_slots - MAX_ONTOLOGY_TYPES
                 result["entity_types"] = result["entity_types"][:-to_remove]
+
             result["entity_types"].extend(fallbacks_to_add)
 
         result["entity_types"] = result["entity_types"][:MAX_ONTOLOGY_TYPES]

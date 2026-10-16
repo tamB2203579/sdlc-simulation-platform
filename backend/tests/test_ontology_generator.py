@@ -139,9 +139,9 @@ def test_normalize_ontology_source_targets():
 
 
 def test_schema_fallbacks_and_capping(dummy_generator):
-    """Verify the 2 mandatory fallbacks (Stakeholder, SystemComponent) are anchored at the end and capped at 10."""
+    """Verify the 2 mandatory fallbacks (GeneralRequirement, SystemComponent) are anchored at the end and capped at 10."""
     raw_schema = {
-        "entity_types": [{"name": f"Entity{i}"} for i in range(12)],
+        "entity_types": [{"name": f"entity_{i}"} for i in range(12)],
         "edge_types": [],
     }
 
@@ -149,7 +149,7 @@ def test_schema_fallbacks_and_capping(dummy_generator):
     names = [e["name"] for e in processed["entity_types"]]
 
     assert len(names) == MAX_ONTOLOGY_TYPES
-    assert names[-2:] == ["Stakeholder", "SystemComponent"]
+    assert names[-2:] == ["GeneralRequirement", "SystemComponent"]
 
 
 def test_edge_resolution_and_description_truncation(dummy_generator):
@@ -216,25 +216,25 @@ def test_python_code_generation(dummy_generator):
                 "attributes": [{"name": "priority", "description": "Priority rating"}],
             },
             {
-                "name": "Stakeholder",
-                "description": "Participant role.",
-                "attributes": [{"name": "role_title", "description": "Title"}],
+                "name": "GeneralRequirement",
+                "description": "Cross-cutting requirement.",
+                "attributes": [{"name": "category", "description": "Category"}],
             },
         ],
         "edge_types": [
             {
-                "name": "PROPOSES",
-                "description": "Stakeholder proposes requirement.",
-                "attributes": [{"name": "confidence", "description": "Confidence"}],
-                "source_targets": [{"source": "Stakeholder", "target": "FunctionalRequirement"}],
+                "name": "DEPENDS_ON",
+                "description": "Requirement depends on another.",
+                "attributes": [{"name": "criticality", "description": "Criticality"}],
+                "source_targets": [{"source": "FunctionalRequirement", "target": "GeneralRequirement"}],
             }
         ],
     }
 
     code = dummy_generator.generate_python_code(sample_schema)
     assert "class FunctionalRequirement(EntityModel):" in code
-    assert "class Stakeholder(EntityModel):" in code
-    assert "class Proposes(EdgeModel):" in code
+    assert "class GeneralRequirement(EntityModel):" in code
+    assert "class DependsOn(EdgeModel):" in code
     assert "ENTITY_TYPES = {" in code
 
     # Validate AST syntax
@@ -252,7 +252,10 @@ def test_live_ontology_generation(live_generator):
     assert "entity_types" in result
     assert "edge_types" in result
     assert len(result["entity_types"]) <= MAX_ONTOLOGY_TYPES
+    assert len(result["entity_types"]) > 0
 
     names = [e["name"] for e in result["entity_types"]]
-    assert "Stakeholder" in names
+    assert "GeneralRequirement" in names
     assert "SystemComponent" in names
+    for name in names:
+        assert name[0].isupper()  # PascalCase
