@@ -16,7 +16,7 @@ export default function HomePage() {
       <SiteHeader />
 
       {/* Hero — fills the space under the sticky header */}
-      <section className="relative mx-auto flex min-h-[calc(100dvh-4rem)] w-full max-w-6xl flex-col justify-center px-4 sm:px-6">
+      <section className="relative mx-auto flex min-h-[calc(100dvh-4rem)] w-full max-w-6xl flex-col justify-start px-4 pt-12 sm:px-6 sm:pt-20">
         <HeroSection />
         <ScrollHint targetId={WORKSPACE_ID} />
       </section>

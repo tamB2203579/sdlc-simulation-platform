@@ -65,7 +65,7 @@ export function SpecificationInput() {
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <FileTextIcon className="size-4 text-brand-secondary" />
-          <h2 className="font-heading font-bold text-foreground">
+          <h2 className="font-heading text-base font-bold text-foreground">
             Specification Input
           </h2>
         </div>
@@ -80,7 +80,7 @@ export function SpecificationInput() {
         <button
           type="button"
           onClick={() => toast.info("Prompt AI assist is coming soon.")}
-          className="flex items-center gap-1.5 font-mono text-sm text-primary transition-opacity hover:opacity-80"
+          className="flex items-center gap-1.5 text-sm font-medium text-primary transition-opacity hover:opacity-80"
         >
           <SparklesIcon className="size-4" />
           Prompt AI
@@ -138,7 +138,7 @@ export function SpecificationInput() {
         type="button"
         onClick={handleSubmit}
         disabled={!canSubmit}
-        className="mt-5 h-12 w-full flex-none justify-between bg-gradient-brand font-mono text-base text-white shadow-md shadow-brand-primary/20 transition-all hover:shadow-lg hover:brightness-105 disabled:bg-none disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none"
+        className="mt-5 h-11 w-full flex-none justify-between bg-gradient-brand font-mono text-sm text-white shadow-md shadow-brand-primary/20 transition-all hover:shadow-lg hover:brightness-105 disabled:bg-none disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none"
       >
         <span className="flex items-center gap-2">
           {isSubmitting ? (

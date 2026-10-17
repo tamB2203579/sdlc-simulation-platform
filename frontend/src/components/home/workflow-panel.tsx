@@ -9,11 +9,11 @@ import { WORKFLOW_STEPS } from "@/lib/workflow-steps";
 export function WorkflowPanel() {
   return (
     <Card className="flex flex-col gap-0 p-6">
-      <div className="flex items-center gap-2 text-muted-foreground">
+      <div className="flex items-center gap-2">
         <DiamondIcon className="size-4 text-brand-secondary" />
-        <span className="font-mono text-sm uppercase tracking-widest">
+        <h2 className="font-heading text-base font-bold text-foreground">
           Workflow
-        </span>
+        </h2>
       </div>
 
       <ol className="mt-4 flex flex-1 flex-col justify-between">
