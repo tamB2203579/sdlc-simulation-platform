@@ -36,21 +36,19 @@ export function HeroSection() {
       </div>
 
       <div className="animate-fade-up delay-300 relative">
-        {/* soft brand glow */}
+        {/* soft brand glow behind the floating illustration */}
         <div
           aria-hidden
-          className="bg-gradient-brand absolute inset-6 -z-10 rounded-[2rem] opacity-20 blur-3xl"
+          className="bg-gradient-brand absolute inset-10 -z-10 rounded-[2rem] opacity-20 blur-3xl"
         />
-        <div className="rounded-3xl border border-border/60 bg-card/80 p-8 shadow-xl shadow-brand-primary/5 backdrop-blur">
-          <Image
-            src="/agora-logo.jpg"
-            alt="Multi-agent SDLC simulation"
-            width={560}
-            height={380}
-            className="mx-auto h-auto w-full max-w-md object-contain mix-blend-multiply dark:mix-blend-normal"
-            priority
-          />
-        </div>
+        <Image
+          src="/agora-logo.jpg"
+          alt="Multi-agent SDLC simulation"
+          width={560}
+          height={380}
+          className="mx-auto h-auto w-full max-w-md object-contain mix-blend-multiply dark:mix-blend-normal"
+          priority
+        />
       </div>
     </div>
   );

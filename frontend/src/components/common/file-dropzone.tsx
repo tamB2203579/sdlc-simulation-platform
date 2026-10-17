@@ -93,8 +93,10 @@ export function FileDropzone({
         onDragOver={handleDragOver}
         onDragLeave={() => setIsDragging(false)}
         className={cn(
-          "flex items-center gap-3 rounded-lg border border-dashed px-4 py-3 transition-colors",
-          isDragging ? "border-primary bg-accent/50" : "border-border",
+          "flex items-center gap-3 rounded-lg border border-dashed px-4 py-3 transition-all duration-200",
+          isDragging
+            ? "scale-[1.01] border-solid border-primary bg-accent/60 shadow-md shadow-brand-primary/15"
+            : "border-border",
           disabled && "opacity-60",
           className,
         )}
@@ -131,23 +133,34 @@ export function FileDropzone({
       onDragOver={handleDragOver}
       onDragLeave={() => setIsDragging(false)}
       className={cn(
-        "flex min-h-40 cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border border-dashed px-6 py-10 text-center transition-colors",
+        "flex min-h-40 cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border border-dashed px-6 py-10 text-center transition-all duration-200",
         isDragging
-          ? "border-primary bg-accent/50"
-          : "border-border hover:border-primary/50 hover:bg-accent/30",
+          ? "scale-[1.02] border-solid border-primary bg-accent/60 shadow-lg shadow-brand-primary/20 ring-2 ring-primary/30"
+          : "border-border hover:border-primary/50 hover:bg-accent/30 hover:shadow-sm",
         disabled && "cursor-not-allowed opacity-60",
         className,
       )}
     >
       {hiddenInput}
-      <span className="flex size-11 items-center justify-center rounded-full bg-accent text-primary">
-        <UploadCloudIcon className="size-5" />
+      <span
+        className={cn(
+          "flex size-11 items-center justify-center rounded-full transition-colors",
+          isDragging ? "bg-primary text-white" : "bg-accent text-primary",
+        )}
+      >
+        <UploadCloudIcon className={cn("size-5", isDragging && "animate-bounce")} />
       </span>
       <p className="font-mono text-sm text-foreground">
-        Drop or{" "}
-        <span className="font-medium text-primary hover:underline">
-          click to browse files
-        </span>
+        {isDragging ? (
+          "Release to drop files"
+        ) : (
+          <>
+            Drop or{" "}
+            <span className="font-medium text-primary hover:underline">
+              click to browse files
+            </span>
+          </>
+        )}
       </p>
       <p className="font-mono text-xs text-muted-foreground">
         Supports {SUPPORTED_LABEL}
