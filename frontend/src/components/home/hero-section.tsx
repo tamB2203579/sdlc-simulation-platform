@@ -7,7 +7,7 @@ import { SparklesIcon } from "lucide-react";
  */
 export function HeroSection() {
   return (
-    <div className="grid items-center gap-8 lg:grid-cols-[1fr_1.15fr]">
+    <div className="grid items-center gap-10 lg:grid-cols-[1.1fr_0.9fr]">
       <div className="space-y-6">
         <span className="animate-fade-up inline-flex items-center gap-2 rounded-full border border-border bg-card/70 px-3 py-1 font-mono text-xs text-muted-foreground backdrop-blur">
           <SparklesIcon className="size-3.5 text-brand-secondary" />
@@ -37,11 +37,11 @@ export function HeroSection() {
 
       <div className="animate-fade-up delay-300">
         <Image
-          src="/agora-logo.jpg"
+          src="/agora-logo.png"
           alt="Multi-agent SDLC simulation"
           width={640}
           height={440}
-          className="mx-auto h-auto w-full object-contain mix-blend-multiply dark:mix-blend-normal"
+          className="mx-auto h-auto w-full max-w-xl object-contain mix-blend-multiply dark:mix-blend-normal"
           priority
         />
       </div>
