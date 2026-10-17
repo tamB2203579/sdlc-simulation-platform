@@ -3,8 +3,9 @@
 import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { GlobeIcon, ChevronDownIcon } from "lucide-react";
 import { APP_NAME } from "@/lib/constants";
+import { useT } from "@/lib/i18n";
+import { LanguageToggle } from "@/components/common/language-toggle";
 import { cn } from "@/lib/utils";
 
 /** GitHub mark — lucide dropped brand icons, so inline the official glyph. */
@@ -27,6 +28,7 @@ function GithubMark({ className }: { className?: string }) {
  * surface and a bottom border so it reads as a distinct bar.
  */
 export function SiteHeader() {
+  const { t } = useT();
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
@@ -45,11 +47,11 @@ export function SiteHeader() {
           : "border-transparent bg-transparent",
       )}
     >
-      <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between px-4 sm:px-6">
+      <div className="flex h-16 w-full items-center justify-between px-4 sm:px-6">
         <Link href="/" className="flex items-center gap-2.5">
           <Image
             src="/agora-logo.png"
-            alt={`${APP_NAME} logo`}
+            alt={t("header.logoAlt", { app: APP_NAME })}
             width={32}
             height={32}
             className="h-8 w-8 object-contain mix-blend-multiply dark:mix-blend-normal"
@@ -61,19 +63,12 @@ export function SiteHeader() {
         </Link>
 
         <div className="flex items-center gap-3">
-          <button
-            type="button"
-            className="flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-sm text-foreground/80 transition-colors hover:bg-accent"
-          >
-            <GlobeIcon className="size-4" />
-            <span className="font-mono text-xs">English</span>
-            <ChevronDownIcon className="size-3.5 opacity-60" />
-          </button>
+          <LanguageToggle />
           <a
             href="https://github.com/tamB2203579/sdlc-simulation-platform"
             target="_blank"
             rel="noopener noreferrer"
-            aria-label="GitHub repository"
+            aria-label={t("header.githubAria")}
             className="text-foreground/70 transition-colors hover:text-foreground"
           >
             <GithubMark className="size-5" />

@@ -10,13 +10,9 @@ import { useState } from "react";
 import { ArrowRight, Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
-import {
-  PHASE_LABEL,
-  PHASE_TITLE,
-  type PhaseStep,
-  type StepStatus,
-} from "@/lib/step1-data";
+import { type PhaseStep, type StepStatus } from "@/lib/step1-data";
 import type { Ontology, OntologyType } from "@/lib/types";
+import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 export type BuildState = "idle" | "building" | "done" | "error";
@@ -56,6 +52,7 @@ export function PhaseStepper({
   onProceed,
   className,
 }: PhaseStepperProps) {
+  const { t } = useT();
   const [selectedItem, setSelectedItem] = useState<SelectedOntologyItem | null>(
     null,
   );
@@ -66,7 +63,9 @@ export function PhaseStepper({
     const found = ontology?.entity_types?.find((e) => e.name === typeName);
     setSelectedItem({
       name: found?.name ?? typeName,
-      description: found?.description ?? `Entity type ${typeName}`,
+      description:
+        found?.description ??
+        t("phase.ontology.entityTypeDesc", { name: typeName }),
       attributes: found?.attributes ?? [],
       examples: found?.examples ?? [],
       itemType: "entity",
@@ -79,7 +78,9 @@ export function PhaseStepper({
     );
     setSelectedItem({
       name: found?.name ?? typeName.toUpperCase(),
-      description: found?.description ?? `Relationship type ${typeName.toUpperCase()}`,
+      description:
+        found?.description ??
+        t("phase.ontology.relationTypeDesc", { name: typeName.toUpperCase() }),
       attributes: found?.attributes ?? [],
       source_targets: found?.source_targets ?? [],
       itemType: "relation",
@@ -98,15 +99,14 @@ export function PhaseStepper({
         <div>
           <p className="flex items-center gap-2 font-mono text-[11px] font-semibold tracking-widest text-primary">
             <span className="size-2 rounded-full bg-primary" aria-hidden />
-            {PHASE_LABEL}
+            {t("phase.label")}
           </p>
           <h1 className="mt-1 font-heading text-xl font-bold tracking-tight">
-            {PHASE_TITLE}
+            {t("phase.title")}
           </h1>
         </div>
         <StatusBadge
           status={buildState === "done" ? "completed" : "in_progress"}
-          label={buildState === "done" ? "Completed" : "In Progress"}
         />
       </header>
 
@@ -120,7 +120,7 @@ export function PhaseStepper({
             <div className="flex items-center gap-2.5 rounded-lg border border-border/70 bg-muted/40 px-3.5 py-4 text-muted-foreground">
               <Loader2 className="size-4 animate-spin text-primary shrink-0" aria-hidden />
               <span className="font-mono text-xs">
-                Generating domain ontology & analyzing requirements…
+                {t("phase.ontology.generating")}
               </span>
             </div>
           ) : ontologyDone && (entityTypes.length > 0 || relationTypes.length > 0) ? (
@@ -138,7 +138,9 @@ export function PhaseStepper({
                             : "border border-brand-secondary/40 bg-brand-secondary/15 text-primary",
                         )}
                       >
-                        {selectedItem.itemType === "entity" ? "ENTITY" : "RELATION"}
+                        {selectedItem.itemType === "entity"
+                          ? t("phase.ontology.entityBadge")
+                          : t("phase.ontology.relationBadge")}
                       </span>
                       <span className="font-mono text-sm font-bold tracking-tight text-primary">
                         {selectedItem.name}
@@ -147,7 +149,7 @@ export function PhaseStepper({
                     <button
                       type="button"
                       onClick={() => setSelectedItem(null)}
-                      aria-label="Close detail view"
+                      aria-label={t("phase.ontology.closeAria")}
                       className="inline-flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
                     >
                       <X className="size-3.5" aria-hidden />
@@ -165,7 +167,7 @@ export function PhaseStepper({
                       <div>
                         <span className="mb-2 flex items-center gap-1.5 font-mono text-[10px] font-semibold tracking-widest text-primary uppercase">
                           <span className="size-1.5 rounded-full bg-brand-secondary" aria-hidden />
-                          ATTRIBUTES
+                          {t("phase.ontology.attributes")}
                         </span>
                         <div className="flex flex-col gap-1.5">
                           {selectedItem.attributes.map((attr) => (
@@ -177,7 +179,7 @@ export function PhaseStepper({
                                 {attr.name}
                               </span>
                               <span className="rounded-md border border-primary/20 bg-accent px-1.5 py-0.5 font-mono text-[10px] font-medium text-accent-foreground">
-                                {attr.type || "text"}
+                                {attr.type || t("phase.ontology.defaultType")}
                               </span>
                               {attr.description && (
                                 <span className="min-w-[140px] flex-1 text-muted-foreground">
@@ -194,7 +196,7 @@ export function PhaseStepper({
                       <div>
                         <span className="mb-2 flex items-center gap-1.5 font-mono text-[10px] font-semibold tracking-widest text-primary uppercase">
                           <span className="size-1.5 rounded-full bg-chart-3" aria-hidden />
-                          EXAMPLES
+                          {t("phase.ontology.examples")}
                         </span>
                         <div className="flex flex-wrap gap-1.5">
                           {selectedItem.examples.map((ex) => (
@@ -214,7 +216,7 @@ export function PhaseStepper({
                         <div>
                           <span className="mb-2 flex items-center gap-1.5 font-mono text-[10px] font-semibold tracking-widest text-primary uppercase">
                             <span className="size-1.5 rounded-full bg-brand-secondary" aria-hidden />
-                            CONNECTIONS
+                            {t("phase.ontology.connections")}
                           </span>
                           <div className="flex flex-col gap-1.5">
                             {selectedItem.source_targets.map((conn, idx) => (
@@ -248,7 +250,7 @@ export function PhaseStepper({
                 )}
               >
                 {entityTypes.length > 0 && (
-                  <TypeGroup label="Generated Entity Types">
+                  <TypeGroup label={t("phase.ontology.entityGroup")}>
                     {entityTypes.map((t) => (
                       <button
                         key={t}
@@ -262,7 +264,7 @@ export function PhaseStepper({
                   </TypeGroup>
                 )}
                 {relationTypes.length > 0 && (
-                  <TypeGroup label="Generated Relation Types">
+                  <TypeGroup label={t("phase.ontology.relationGroup")}>
                     {relationTypes.map((t) => (
                       <button
                         key={t}
@@ -279,7 +281,7 @@ export function PhaseStepper({
             </>
           ) : (
             <p className="font-mono text-[11px] text-muted-foreground">
-              Ontology definition ready.
+              {t("phase.ontology.ready")}
             </p>
           )}
         </StepCard>
@@ -291,7 +293,7 @@ export function PhaseStepper({
               <div className="flex items-center justify-between text-xs font-mono">
                 <span className="flex items-center gap-2 text-primary font-medium">
                   <Loader2 className="size-3.5 animate-spin" aria-hidden />
-                  {buildMessage || "Extracting entities & relations…"}
+                  {buildMessage || t("phase.build.extracting")}
                 </span>
                 <span className="text-muted-foreground tabular-nums font-semibold">{buildProgress}%</span>
               </div>
@@ -300,17 +302,17 @@ export function PhaseStepper({
           ) : buildState === "done" || steps[1].status === "completed" ? (
             <>
               <div className="grid grid-cols-3 gap-2.5">
-                <StatTile value={stats.nodes} label="Entity Nodes" />
-                <StatTile value={stats.edges} label="Relation Edges" />
-                <StatTile value={stats.schemaTypes} label="Schema Types" />
+                <StatTile value={stats.nodes} label={t("phase.build.entityNodes")} />
+                <StatTile value={stats.edges} label={t("phase.build.relationEdges")} />
+                <StatTile value={stats.schemaTypes} label={t("phase.build.schemaTypes")} />
               </div>
               <p className="font-mono text-[11px] text-chart-3">
-                Knowledge Graph extracted and indexed.
+                {t("phase.build.done")}
               </p>
             </>
           ) : steps[1].status === "pending" ? (
             <div className="rounded-lg border border-dashed border-border/70 p-3.5 text-center font-mono text-xs text-muted-foreground">
-              Waiting for ontology generation to complete…
+              {t("phase.build.waiting")}
             </div>
           ) : (
             <Button
@@ -320,7 +322,9 @@ export function PhaseStepper({
               disabled={!canBuild}
               onClick={onBuild}
             >
-              {buildState === "error" ? "Retry Build Graph" : "Build Graph"}
+              {buildState === "error"
+                ? t("phase.build.retry")
+                : t("phase.build.build")}
             </Button>
           )}
           {buildState === "error" && buildMessage && (
@@ -336,7 +340,7 @@ export function PhaseStepper({
             disabled={steps[2].status !== "ready"}
             onClick={onProceed}
           >
-            Complete &amp; Proceed to Environment Setup
+            {t("phase.proceed")}
           </Button>
         </StepCard>
       </div>
@@ -354,6 +358,7 @@ function StepCard({
   children: React.ReactNode;
   className?: string;
 }) {
+  const { t } = useT();
   return (
     <article
       className={cn(
@@ -366,11 +371,13 @@ function StepCard({
           {step.index}
         </span>
         <h3 className="flex-1 font-heading text-base font-semibold">
-          {step.title}
+          {t(`phase.steps.${step.index}.title`)}
         </h3>
-        <StatusBadge status={step.status} label={statusLabel(step.status)} />
+        <StatusBadge status={step.status} />
       </div>
-      <p className="mt-1.5 text-sm text-muted-foreground">{step.description}</p>
+      <p className="mt-1.5 text-sm text-muted-foreground">
+        {t(`phase.steps.${step.index}.description`)}
+      </p>
       <div className="mt-3.5 space-y-3">{children}</div>
     </article>
   );
@@ -408,21 +415,9 @@ function StatTile({ value, label }: { value: number; label: string }) {
   );
 }
 
-function statusLabel(status: StepStatus): string {
-  switch (status) {
-    case "completed":
-      return "Completed";
-    case "in_progress":
-      return "In Progress";
-    case "ready":
-      return "Ready";
-    default:
-      return "Pending";
-  }
-}
-
 /** Color-coded status pill. Color is paired with text so meaning is not color-only. */
-function StatusBadge({ status, label }: { status: StepStatus; label: string }) {
+function StatusBadge({ status }: { status: StepStatus }) {
+  const { t } = useT();
   const styles: Record<StepStatus, string> = {
     completed:
       "border-chart-3/40 bg-chart-3/10 text-chart-3",
@@ -438,7 +433,7 @@ function StatusBadge({ status, label }: { status: StepStatus; label: string }) {
         styles[status],
       )}
     >
-      {label}
+      {t(`phase.status.${status}`)}
     </span>
   );
 }

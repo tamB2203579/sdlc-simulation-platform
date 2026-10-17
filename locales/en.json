@@ -1,0 +1,176 @@
+{
+  "languageToggle": {
+    "en": "English",
+    "vi": "Tiếng Việt",
+    "switchAria": "Switch language"
+  },
+  "header": {
+    "githubAria": "GitHub repository",
+    "logoAlt": "{app} logo"
+  },
+  "hero": {
+    "badge": "Multi-agent requirements engineering",
+    "titleLine1": "From Simple Ideas to",
+    "titleLine2": "Software Reality",
+    "subtitle": "Autonomous Multi-Agent SRS Engine",
+    "description": "Simulate stakeholder dynamics through multi-agent interactions to resolve requirement trade-offs and deliver verified software specifications.",
+    "imageAlt": "Multi-agent SDLC simulation"
+  },
+  "scrollHint": {
+    "label": "Scroll down",
+    "aria": "Scroll to workspace"
+  },
+  "workflow": {
+    "title": "Workflow",
+    "steps": {
+      "01": {
+        "title": "Prior Knowledge Base Build",
+        "description": "Seed extraction, domain ontology & assemble GraphRAG"
+      },
+      "02": {
+        "title": "Env Setup",
+        "description": "Stakeholder personas, Agent simulation configuration"
+      },
+      "03": {
+        "title": "Multi-Agent Negotiation",
+        "description": "Autonomous multi-agent debate with temporal memory"
+      },
+      "04": {
+        "title": "Report & Artifacts Synthesis",
+        "description": "Interactive AI markdown editor synthesizing SRS artifacts and models."
+      },
+      "05": {
+        "title": "Interaction",
+        "description": "Chat with simulated personas & converse with ReportAgent"
+      }
+    }
+  },
+  "specInput": {
+    "title": "Specification Input",
+    "readyBadge": "Ready for Stream",
+    "promptAi": "Prompt AI",
+    "promptAiToast": "Prompt AI assist is coming soon.",
+    "placeholder": "Describe your initial idea of your product...",
+    "attachLabel": "Attach source materials",
+    "filesAttached": "{count} File{plural} Attached",
+    "start": "Start Simulation",
+    "starting": "Starting…"
+  },
+  "dropzone": {
+    "drop": "Drop or ",
+    "browse": "click to browse files",
+    "release": "Release to drop files",
+    "supports": "Supports {formats}"
+  },
+  "attachedFile": {
+    "removeAria": "Remove {name}"
+  },
+  "systemDashboard": {
+    "title": "SYSTEM DASHBOARD",
+    "clearAria": "Clear console",
+    "noEvents": "— no events —"
+  },
+  "workspaceTopbar": {
+    "viewAria": "Workspace view",
+    "views": {
+      "graph": "Graph",
+      "split": "Split",
+      "workbench": "Workbench"
+    }
+  },
+  "phase": {
+    "label": "PHASE 01 OF 05",
+    "title": "Prior Knowledge Base Build",
+    "status": {
+      "completed": "Completed",
+      "in_progress": "In Progress",
+      "ready": "Ready",
+      "pending": "Pending"
+    },
+    "steps": {
+      "01": {
+        "title": "Ontology Generation",
+        "description": "LLM extracts seeds and structures the domain ontology."
+      },
+      "02": {
+        "title": "GraphRAG Build",
+        "description": "Documents are chunked to extract the entity-relation knowledge graph."
+      },
+      "03": {
+        "title": "Graph Verification & Confirmation",
+        "description": "Graph indexed and ready for simulation environment initialization."
+      }
+    },
+    "ontology": {
+      "generating": "Generating domain ontology & analyzing requirements…",
+      "ready": "Ontology definition ready.",
+      "entityGroup": "Generated Entity Types",
+      "relationGroup": "Generated Relation Types",
+      "entityBadge": "ENTITY",
+      "relationBadge": "RELATION",
+      "attributes": "ATTRIBUTES",
+      "examples": "EXAMPLES",
+      "connections": "CONNECTIONS",
+      "defaultType": "text",
+      "closeAria": "Close detail view",
+      "entityTypeDesc": "Entity type {name}",
+      "relationTypeDesc": "Relationship type {name}"
+    },
+    "build": {
+      "extracting": "Extracting entities & relations…",
+      "entityNodes": "Entity Nodes",
+      "relationEdges": "Relation Edges",
+      "schemaTypes": "Schema Types",
+      "done": "Knowledge Graph extracted and indexed.",
+      "waiting": "Waiting for ontology generation to complete…",
+      "build": "Build Graph",
+      "retry": "Retry Build Graph"
+    },
+    "proceed": "Complete & Proceed to Environment Setup"
+  },
+  "graphPanel": {
+    "title": "Graph Relationship Visualization",
+    "subtitle": "Entity-Relation Knowledge Topology",
+    "legendLabel": "Entity Types",
+    "emptyDefault": "No graph to display yet.",
+    "refresh": "Refresh",
+    "fullscreenAria": "Fullscreen",
+    "showEdgeLabels": "Show Edge Labels",
+    "nodeBadge": "NODE",
+    "relationBadge": "RELATION",
+    "entityName": "ENTITY NAME",
+    "summary": "SUMMARY",
+    "connection": "CONNECTION",
+    "fact": "FACT",
+    "attributes": "ATTRIBUTES",
+    "source": "Source",
+    "target": "Target",
+    "closeAria": "Close details"
+  },
+  "workspace": {
+    "emptyHintCanBuild": "No graph yet — click “Build Graph” to extract the topology.",
+    "emptyHintCannot": "Generate the ontology, then build the graph.",
+    "toast": {
+      "noPending": "No pending project data found. Redirecting to home…",
+      "promptAiSoon": "Prompt AI assist is coming soon."
+    },
+    "log": {
+      "graphLoaded": "Graph data loaded: {nodes} entities, {edges} relations.",
+      "startOntology": "Starting ontology generation: Uploading files and analyzing documents…",
+      "ontologyGenerated": "Ontology generated for {id} ({entities} entity types, {relations} relation types).",
+      "ontologyFailed": "Failed to generate ontology.",
+      "loadingProject": "Loading project {id}…",
+      "projectLoaded": "Project loaded. Status: {status}",
+      "loadFailed": "Failed to load project.",
+      "initBuild": "Initiating Knowledge Graph build…",
+      "buildStarted": "Graph build task started ({taskId}).",
+      "buildComplete": "Knowledge Graph build complete.",
+      "buildFailed": "Build failed.",
+      "pollFailed": "Failed to poll build task.",
+      "buildRequestFailed": "Build request failed.",
+      "projectBuildFailed": "Project build failed.",
+      "proceeding": "Proceeding to simulation environment setup…",
+      "startingBuild": "Starting Knowledge Graph build…"
+    }
+  }
+}

@@ -4,6 +4,7 @@ import { useId, useRef, useState, type DragEvent } from "react";
 import { UploadCloudIcon } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { useT } from "@/lib/i18n";
 import { validateFile } from "@/lib/file-validation";
 import { ALLOWED_EXTENSIONS, FILE_ACCEPT_ATTR } from "@/lib/constants";
 
@@ -36,6 +37,7 @@ export function FileDropzone({
   disabled = false,
   className,
 }: FileDropzoneProps) {
+  const { t } = useT();
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -104,13 +106,13 @@ export function FileDropzone({
         {hiddenInput}
         <UploadCloudIcon className="size-5 shrink-0 text-primary" />
         <p className="flex-1 font-mono text-xs text-muted-foreground">
-          Drop or{" "}
+          {t("dropzone.drop")}
           <button
             type="button"
             onClick={openPicker}
             className="font-medium text-primary hover:underline"
           >
-            click to browse files
+            {t("dropzone.browse")}
           </button>
         </p>
         {trailing}
@@ -152,18 +154,18 @@ export function FileDropzone({
       </span>
       <p className="font-mono text-sm text-foreground">
         {isDragging ? (
-          "Release to drop files"
+          t("dropzone.release")
         ) : (
           <>
-            Drop or{" "}
+            {t("dropzone.drop")}
             <span className="font-medium text-primary hover:underline">
-              click to browse files
+              {t("dropzone.browse")}
             </span>
           </>
         )}
       </p>
       <p className="font-mono text-xs text-muted-foreground">
-        Supports {SUPPORTED_LABEL}
+        {t("dropzone.supports", { formats: SUPPORTED_LABEL })}
       </p>
     </div>
   );

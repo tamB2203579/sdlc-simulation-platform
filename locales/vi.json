@@ -1,0 +1,176 @@
+{
+  "languageToggle": {
+    "en": "English",
+    "vi": "Tiếng Việt",
+    "switchAria": "Chuyển đổi ngôn ngữ"
+  },
+  "header": {
+    "githubAria": "Mã nguồn trên GitHub",
+    "logoAlt": "Logo {app}"
+  },
+  "hero": {
+    "badge": "Kỹ thuật phân tích yêu cầu Đa tác tử thế hệ mới",
+    "titleLine1": "Từ Ý Tưởng Đơn Giản đến",
+    "titleLine2": "Phần Mềm Thực Tế",
+    "subtitle": "Công cụ đặc tả yêu cầu phần mềm đa tác tử tự hành",
+    "description": "Mô phỏng mọi góc nhìn từ các bên liên quan qua mạng lưới AI đa tác tử, giải quyết triệt để mọi xung đột yêu cầu và kết xuất bản đặc tả phần mềm trong phân tích yêu cầu.",
+    "imageAlt": "Mô phỏng vòng đời phát triển phần mềm đa tác tử"
+  },
+  "scrollHint": {
+    "label": "Cuộn xuống để khám phá",
+    "aria": "Cuộn đến không gian làm việc"
+  },
+  "workflow": {
+    "title": "Quy Trình Kiến Tạo",
+    "steps": {
+      "01": {
+        "title": "Khởi Tạo Cơ Sở Tri thức Tiền Nghiệm",
+        "description": "Trích xuất dữ liệu nền, dựng ontology và đồ thị GraphRAG"
+      },
+      "02": {
+        "title": "Thiết Lập Không Gian Mô Phỏng",
+        "description": "Tạo persona các bên liên quan và cấu hình mô phỏng"
+      },
+      "03": {
+        "title": "Đàm Phán Đa Tác Tử Chuyên Sâu",
+        "description": "Các tác tử tranh luận với nhau thông qua bộ nhớ dài hạn"
+      },
+      "04": {
+        "title": "Xuất Tài Liệu Đặc Tả & Artifacts Liên Quan",
+        "description": "Tổng hợp tài liệu SRS và các artifact đi kèm"
+      },
+      "05": {
+        "title": "Tương tác Trực Diện",
+        "description": "Trò chuyện với agent mô phỏng và ReportAgent"
+      }
+    }
+  },
+  "specInput": {
+    "title": "Nhập đặc tả",
+    "readyBadge": "Sẵn sàng xử lý",
+    "promptAi": "Gợi ý AI",
+    "promptAiToast": "Trợ lý AI tinh chỉnh ý tưởng siêu việt sẽ sớm ra mắt!",
+    "placeholder": "Mô tả ý tưởng ban đầu về sản phẩm của bạn...",
+    "attachLabel": "Đính kèm tài liệu nguồn",
+    "filesAttached": "Đã đính kèm {count} tệp",
+    "start": "Bắt đầu mô phỏng",
+    "starting": "Đang bắt đầu…"
+  },
+  "dropzone": {
+    "drop": "Kéo thả tệp vào đây hoặc ",
+    "browse": "nhấn để chọn từ máy",
+    "release": "Thả tay để nạp tài liệu ngay",
+    "supports": "Hỗ trợ định dạng {formats}"
+  },
+  "attachedFile": {
+    "removeAria": "Gỡ bỏ {name}"
+  },
+  "systemDashboard": {
+    "title": "BẢNG ĐIỀU KHIỂN HỆ THỐNG",
+    "clearAria": "Xoá nhật ký",
+    "noEvents": "— chưa có sự kiện —"
+  },
+  "workspaceTopbar": {
+    "viewAria": "Chế độ xem",
+    "views": {
+      "graph": "Đồ Thị",
+      "split": "Song Song",
+      "workbench": "Bàn Làm Việc"
+    }
+  },
+  "phase": {
+    "label": "GIAI ĐOẠN 01 / 05",
+    "title": "Khởi Tạo Cơ Sở Tri thức Tiền Nghiệm",
+    "status": {
+      "completed": "Hoàn thành",
+      "in_progress": "Đang chạy",
+      "ready": "Sẵn sàng",
+      "pending": "Chờ xử lý"
+    },
+    "steps": {
+      "01": {
+        "title": "Sinh Ontology",
+        "description": "LLM trích xuất tri thức tiền nghiệm và cấu trúc hóa Ontology."
+      },
+      "02": {
+        "title": "Dựng GraphRAG",
+        "description": "Tài liệu được phân tách thông minh để trích xuất đồ thị thực thể - quan hệ."
+      },
+      "03": {
+        "title": "Kiểm Chứng & Xác Nhận Đồ Thị",
+        "description": "Đồ thị đã lập chỉ mục hoàn chỉnh, sẵn sàng kích hoạt mô phỏng."
+      }
+    },
+    "ontology": {
+      "generating": "Đang sinh Ontology & phân tích yêu cầu…",
+      "ready": "Ontology đã sẵn sàng.",
+      "entityGroup": "Loại thực thể đã sinh",
+      "relationGroup": "Loại quan hệ đã sinh",
+      "entityBadge": "THỰC THỂ",
+      "relationBadge": "QUAN HỆ",
+      "attributes": "THUỘC TÍNH",
+      "examples": "VÍ DỤ",
+      "connections": "KẾT NỐI",
+      "defaultType": "văn bản",
+      "closeAria": "Đóng chi tiết",
+      "entityTypeDesc": "Loại thực thể {name}",
+      "relationTypeDesc": "Loại quan hệ {name}"
+    },
+    "build": {
+      "extracting": "Đang trích xuất thực thể & quan hệ…",
+      "entityNodes": "Nút thực thể",
+      "relationEdges": "Cạnh quan hệ",
+      "schemaTypes": "Loại lược đồ",
+      "done": "Đồ thị tri thức đã trích xuất và lập chỉ mục.",
+      "waiting": "Đang chờ sinh Ontology hoàn tất…",
+      "build": "Dựng đồ thị",
+      "retry": "Thử dựng lại đồ thị"
+    },
+    "proceed": "Hoàn tất & tiếp tục thiết lập môi trường"
+  },
+  "graphPanel": {
+    "title": "Trực quan hoá quan hệ đồ thị",
+    "subtitle": "Cấu trúc tri thức thực thể-quan hệ",
+    "legendLabel": "Loại thực thể",
+    "emptyDefault": "Chưa có đồ thị để hiển thị.",
+    "refresh": "Làm mới",
+    "fullscreenAria": "Toàn màn hình",
+    "showEdgeLabels": "Hiện nhãn cạnh",
+    "nodeBadge": "NÚT",
+    "relationBadge": "QUAN HỆ",
+    "entityName": "TÊN THỰC THỂ",
+    "summary": "TÓM TẮT",
+    "connection": "KẾT NỐI",
+    "fact": "SỰ KIỆN",
+    "attributes": "THUỘC TÍNH",
+    "source": "Nguồn",
+    "target": "Đích",
+    "closeAria": "Đóng chi tiết"
+  },
+  "workspace": {
+    "emptyHintCanBuild": "Chưa có đồ thị — bấm “Dựng đồ thị” để trích xuất cấu trúc.",
+    "emptyHintCannot": "Sinh Ontology trước, rồi dựng đồ thị.",
+    "toast": {
+      "noPending": "Không tìm thấy dữ liệu dự án đang chờ. Đang chuyển về trang chủ…",
+      "promptAiSoon": "Tính năng gợi ý AI sắp ra mắt."
+    },
+    "log": {
+      "graphLoaded": "Đã tải dữ liệu đồ thị: {nodes} thực thể, {edges} quan hệ.",
+      "startOntology": "Bắt đầu sinh Ontology: Đang tải tệp và phân tích tài liệu…",
+      "ontologyGenerated": "Đã sinh Ontology cho {id} ({entities} loại thực thể, {relations} loại quan hệ).",
+      "ontologyFailed": "Sinh Ontology thất bại.",
+      "loadingProject": "Đang tải dự án {id}…",
+      "projectLoaded": "Đã tải dự án. Trạng thái: {status}",
+      "loadFailed": "Tải dự án thất bại.",
+      "initBuild": "Đang khởi tạo dựng đồ thị tri thức…",
+      "buildStarted": "Đã bắt đầu tác vụ dựng đồ thị ({taskId}).",
+      "buildComplete": "Dựng đồ thị tri thức hoàn tất.",
+      "buildFailed": "Dựng thất bại.",
+      "pollFailed": "Không thể theo dõi tác vụ dựng.",
+      "buildRequestFailed": "Yêu cầu dựng thất bại.",
+      "projectBuildFailed": "Dựng dự án thất bại.",
+      "proceeding": "Đang chuyển sang thiết lập môi trường mô phỏng…",
+      "startingBuild": "Đang bắt đầu dựng đồ thị tri thức…"
+    }
+  }
+}

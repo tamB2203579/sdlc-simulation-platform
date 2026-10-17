@@ -7,22 +7,18 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import {
-  ChevronDownIcon,
-  Columns2,
-  GlobeIcon,
-  LayoutList,
-  Share2,
-} from "lucide-react";
+import { Columns2, LayoutList, Share2 } from "lucide-react";
 import { APP_NAME } from "@/lib/constants";
+import { useT } from "@/lib/i18n";
+import { LanguageToggle } from "@/components/common/language-toggle";
 import { cn } from "@/lib/utils";
 
 export type WorkspaceView = "graph" | "split" | "workbench";
 
-const VIEWS: { id: WorkspaceView; label: string; Icon: typeof Share2 }[] = [
-  { id: "graph", label: "Graph", Icon: Share2 },
-  { id: "split", label: "Split", Icon: Columns2 },
-  { id: "workbench", label: "Workbench", Icon: LayoutList },
+const VIEWS: { id: WorkspaceView; Icon: typeof Share2 }[] = [
+  { id: "graph", Icon: Share2 },
+  { id: "split", Icon: Columns2 },
+  { id: "workbench", Icon: LayoutList },
 ];
 
 interface WorkspaceTopbarProps {
@@ -31,6 +27,7 @@ interface WorkspaceTopbarProps {
 }
 
 export function WorkspaceTopbar({ view, onViewChange }: WorkspaceTopbarProps) {
+  const { t } = useT();
   return (
     <header className="sticky top-0 z-20 w-full border-b border-border/70 bg-card/85 backdrop-blur">
       <div className="flex h-16 w-full items-center justify-between gap-4 px-6">
@@ -54,10 +51,10 @@ export function WorkspaceTopbar({ view, onViewChange }: WorkspaceTopbarProps) {
         {/* Segmented view switch (center) */}
         <div
           role="tablist"
-          aria-label="Workspace view"
+          aria-label={t("workspaceTopbar.viewAria")}
           className="flex items-center gap-1 rounded-xl border border-border bg-muted/60 p-1"
         >
-          {VIEWS.map(({ id, label, Icon }) => {
+          {VIEWS.map(({ id, Icon }) => {
             const active = view === id;
             return (
               <button
@@ -74,7 +71,7 @@ export function WorkspaceTopbar({ view, onViewChange }: WorkspaceTopbarProps) {
                 )}
               >
                 <Icon className="size-4" aria-hidden />
-                {label}
+                {t(`workspaceTopbar.views.${id}`)}
               </button>
             );
           })}
@@ -82,14 +79,7 @@ export function WorkspaceTopbar({ view, onViewChange }: WorkspaceTopbarProps) {
 
         {/* Language switch (far right) */}
         <div className="flex flex-1 items-center justify-end">
-          <button
-            type="button"
-            className="flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-sm text-foreground/80 transition-colors hover:bg-accent"
-          >
-            <GlobeIcon className="size-4" aria-hidden />
-            <span className="font-mono text-xs">English</span>
-            <ChevronDownIcon className="size-3.5 opacity-60" aria-hidden />
-          </button>
+          <LanguageToggle />
         </div>
       </div>
     </header>

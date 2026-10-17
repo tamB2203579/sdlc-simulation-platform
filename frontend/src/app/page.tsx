@@ -16,15 +16,16 @@ export default function HomePage() {
       <SiteHeader />
 
       {/* Hero — fills the space under the sticky header */}
-      <section className="relative mx-auto flex min-h-[calc(100dvh-4rem)] w-full max-w-6xl flex-col justify-start px-4 pt-12 sm:px-6 sm:pt-20">
+      <section className="relative mx-auto flex min-h-[calc(100dvh-4rem)] w-full max-w-6xl flex-col justify-center px-4 pt-12 pb-28 sm:px-6 sm:pt-20 sm:pb-44">
         <HeroSection />
         <ScrollHint targetId={WORKSPACE_ID} />
       </section>
 
-      {/* Workflow + specification input */}
+      {/* Workflow + specification input — fills the viewport below the header
+          so scrolling down lands this section centered on screen. */}
       <section
         id={WORKSPACE_ID}
-        className="mx-auto w-full max-w-6xl scroll-mt-16 px-4 pb-16 pt-10 sm:px-6"
+        className="mx-auto flex min-h-[calc(100dvh-4rem)] w-full max-w-6xl scroll-mt-16 flex-col justify-center px-4 py-10 sm:px-6"
       >
         <div className="grid items-stretch gap-6 lg:grid-cols-[4fr_6fr]">
           <WorkflowPanel />

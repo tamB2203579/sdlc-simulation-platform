@@ -18,12 +18,14 @@ import { Button } from "@/components/ui/button";
 import { FileDropzone } from "@/components/common/file-dropzone";
 import { AttachedFileRow } from "@/components/common/attached-file-row";
 import { useProjectStore } from "@/stores/project-store";
+import { useT } from "@/lib/i18n";
 
 /** De-dupe key for an attached file. */
 const fileKey = (f: File) => `${f.name}:${f.size}:${f.lastModified}`;
 
 export function SpecificationInput() {
   const router = useRouter();
+  const { t } = useT();
   const setPendingUpload = useProjectStore((s) => s.setPendingUpload);
 
   const [description, setDescription] = useState("");
@@ -66,12 +68,12 @@ export function SpecificationInput() {
         <div className="flex items-center gap-2">
           <FileTextIcon className="size-4 text-brand-secondary" />
           <h2 className="font-heading text-base font-bold text-foreground">
-            Specification Input
+            {t("specInput.title")}
           </h2>
         </div>
         <Badge className="gap-1.5 bg-brand-secondary/15 text-brand-secondary">
           <span className="size-1.5 animate-pulse rounded-full bg-brand-secondary" />
-          <span className="font-mono text-xs">Ready for Stream</span>
+          <span className="font-mono text-xs">{t("specInput.readyBadge")}</span>
         </Badge>
       </div>
 
@@ -79,11 +81,11 @@ export function SpecificationInput() {
       <div className="mt-3 flex justify-end">
         <button
           type="button"
-          onClick={() => toast.info("Prompt AI assist is coming soon.")}
+          onClick={() => toast.info(t("specInput.promptAiToast"))}
           className="flex items-center gap-1.5 text-sm font-medium text-primary transition-opacity hover:opacity-80"
         >
           <SparklesIcon className="size-4" />
-          Prompt AI
+          {t("specInput.promptAi")}
         </button>
       </div>
 
@@ -91,14 +93,14 @@ export function SpecificationInput() {
       <Textarea
         value={description}
         onChange={(e) => setDescription(e.target.value)}
-        placeholder="Describe your initial idea of your product..."
+        placeholder={t("specInput.placeholder")}
         className="mt-2 h-28 min-h-24 flex-none resize-y bg-muted/40 font-mono text-sm"
         disabled={isSubmitting}
       />
 
       {/* Attachments */}
       <p className="mt-5 flex-none font-mono text-xs uppercase tracking-widest text-muted-foreground">
-        Attach source materials
+        {t("specInput.attachLabel")}
       </p>
 
       <div className="mt-2 flex flex-1 flex-col gap-3">
@@ -116,7 +118,10 @@ export function SpecificationInput() {
               disabled={isSubmitting}
               trailing={
                 <Badge className="shrink-0 bg-brand-secondary/15 font-mono text-xs text-brand-secondary">
-                  {files.length} File{files.length > 1 ? "s" : ""} Attached
+                  {t("specInput.filesAttached", {
+                    count: files.length,
+                    plural: files.length > 1 ? "s" : "",
+                  })}
                 </Badge>
               }
             />
@@ -146,7 +151,7 @@ export function SpecificationInput() {
           ) : (
             <ZapIcon className="size-4" />
           )}
-          {isSubmitting ? "Starting…" : "Start Simulation"}
+          {isSubmitting ? t("specInput.starting") : t("specInput.start")}
         </span>
         <ArrowRightIcon className="size-4" />
       </Button>

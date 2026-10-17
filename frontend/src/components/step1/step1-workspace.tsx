@@ -42,6 +42,7 @@ import {
   relationTypeNames,
 } from "@/lib/step1-data";
 import type { Project } from "@/lib/types";
+import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 const EMPTY_GRAPH: GraphData = { nodes: [], links: [] };
@@ -59,6 +60,7 @@ export function Step1Workspace({
   projectId: string;
 }) {
   const router = useRouter();
+  const { t } = useT();
   const getPendingUpload = useProjectStore((s) => s.getPendingUpload);
   const clearPendingUpload = useProjectStore((s) => s.clearPendingUpload);
   const setCurrentProject = useProjectStore((s) => s.setCurrentProject);
@@ -109,13 +111,16 @@ export function Step1Workspace({
         setGraphData(mapGraphData(g));
         appendLog(
           "info",
-          `Graph data loaded: ${g.node_count} entities, ${g.edge_count} relations.`,
+          t("workspace.log.graphLoaded", {
+            nodes: g.node_count,
+            edges: g.edge_count,
+          }),
         );
       } catch {
         if (mountedRef.current) setGraphData(null);
       }
     },
-    [appendLog],
+    [appendLog, t],
   );
 
   const pollBuildTask = useCallback(
@@ -148,13 +153,13 @@ export function Step1Workspace({
               setGraphData(mapGraphData(g.value));
             }
             setBuildState("done");
-            appendLog("success", "Knowledge Graph build complete.");
+            appendLog("success", t("workspace.log.buildComplete"));
             break;
           }
           if (task.status === "failed") {
             setBuildState("error");
-            setBuildMessage(task.error || "Build failed.");
-            appendLog("warn", task.error || "Build failed.");
+            setBuildMessage(task.error || t("workspace.log.buildFailed"));
+            appendLog("warn", task.error || t("workspace.log.buildFailed"));
             break;
           }
           await sleep(1500);
@@ -162,7 +167,9 @@ export function Step1Workspace({
       } catch (error) {
         if (!mountedRef.current) return;
         const msg =
-          error instanceof ApiError ? error.message : "Failed to poll build task.";
+          error instanceof ApiError
+            ? error.message
+            : t("workspace.log.pollFailed");
         setBuildState("error");
         setBuildMessage(msg);
         appendLog("warn", msg);
@@ -170,7 +177,7 @@ export function Step1Workspace({
         buildingRef.current = false;
       }
     },
-    [appendLog, setCurrentProject],
+    [appendLog, setCurrentProject, t],
   );
 
   const handleBuild = useCallback(
@@ -182,8 +189,8 @@ export function Step1Workspace({
       buildingRef.current = true;
       setBuildState("building");
       setBuildProgress(0);
-      setBuildMessage("Starting Knowledge Graph build…");
-      appendLog("info", "Initiating Knowledge Graph build…");
+      setBuildMessage(t("workspace.log.startingBuild"));
+      appendLog("info", t("workspace.log.initBuild"));
 
       try {
         const res = await buildGraph(activeProjectId);
@@ -203,19 +210,24 @@ export function Step1Workspace({
           }
         }
 
-        appendLog("info", `Graph build task started (${res.task_id}).`);
+        appendLog(
+          "info",
+          t("workspace.log.buildStarted", { taskId: res.task_id }),
+        );
         await pollBuildTask(activeProjectId, res.task_id);
       } catch (error) {
         if (!mountedRef.current) return;
         const msg =
-          error instanceof ApiError ? error.message : "Build request failed.";
+          error instanceof ApiError
+            ? error.message
+            : t("workspace.log.buildRequestFailed");
         setBuildState("error");
         setBuildMessage(msg);
         appendLog("warn", msg);
         buildingRef.current = false;
       }
     },
-    [appendLog, currentId, loadGraph, pollBuildTask, project?.project_id, setCurrentProject],
+    [appendLog, currentId, loadGraph, pollBuildTask, project?.project_id, setCurrentProject, t],
   );
 
   // One-time initialization on mount (mirrors `onMounted(() => initProject())`).
@@ -231,16 +243,13 @@ export function Step1Workspace({
         !pending.isPending ||
         (pending.files.length === 0 && !pending.description.trim())
       ) {
-        toast.error("No pending project data found. Redirecting to home…");
+        toast.error(t("workspace.toast.noPending"));
         router.replace("/");
         return;
       }
 
       setIsGeneratingOntology(true);
-      appendLog(
-        "info",
-        "Starting ontology generation: Uploading files and analyzing documents…",
-      );
+      appendLog("info", t("workspace.log.startOntology"));
 
       try {
         const newProject = await createProject({
@@ -264,7 +273,11 @@ export function Step1Workspace({
         const relCount = newProject.ontology?.edge_types?.length ?? 0;
         appendLog(
           "success",
-          `Ontology generated for ${newProject.project_id} (${entityCount} entity types, ${relCount} relation types).`,
+          t("workspace.log.ontologyGenerated", {
+            id: newProject.project_id,
+            entities: entityCount,
+            relations: relCount,
+          }),
         );
 
         // Automatically kick off Step 1.2: Build Knowledge Graph
@@ -275,20 +288,20 @@ export function Step1Workspace({
         const msg =
           error instanceof ApiError
             ? error.message
-            : "Failed to generate ontology.";
+            : t("workspace.log.ontologyFailed");
         appendLog("warn", msg);
         toast.error(msg);
       }
     };
 
     const loadExistingProject = async (targetId: string) => {
-      appendLog("info", `Loading project ${targetId}…`);
+      appendLog("info", t("workspace.log.loadingProject", { id: targetId }));
       try {
         const p = await getProject(targetId);
         if (!mountedRef.current) return;
         setProject(p);
         setCurrentProject(p);
-        appendLog("info", `Project loaded. Status: ${p.status}`);
+        appendLog("info", t("workspace.log.projectLoaded", { status: p.status }));
 
         if (p.status === "ontology_generated" && !p.graph_id) {
           await handleBuild(p.project_id);
@@ -299,14 +312,16 @@ export function Step1Workspace({
           await loadGraph(p.project_id);
         } else if (p.status === "failed") {
           setBuildState("error");
-          setBuildMessage(p.error || "Project build failed.");
-          appendLog("warn", p.error || "Project build failed.");
+          setBuildMessage(p.error || t("workspace.log.projectBuildFailed"));
+          appendLog("warn", p.error || t("workspace.log.projectBuildFailed"));
         }
       } catch (error) {
         if (!mountedRef.current) return;
         setProject(null);
         const msg =
-          error instanceof ApiError ? error.message : "Failed to load project.";
+          error instanceof ApiError
+            ? error.message
+            : t("workspace.log.loadFailed");
         appendLog("warn", msg);
       }
     };
@@ -326,6 +341,7 @@ export function Step1Workspace({
     pollBuildTask,
     router,
     setCurrentProject,
+    t,
   ]);
 
   const entityTypes = useMemo(() => entityTypeNames(project), [project]);
@@ -355,12 +371,12 @@ export function Step1Workspace({
   }, [currentId, loadGraph, project?.project_id]);
 
   function handleProceed() {
-    appendLog("info", "Proceeding to simulation environment setup…");
+    appendLog("info", t("workspace.log.proceeding"));
   }
 
   const emptyHint = canBuild
-    ? "No graph yet — click “Build Graph” to extract the topology."
-    : "Generate the ontology, then build the graph.";
+    ? t("workspace.emptyHintCanBuild")
+    : t("workspace.emptyHintCannot");
 
   return (
     <div className="flex min-h-dvh flex-col bg-background overflow-x-hidden">
@@ -393,6 +409,7 @@ export function Step1Workspace({
               colorForType={colorFn}
               onRefresh={refreshGraph}
               emptyHint={emptyHint}
+              loading={isGeneratingOntology || buildState === "building"}
               className="flex-1 min-h-[640px]"
             />
           </div>

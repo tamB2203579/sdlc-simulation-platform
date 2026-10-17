@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ChevronDownIcon } from "lucide-react";
+import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 interface ScrollHintProps {
@@ -14,6 +15,7 @@ interface ScrollHintProps {
  * to the target; it fades out once the user starts scrolling.
  */
 export function ScrollHint({ targetId }: ScrollHintProps) {
+  const { t } = useT();
   const [hidden, setHidden] = useState(false);
 
   useEffect(() => {
@@ -33,13 +35,15 @@ export function ScrollHint({ targetId }: ScrollHintProps) {
     <button
       type="button"
       onClick={scrollToTarget}
-      aria-label="Scroll to workspace"
+      aria-label={t("scrollHint.aria")}
       className={cn(
         "absolute bottom-5 left-1/2 flex -translate-x-1/2 flex-col items-center gap-1 text-muted-foreground transition-opacity duration-500 hover:text-foreground",
         hidden ? "pointer-events-none opacity-0" : "opacity-60",
       )}
     >
-      <span className="font-mono text-xs tracking-widest">Scroll down</span>
+      <span className="font-mono text-xs tracking-widest">
+        {t("scrollHint.label")}
+      </span>
       <ChevronDownIcon className="size-4 animate-scroll-hint" />
     </button>
   );

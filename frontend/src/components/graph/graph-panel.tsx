@@ -8,7 +8,7 @@
  */
 
 import { useMemo, useState } from "react";
-import { ArrowRight, Maximize2, RefreshCw, X } from "lucide-react";
+import { ArrowRight, Loader2, Maximize2, RefreshCw, Share2, X } from "lucide-react";
 import { ForceGraph } from "@/components/graph/force-graph";
 import type {
   GraphColorFn,
@@ -16,6 +16,7 @@ import type {
   GraphLink,
   GraphNode,
 } from "@/components/graph/types";
+import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 type SelectedGraphItem =
@@ -34,6 +35,8 @@ interface GraphPanelProps {
   legendLabel?: string;
   /** Shown centered when the graph has no nodes yet. */
   emptyHint?: string;
+  /** When the graph is empty and work is in progress, show a waiting spinner. */
+  loading?: boolean;
   className?: string;
 }
 
@@ -42,12 +45,14 @@ export function GraphPanel({
   legendTypes,
   colorForType,
   onRefresh,
-  title = "Graph Relationship Visualization",
-  subtitle = "Entity-Relation Knowledge Topology",
-  legendLabel = "Entity Types",
-  emptyHint = "No graph to display yet.",
+  title,
+  subtitle,
+  legendLabel,
+  emptyHint,
+  loading = false,
   className,
 }: GraphPanelProps) {
+  const { t } = useT();
   const isEmpty = graph.nodes.length === 0;
   const [showEdgeLabels, setShowEdgeLabels] = useState(true);
   const [selectedItem, setSelectedItem] = useState<SelectedGraphItem | null>(
@@ -83,10 +88,10 @@ export function GraphPanel({
           </span>
           <div>
             <h2 className="font-heading text-sm font-semibold leading-tight">
-              {title}
+              {title ?? t("graphPanel.title")}
             </h2>
             <p className="font-mono text-[11px] tracking-wide text-muted-foreground">
-              {subtitle}
+              {subtitle ?? t("graphPanel.subtitle")}
             </p>
           </div>
         </div>
@@ -101,12 +106,12 @@ export function GraphPanel({
               className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground/80 transition-colors hover:bg-muted"
             >
               <RefreshCw className="size-3.5" aria-hidden />
-              Refresh
+              {t("graphPanel.refresh")}
             </button>
           )}
           <button
             type="button"
-            aria-label="Fullscreen"
+            aria-label={t("graphPanel.fullscreenAria")}
             className="inline-flex size-8 items-center justify-center rounded-lg border border-border bg-background text-foreground/80 transition-colors hover:bg-muted"
           >
             <Maximize2 className="size-3.5" aria-hidden />
@@ -134,9 +139,18 @@ export function GraphPanel({
         />
 
         {isEmpty && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-4 p-6">
+            {loading ? (
+              <Loader2
+                className="size-8 animate-spin text-primary/60"
+                aria-hidden
+              />
+            ) : (
+              /* Graph glyph shown when the panel is idle/empty */
+              <Share2 className="size-10 text-muted-foreground/25" aria-hidden />
+            )}
             <p className="max-w-xs text-center text-sm text-muted-foreground">
-              {emptyHint}
+              {emptyHint ?? t("graphPanel.emptyDefault")}
             </p>
           </div>
         )}
@@ -154,7 +168,7 @@ export function GraphPanel({
         {!isEmpty && topLegendTypes.length > 0 && (
           <div className="absolute bottom-5 left-5 max-w-[calc(100%-2.5rem)] rounded-xl border border-border/80 bg-card/95 px-4 py-3 shadow-md ring-1 ring-foreground/5 backdrop-blur-md">
             <p className="mb-2.5 border-b border-border/60 pb-1.5 font-mono text-xs font-semibold tracking-wider text-primary">
-              {legendLabel.toUpperCase()}
+              {(legendLabel ?? t("graphPanel.legendLabel")).toUpperCase()}
             </p>
             <ul className="grid grid-cols-2 gap-x-5 gap-y-2 sm:grid-cols-3">
               {topLegendTypes.map((type) => (
@@ -191,6 +205,7 @@ function GraphItemDetailPopup({
   colorForType: GraphColorFn;
   onClose: () => void;
 }) {
+  const { t } = useT();
   const isNode = item.kind === "node";
   const rawAttrs = item.data.attributes ?? {};
   const attrEntries = Object.entries(rawAttrs).filter(
@@ -216,7 +231,7 @@ function GraphItemDetailPopup({
                 : "border border-brand-secondary/40 bg-brand-secondary/15 text-primary",
             )}
           >
-            {isNode ? "NODE" : "RELATION"}
+            {isNode ? t("graphPanel.nodeBadge") : t("graphPanel.relationBadge")}
           </span>
           {isNode ? (
             <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-primary/20 bg-card px-2 py-0.5 font-mono text-[11px] font-semibold text-primary">
@@ -236,7 +251,7 @@ function GraphItemDetailPopup({
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close details"
+          aria-label={t("graphPanel.closeAria")}
           className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
         >
           <X className="size-3.5" aria-hidden />
@@ -249,7 +264,7 @@ function GraphItemDetailPopup({
           <>
             <div>
               <span className="mb-1 block font-mono text-[10px] font-semibold tracking-widest text-muted-foreground uppercase">
-                ENTITY NAME
+                {t("graphPanel.entityName")}
               </span>
               <p className="font-heading text-sm font-bold text-foreground">
                 {item.data.label}
@@ -260,7 +275,7 @@ function GraphItemDetailPopup({
               <div className="border-t border-dashed border-primary/20 pt-3">
                 <span className="mb-1.5 flex items-center gap-1.5 font-mono text-[10px] font-semibold tracking-widest text-primary uppercase">
                   <span className="size-1.5 rounded-full bg-brand-secondary" aria-hidden />
-                  SUMMARY
+                  {t("graphPanel.summary")}
                 </span>
                 <p className="text-xs leading-relaxed text-foreground/85">
                   {item.data.summary}
@@ -273,18 +288,18 @@ function GraphItemDetailPopup({
             <div>
               <span className="mb-1.5 flex items-center gap-1.5 font-mono text-[10px] font-semibold tracking-widest text-primary uppercase">
                 <span className="size-1.5 rounded-full bg-brand-secondary" aria-hidden />
-                CONNECTION
+                {t("graphPanel.connection")}
               </span>
               <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-primary/20 bg-accent/40 px-3 py-2 font-mono text-xs">
                 <span className="rounded-md border border-border bg-card px-2 py-0.5 font-semibold text-foreground shadow-2xs">
-                  {item.data.sourceName || "Source"}
+                  {item.data.sourceName || t("graphPanel.source")}
                 </span>
                 <ArrowRight
                   className="size-3.5 shrink-0 text-brand-secondary"
                   aria-hidden
                 />
                 <span className="rounded-md border border-primary/25 bg-card px-2 py-0.5 font-semibold text-primary shadow-2xs">
-                  {item.data.targetName || "Target"}
+                  {item.data.targetName || t("graphPanel.target")}
                 </span>
               </div>
             </div>
@@ -293,7 +308,7 @@ function GraphItemDetailPopup({
               <div className="border-t border-dashed border-primary/20 pt-3">
                 <span className="mb-1.5 flex items-center gap-1.5 font-mono text-[10px] font-semibold tracking-widest text-primary uppercase">
                   <span className="size-1.5 rounded-full bg-chart-3" aria-hidden />
-                  FACT
+                  {t("graphPanel.fact")}
                 </span>
                 <p className="text-xs leading-relaxed text-foreground/85">
                   {item.data.fact}
@@ -307,7 +322,7 @@ function GraphItemDetailPopup({
           <div className="border-t border-dashed border-primary/20 pt-3">
             <span className="mb-2 flex items-center gap-1.5 font-mono text-[10px] font-semibold tracking-widest text-primary uppercase">
               <span className="size-1.5 rounded-full bg-chart-3" aria-hidden />
-              ATTRIBUTES
+              {t("graphPanel.attributes")}
             </span>
             <div className="flex flex-col gap-1.5">
               {attrEntries.map(([key, val]) => (
@@ -339,6 +354,7 @@ function EdgeLabelToggle({
   checked: boolean;
   onChange: (next: boolean) => void;
 }) {
+  const { t } = useT();
   return (
     <button
       type="button"
@@ -347,7 +363,7 @@ function EdgeLabelToggle({
       onClick={() => onChange(!checked)}
       className="inline-flex items-center gap-2 rounded-lg px-1 text-xs font-medium text-foreground/80"
     >
-      <span className="hidden sm:inline">Show Edge Labels</span>
+      <span className="hidden sm:inline">{t("graphPanel.showEdgeLabels")}</span>
       <span
         className={cn(
           "relative inline-flex h-5 w-9 items-center rounded-full transition-colors",

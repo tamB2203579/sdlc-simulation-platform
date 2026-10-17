@@ -8,6 +8,7 @@
 
 import { useEffect, useRef } from "react";
 import { Trash2, Zap } from "lucide-react";
+import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 export interface LogLine {
@@ -33,9 +34,10 @@ interface SystemDashboardProps {
 export function SystemDashboard({
   logs,
   onClear,
-  title = "SYSTEM DASHBOARD",
+  title,
   className,
 }: SystemDashboardProps) {
+  const { t } = useT();
   const logContainerRef = useRef<HTMLDivElement>(null);
 
   // Auto-scroll to the latest log entry whenever `logs` updates
@@ -57,13 +59,13 @@ export function SystemDashboard({
         <div className="flex items-center gap-2">
           <Zap className="size-4 text-sky-400" aria-hidden />
           <span className="font-mono text-xs font-semibold tracking-widest text-slate-300">
-            {title}
+            {title ?? t("systemDashboard.title")}
           </span>
         </div>
         <button
           type="button"
           onClick={onClear}
-          aria-label="Clear console"
+          aria-label={t("systemDashboard.clearAria")}
           className="inline-flex size-7 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-white/10 hover:text-slate-200"
         >
           <Trash2 className="size-3.5" aria-hidden />
@@ -77,7 +79,7 @@ export function SystemDashboard({
         aria-live="polite"
       >
         {logs.length === 0 ? (
-          <p className="text-slate-500">— no events —</p>
+          <p className="text-slate-500">{t("systemDashboard.noEvents")}</p>
         ) : (
           logs.map((line) => (
             <div key={line.id} className="flex items-start gap-2.5">
