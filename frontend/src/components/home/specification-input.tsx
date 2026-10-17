@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  CornerDownRightIcon,
+  FileTextIcon,
   SparklesIcon,
   ZapIcon,
   ArrowRightIcon,
@@ -64,7 +64,7 @@ export function SpecificationInput() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <CornerDownRightIcon className="size-4 text-primary" />
+          <FileTextIcon className="size-4 text-brand-secondary" />
           <h2 className="font-heading font-bold text-foreground">
             Specification Input
           </h2>
@@ -101,9 +101,13 @@ export function SpecificationInput() {
         Attach source materials
       </p>
 
-      <div className="mt-2 flex flex-col gap-3">
+      <div className="mt-2 flex flex-1 flex-col gap-3">
         {files.length === 0 ? (
-          <FileDropzone onFilesAccepted={addFiles} disabled={isSubmitting} />
+          <FileDropzone
+            onFilesAccepted={addFiles}
+            disabled={isSubmitting}
+            className="flex-1"
+          />
         ) : (
           <>
             <FileDropzone

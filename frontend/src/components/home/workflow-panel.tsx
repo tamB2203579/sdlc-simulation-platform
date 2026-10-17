@@ -16,7 +16,7 @@ export function WorkflowPanel() {
         </span>
       </div>
 
-      <ol className="mt-4 space-y-1">
+      <ol className="mt-4 flex flex-1 flex-col justify-between">
         {WORKFLOW_STEPS.map((step) => (
           <li
             key={step.order}

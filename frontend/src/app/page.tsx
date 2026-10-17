@@ -26,7 +26,7 @@ export default function HomePage() {
         id={WORKSPACE_ID}
         className="mx-auto w-full max-w-6xl scroll-mt-16 px-4 pb-16 pt-10 sm:px-6"
       >
-        <div className="grid items-start gap-6 lg:grid-cols-[3fr_7fr]">
+        <div className="grid items-stretch gap-6 lg:grid-cols-[3fr_7fr]">
           <WorkflowPanel />
           <SpecificationInput />
         </div>
