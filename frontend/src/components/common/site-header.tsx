@@ -1,7 +1,11 @@
+"use client";
+
+import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { GlobeIcon, ChevronDownIcon } from "lucide-react";
 import { APP_NAME } from "@/lib/constants";
+import { cn } from "@/lib/utils";
 
 /** GitHub mark — lucide dropped brand icons, so inline the official glyph. */
 function GithubMark({ className }: { className?: string }) {
@@ -18,20 +22,36 @@ function GithubMark({ className }: { className?: string }) {
 }
 
 /**
- * Fixed-position top bar: brand mark + name on the left, language selector and
- * GitHub link on the right. Presentational only.
+ * Sticky top bar. At the top of the page it is transparent (merges with the
+ * background); once the user scrolls it gains a blurred, slightly opaque
+ * surface and a bottom border so it reads as a distinct bar.
  */
 export function SiteHeader() {
+  const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 8);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    onScroll();
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
   return (
-    <header className="sticky top-0 z-40 w-full border-b border-border/60 bg-background/80 backdrop-blur">
+    <header
+      className={cn(
+        "sticky top-0 z-40 w-full border-b transition-colors duration-300",
+        scrolled
+          ? "border-border/60 bg-background/70 backdrop-blur-md"
+          : "border-transparent bg-transparent",
+      )}
+    >
       <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between px-4 sm:px-6">
         <Link href="/" className="flex items-center gap-2.5">
           <Image
-            src="/agora-logo.jpg"
+            src="/agora-logo.png"
             alt={`${APP_NAME} logo`}
             width={32}
             height={32}
-            // multiply blends the logo's light background into the header bar
             className="h-8 w-8 object-contain mix-blend-multiply dark:mix-blend-normal"
             priority
           />
