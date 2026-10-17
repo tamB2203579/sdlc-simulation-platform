@@ -148,7 +148,7 @@ export function FileDropzone({
           isDragging ? "bg-primary text-white" : "bg-accent text-primary",
         )}
       >
-        <UploadCloudIcon className={cn("size-5", isDragging && "animate-bounce")} />
+        <UploadCloudIcon className="size-5" />
       </span>
       <p className="font-mono text-sm text-foreground">
         {isDragging ? (
