@@ -33,7 +33,7 @@ import { PhaseStepper, type BuildState } from "@/components/step1/phase-stepper"
 import {
   WorkspaceTopbar,
   type WorkspaceView,
-} from "@/components/step1/workspace-topbar";
+} from "@/components/common/workspace-topbar";
 import {
   entityTypeNames,
   graphStats,
