@@ -102,15 +102,14 @@ export function FileDropzone({
         {hiddenInput}
         <UploadCloudIcon className="size-5 shrink-0 text-primary" />
         <p className="flex-1 font-mono text-xs text-muted-foreground">
-          Drag &amp; drop additional files or{" "}
+          Drop or{" "}
           <button
             type="button"
             onClick={openPicker}
             className="font-medium text-primary hover:underline"
           >
-            browse
-          </button>{" "}
-          ({SUPPORTED_LABEL})
+            click to browse files
+          </button>
         </p>
         {trailing}
       </div>
@@ -145,7 +144,7 @@ export function FileDropzone({
         <UploadCloudIcon className="size-5" />
       </span>
       <p className="font-mono text-sm text-foreground">
-        Drag &amp; drop files about your desired product or{" "}
+        Drop or{" "}
         <span className="font-medium text-primary hover:underline">
           click to browse files
         </span>

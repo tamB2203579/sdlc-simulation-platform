@@ -8,7 +8,7 @@ import { WORKFLOW_STEPS } from "@/lib/workflow-steps";
  */
 export function WorkflowPanel() {
   return (
-    <Card className="flex h-full flex-col gap-0 overflow-hidden p-6">
+    <Card className="flex flex-col gap-0 p-6">
       <div className="flex items-center gap-2 text-muted-foreground">
         <DiamondIcon className="size-4 text-brand-secondary" />
         <span className="font-mono text-sm uppercase tracking-widest">
@@ -16,21 +16,17 @@ export function WorkflowPanel() {
         </span>
       </div>
 
-      <ol className="mt-5 flex-1 space-y-1 overflow-y-auto pr-1">
-        {WORKFLOW_STEPS.map((step, index) => (
+      <ol className="mt-4 space-y-1">
+        {WORKFLOW_STEPS.map((step) => (
           <li
             key={step.order}
-            className="group relative flex gap-4 rounded-xl p-3 transition-colors hover:bg-accent/60"
+            className="group flex items-center gap-4 rounded-xl p-2.5 transition-colors hover:bg-accent/60"
           >
-            <div className="flex flex-col items-center">
-              <span className="bg-gradient-brand flex size-8 shrink-0 items-center justify-center rounded-lg font-mono text-xs font-semibold text-white shadow-sm">
-                {step.order}
-              </span>
-              {index < WORKFLOW_STEPS.length - 1 && (
-                <span className="mt-1 w-px flex-1 bg-border" />
-              )}
-            </div>
-            <div className="space-y-1 pb-2">
+            {/* Bare number, sized to span both rows (title + description). */}
+            <span className="text-gradient-brand w-9 shrink-0 text-center font-heading text-3xl font-extrabold tabular-nums">
+              {step.order}
+            </span>
+            <div>
               <h3 className="font-heading font-bold leading-tight text-foreground">
                 {step.title}
               </h3>

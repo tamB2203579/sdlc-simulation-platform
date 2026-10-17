@@ -30,8 +30,9 @@ export function SpecificationInput() {
   const [files, setFiles] = useState<File[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  // Require BOTH a written brief and at least one uploaded document.
   const canSubmit =
-    !isSubmitting && (description.trim().length > 0 || files.length > 0);
+    !isSubmitting && description.trim().length > 0 && files.length > 0;
 
   function addFiles(incoming: File[]) {
     setFiles((prev) => {
@@ -59,7 +60,7 @@ export function SpecificationInput() {
   }
 
   return (
-    <Card className="flex h-full flex-col gap-0 overflow-hidden p-6">
+    <Card className="flex flex-col gap-0 p-6">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
@@ -91,7 +92,7 @@ export function SpecificationInput() {
         value={description}
         onChange={(e) => setDescription(e.target.value)}
         placeholder="Describe your initial idea of your product..."
-        className="mt-2 h-28 min-h-0 flex-none resize-none bg-muted/40 font-mono text-sm"
+        className="mt-2 h-28 min-h-24 flex-none resize-y bg-muted/40 font-mono text-sm"
         disabled={isSubmitting}
       />
 
@@ -100,13 +101,9 @@ export function SpecificationInput() {
         Attach source materials
       </p>
 
-      <div className="mt-2 flex min-h-0 flex-1 flex-col gap-3">
+      <div className="mt-2 flex flex-col gap-3">
         {files.length === 0 ? (
-          <FileDropzone
-            onFilesAccepted={addFiles}
-            disabled={isSubmitting}
-            className="flex-1"
-          />
+          <FileDropzone onFilesAccepted={addFiles} disabled={isSubmitting} />
         ) : (
           <>
             <FileDropzone
@@ -119,7 +116,7 @@ export function SpecificationInput() {
                 </Badge>
               }
             />
-            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
+            <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
               {files.map((file) => (
                 <AttachedFileRow
                   key={fileKey(file)}
