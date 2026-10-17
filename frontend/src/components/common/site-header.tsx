@@ -31,7 +31,8 @@ export function SiteHeader() {
             alt={`${APP_NAME} logo`}
             width={32}
             height={32}
-            className="h-8 w-8 rounded-md object-contain"
+            // multiply blends the logo's light background into the header bar
+            className="h-8 w-8 object-contain mix-blend-multiply dark:mix-blend-normal"
             priority
           />
           <span className="font-heading text-xl font-bold tracking-tight">

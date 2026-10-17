@@ -14,11 +14,14 @@ export function HeroSection() {
           Multi-agent requirements engineering
         </span>
 
-        <h1 className="animate-fade-up delay-100 font-heading text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-5xl">
+        <h1 className="animate-fade-up delay-100 font-heading text-4xl font-extrabold leading-[1.18] tracking-tight sm:text-5xl">
           <span className="block sm:whitespace-nowrap">
             From Simple Ideas to
           </span>
-          <span className="block text-gradient-brand">Software Reality</span>
+          {/* pb keeps the descender of "y" from being clipped by background-clip:text */}
+          <span className="block pb-1.5 text-gradient-brand">
+            Software Reality
+          </span>
         </h1>
 
         <p className="animate-fade-up delay-200 font-heading text-lg font-semibold text-foreground sm:text-xl">
