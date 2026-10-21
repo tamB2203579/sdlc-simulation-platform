@@ -1,4 +1,4 @@
-"""Graph API routes: project ingestion + ontology generation + Zep graph build (Step 1)."""
+"""Graph API routes: project ingestion + ontology generation + Zep graph build."""
 
 from contextlib import nullcontext
 import re

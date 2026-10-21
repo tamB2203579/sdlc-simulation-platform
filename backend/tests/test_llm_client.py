@@ -120,7 +120,7 @@ def test_live_chat_completion(llm_client):
     """Execute a real, live chat completion using the configured LLM."""
     response = llm_client.chat(
         messages=[{"role": "user", "content": "Respond with the single word: READY"}],
-        max_tokens=50,
+        max_tokens=256,
     )
     assert isinstance(response, str)
     assert len(response.strip()) > 0

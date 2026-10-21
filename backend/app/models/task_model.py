@@ -28,6 +28,7 @@ class Task:
     message: str = ""
     result: Optional[Dict[str, Any]] = None
     error: Optional[str] = None
+    progress_detail: Optional[Dict[str, Any]] = None
     created_at: str = field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat()
     )
@@ -45,6 +46,7 @@ class Task:
             "message": self.message,
             "result": self.result,
             "error": self.error,
+            "progress_detail": self.progress_detail,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
         }
@@ -73,6 +75,7 @@ class TaskManager:
         message: Optional[str] = None,
         result: Optional[Dict[str, Any]] = None,
         error: Optional[str] = None,
+        progress_detail: Optional[Dict[str, Any]] = None,
     ) -> None:
         """Update task fields in place."""
         with self._lock:
@@ -89,6 +92,8 @@ class TaskManager:
                 task.result = result
             if error is not None:
                 task.error = error
+            if progress_detail is not None:
+                task.progress_detail = progress_detail
             task.updated_at = datetime.now(timezone.utc).isoformat()
 
     def complete(self, task_id: str, result: Dict[str, Any]) -> None:
@@ -111,5 +116,4 @@ class TaskManager:
             return self._tasks.get(task_id)
 
 
-_TaskManager = TaskManager
 task_manager = TaskManager()
