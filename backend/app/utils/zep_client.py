@@ -18,6 +18,7 @@ from zep_cloud.client import Zep
 from zep_cloud.core.api_error import ApiError as ZepApiError
 
 from app.config import Config
+from .locks import KeyedLocks
 from .logger import get_logger
 
 logger = get_logger("lvtn.zep")
@@ -162,8 +163,7 @@ def call_zep_read_with_retry(
 
 
 # Lifecycle locks keyed by graph ID; complements, not replaces, a distributed lock.
-_graph_locks: dict[str, threading.RLock] = {}
-_graph_locks_guard = threading.Lock()
+_graph_locks: KeyedLocks[threading.RLock] = KeyedLocks(threading.RLock)
 _graph_readers: dict[str, set[str]] = {}
 
 
@@ -172,8 +172,7 @@ def graph_lifecycle_lock(graph_id: str) -> threading.RLock:
 
     if not graph_id:
         raise ValueError("graph_id is required for lifecycle locking")
-    with _graph_locks_guard:
-        return _graph_locks.setdefault(graph_id, threading.RLock())
+    return _graph_locks.get(graph_id)
 
 
 def register_graph_reader(graph_id: str, reader_id: str) -> None:

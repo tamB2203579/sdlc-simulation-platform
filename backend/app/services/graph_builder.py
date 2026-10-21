@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import hashlib
-import threading
 import time
-import traceback
 import uuid
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional
@@ -13,7 +11,6 @@ from typing import Any, Callable, Dict, List, Optional
 from zep_cloud import BatchAddItem, EntityEdgeSourceTarget, NotFoundError
 
 from app.config import Config
-from app.models.task_model import TaskStatus, task_manager
 from app.services.text_processor import chunk_text
 from app.utils.logger import get_logger
 from app.utils.ontology import (
@@ -33,23 +30,8 @@ from app.utils.zep_client import (
 
 logger = get_logger(__name__)
 
-
-@dataclass
-class GraphInfo:
-    """Summary metadata for a built knowledge graph."""
-
-    graph_id: str
-    node_count: int
-    edge_count: int
-    entity_types: List[str]
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {
-            "graph_id": self.graph_id,
-            "node_count": self.node_count,
-            "edge_count": self.edge_count,
-            "entity_types": self.entity_types,
-        }
+# Progress percentages reported to the caller while building a graph.
+ProgressFn = Callable[[str, int], None]
 
 
 @dataclass(frozen=True)
@@ -62,6 +44,25 @@ class BatchSubmission:
     item_count: int
 
 
+@dataclass(frozen=True)
+class PersistedBatch:
+    """A previously submitted Zep batch that a rebuild can resume waiting on."""
+
+    graph_id: str
+    batch_id: str
+    operation_id: str
+
+
+@dataclass(frozen=True)
+class GraphBuildResult:
+    """Outcome of a full graph build: the graph, its data and the batch used."""
+
+    graph_id: str
+    graph_data: Dict[str, Any]
+    chunk_count: int
+    batch_id: str
+
+
 class GraphBuilderService:
     """Service for building and managing knowledge graphs in Zep Cloud."""
 
@@ -71,138 +72,80 @@ class GraphBuilderService:
             raise ValueError("ZEP_API_KEY is not configured")
 
         self.client = get_zep_client(self.api_key)
-        self.task_manager = task_manager
 
-    def build_graph_async(
+    def build_graph(
         self,
         text: str,
         ontology: Dict[str, Any],
-        graph_name: str = "Agora Graph",
-        chunk_size: int = 500,
-        chunk_overlap: int = 50,
-        batch_size: int = 350,
-    ) -> str:
-        """Start an asynchronous graph build and return its task ID."""
-        task = self.task_manager.create(task_type="graph_build")
-
-        thread = threading.Thread(
-            target=self._build_graph_worker,
-            args=(
-                task.task_id,
-                text,
-                ontology,
-                graph_name,
-                chunk_size,
-                chunk_overlap,
-                batch_size,
-            ),
-            daemon=True,
-        )
-        thread.start()
-
-        return task.task_id
-
-    def _build_graph_worker(
-        self,
-        task_id: str,
-        text: str,
-        ontology: Dict[str, Any],
+        *,
         graph_name: str,
         chunk_size: int,
         chunk_overlap: int,
-        batch_size: int,
-    ) -> None:
-        """Execute the full graph build pipeline in a background thread."""
-        try:
-            self.task_manager.update(
-                task_id,
-                status=TaskStatus.PROCESSING,
-                progress=5,
-                message="Starting knowledge graph build...",
-            )
+        batch_size: int = 350,
+        resume: Optional[PersistedBatch] = None,
+        progress_callback: Optional[ProgressFn] = None,
+        graph_id_callback: Optional[Callable[[str], None]] = None,
+        batch_created_callback: Optional[Callable[[str | None, str], None]] = None,
+    ) -> GraphBuildResult:
+        """Chunk text, ingest it into a Zep graph and return the extracted graph.
 
-            # Pre-validate chunks before initiating cloud operations
-            chunks = [
-                c.text
-                for c in chunk_text(
-                    text, chunk_size=chunk_size, chunk_overlap=chunk_overlap
+        With ``resume`` the chunks must match the persisted batch; the build then
+        only waits for that batch instead of creating a new graph.
+        """
+
+        def report(message: str, progress: int) -> None:
+            if progress_callback:
+                progress_callback(message, progress)
+
+        report("Splitting document into chunks...", 5)
+        chunks = [
+            c.text
+            for c in chunk_text(text, chunk_size=chunk_size, chunk_overlap=chunk_overlap)
+        ]
+        self.validate_batch_chunks(chunks, batch_size=batch_size)
+
+        if resume is not None:
+            graph_id = resume.graph_id
+            operation_id = self.build_operation_id(graph_id, chunks)
+            if operation_id != resume.operation_id:
+                raise RuntimeError(
+                    "Persisted Zep batch does not match the current graph input"
                 )
-            ]
-            self.validate_batch_chunks(chunks, batch_size=batch_size)
-            total_chunks = len(chunks)
-
-            # 1. Create graph
-            graph_id = self.create_graph(graph_name)
-            self.task_manager.update(
-                task_id,
-                progress=10,
-                message=f"Created Zep graph ({graph_id}).",
+            submission = BatchSubmission(
+                batch_id=resume.batch_id,
+                operation_id=operation_id,
+                episode_uuids=[],
+                item_count=len(chunks),
             )
+        else:
+            report("Creating Zep knowledge graph...", 10)
+            graph_id = self.create_graph(name=graph_name, graph_id_callback=graph_id_callback)
 
-            # 2. Register ontology
+            report("Registering ontology schema on Zep...", 15)
             self.set_ontology(graph_id, ontology)
-            self.task_manager.update(
-                task_id,
-                progress=15,
-                message="Ontology schema registered on Zep.",
-            )
 
-            # 3. Report chunk status
-            self.task_manager.update(
-                task_id,
-                progress=20,
-                message=f"Split document into {total_chunks} chunk(s).",
-            )
-
-            # 4. Submit chunk batches
+            report(f"Submitting {len(chunks)} chunk(s) to Zep batch API...", 15)
             submission = self.add_text_batches(
                 graph_id,
                 chunks,
-                batch_size,
-                lambda msg, prog: self.task_manager.update(
-                    task_id,
-                    progress=20 + int(prog * 40),  # 20-60%
-                    message=msg,
-                ),
+                batch_size=batch_size,
+                progress_callback=lambda msg, ratio: report(msg, 15 + int(ratio * 40)),
+                batch_created_callback=batch_created_callback,
             )
 
-            # 5. Wait for Zep processing to complete
-            self.task_manager.update(
-                task_id,
-                progress=60,
-                message="Waiting for Zep to process episodes and extract entities...",
-            )
+        report("Waiting for Zep to process episodes and extract entities...", 55)
+        self._wait_for_batch(
+            submission,
+            lambda msg, ratio: report(msg, 55 + int(ratio * 35)),
+        )
 
-            self._wait_for_batch(
-                submission,
-                lambda msg, prog: self.task_manager.update(
-                    task_id,
-                    progress=60 + int(prog * 30),  # 60-90%
-                    message=msg,
-                ),
-            )
-
-            # 6. Fetch extracted graph info
-            self.task_manager.update(
-                task_id,
-                progress=90,
-                message="Fetching extracted graph information...",
-            )
-
-            graph_info = self._get_graph_info(graph_id)
-
-            self.task_manager.complete(
-                task_id,
-                {
-                    "graph_id": graph_id,
-                    "graph_info": graph_info.to_dict(),
-                    "chunks_processed": total_chunks,
-                },
-            )
-
-        except Exception as e:
-            error_msg = f"{str(e)}\n{traceback.format_exc()}"
-            self.task_manager.fail(task_id, error_msg)
+        report("Fetching extracted graph data from Zep...", 95)
+        return GraphBuildResult(
+            graph_id=graph_id,
+            graph_data=self.get_graph_data(graph_id),
+            chunk_count=len(chunks),
+            batch_id=submission.batch_id,
+        )
 
     def create_graph(
         self,
@@ -262,29 +205,21 @@ class GraphBuilderService:
         max_attempts: int = 3,
     ) -> Any | None:
         """Find batch by operation ID when create response was ambiguous."""
+
+        def is_match(batch: Any) -> bool:
+            metadata = getattr(batch, "metadata", None) or {}
+            return (
+                metadata.get("agora_operation_id") == operation_id
+                and metadata.get("graph_id") == graph_id
+            )
+
         for attempt in range(1, max_attempts + 1):
-            matches: List[Any] = []
-            cursor: int | None = None
-            seen_cursors: set[int] = set()
-            while True:
-                page = call_zep_read_with_retry(
-                    lambda: self.client.batch.list(limit=100, cursor=cursor),
-                    operation_name=f"reconcile batch create {operation_id}",
-                )
-                for batch in getattr(page, "batches", None) or []:
-                    metadata = getattr(batch, "metadata", None) or {}
-                    if (
-                        metadata.get("agora_operation_id") == operation_id
-                        and metadata.get("graph_id") == graph_id
-                    ):
-                        matches.append(batch)
-                next_cursor = getattr(page, "next_cursor", None)
-                if next_cursor is None:
-                    break
-                if next_cursor == cursor or next_cursor in seen_cursors:
-                    raise RuntimeError("Zep batch list cursor did not advance")
-                seen_cursors.add(next_cursor)
-                cursor = next_cursor
+            batches = self._list_all_pages(
+                lambda cursor: self.client.batch.list(limit=100, cursor=cursor),
+                items_attr="batches",
+                operation_name=f"reconcile batch create {operation_id}",
+            )
+            matches = [batch for batch in batches if is_match(batch)]
 
             if len(matches) > 1:
                 raise RuntimeError(
@@ -313,24 +248,23 @@ class GraphBuilderService:
                 return f"entity_{attr_name}"
             return attr_name
 
+        def model_attrs(description: str, attributes: Any, value_type: Any) -> Dict[str, Any]:
+            """Class namespace with one optional Pydantic field per ontology attribute."""
+            attrs: Dict[str, Any] = {"__doc__": description}
+            annotations: Dict[str, Any] = {}
+            for normalized in normalize_ontology_attributes(attributes):
+                attr_name = safe_attr_name(normalized["name"])
+                attrs[attr_name] = Field(description=normalized["description"], default=None)
+                annotations[attr_name] = _Optional[value_type]
+            attrs["__annotations__"] = annotations
+            return attrs
+
         # Build dynamic entity model classes
         entity_types: Dict[str, Any] = {}
         for entity_def in ontology.get("entity_types", [])[:MAX_ONTOLOGY_TYPES]:
             name = entity_def["name"]
             description = entity_def.get("description", f"A {name} entity.")
-
-            attrs: Dict[str, Any] = {"__doc__": description}
-            annotations: Dict[str, Any] = {}
-
-            for normalized in normalize_ontology_attributes(
-                entity_def.get("attributes", [])
-            ):
-                attr_name = safe_attr_name(normalized["name"])
-                attr_desc = normalized["description"]
-                attrs[attr_name] = Field(description=attr_desc, default=None)
-                annotations[attr_name] = _Optional[EntityText]
-
-            attrs["__annotations__"] = annotations
+            attrs = model_attrs(description, entity_def.get("attributes", []), EntityText)
 
             entity_class = type(name, (EntityModel,), attrs)
             entity_class.__doc__ = description
@@ -341,19 +275,7 @@ class GraphBuilderService:
         for edge_def in ontology.get("edge_types", [])[:MAX_ONTOLOGY_TYPES]:
             name = edge_def["name"]
             description = edge_def.get("description", f"A {name} relationship.")
-
-            attrs = {"__doc__": description}
-            annotations = {}
-
-            for normalized in normalize_ontology_attributes(
-                edge_def.get("attributes", [])
-            ):
-                attr_name = safe_attr_name(normalized["name"])
-                attr_desc = normalized["description"]
-                attrs[attr_name] = Field(description=attr_desc, default=None)
-                annotations[attr_name] = _Optional[str]
-
-            attrs["__annotations__"] = annotations
+            attrs = model_attrs(description, edge_def.get("attributes", []), str)
 
             class_name = "".join(word.capitalize() for word in name.split("_"))
             edge_class = type(class_name, (EdgeModel,), attrs)
@@ -462,47 +384,27 @@ class GraphBuilderService:
                     progress_callback(
                         f"Batch {batch_num} submission failed: {str(e)}", 0
                     )
-                if is_retryable_zep_error(e):
-                    recovered_items = self._reconcile_batch_item_count(
-                        batch_id,
-                        expected_item_count,
-                    )
-                    recovered_indexes = {
-                        getattr(item, "sequence_index", None)
-                        for item in recovered_items
-                    }
-                    if (
-                        len(recovered_items) == expected_item_count
-                        and recovered_indexes == set(range(expected_item_count))
-                    ):
-                        item_details = recovered_items[i:expected_item_count]
-                    else:
-                        raise RuntimeError(
-                            f"Zep batch {batch_id} item submission is unconfirmed; "
-                            "the draft was not processed or replayed"
-                        ) from e
-                else:
+                if not is_retryable_zep_error(e):
                     raise RuntimeError(
                         f"Zep batch {batch_id} item submission failed"
                     ) from e
+                item_details = self._recover_submitted_items(
+                    batch_id, i, expected_item_count
+                )
+                if item_details is None:
+                    raise RuntimeError(
+                        f"Zep batch {batch_id} item submission is unconfirmed; "
+                        "the draft was not processed or replayed"
+                    ) from e
 
             if len(item_details or []) != len(items):
-                recovered_items = self._reconcile_batch_item_count(
-                    batch_id,
-                    expected_item_count,
+                acknowledged = len(item_details or [])
+                item_details = self._recover_submitted_items(
+                    batch_id, i, expected_item_count
                 )
-                recovered_indexes = {
-                    getattr(item, "sequence_index", None)
-                    for item in recovered_items
-                }
-                if (
-                    len(recovered_items) == expected_item_count
-                    and recovered_indexes == set(range(expected_item_count))
-                ):
-                    item_details = recovered_items[i:expected_item_count]
-                else:
+                if item_details is None:
                     raise RuntimeError(
-                        f"Zep batch {batch_id} acknowledged {len(item_details or [])} "
+                        f"Zep batch {batch_id} acknowledged {acknowledged} "
                         f"of {len(items)} items"
                     )
             for item in item_details:
@@ -544,29 +446,60 @@ class GraphBuilderService:
                 f"Zep batch item exceeds 10,000 characters at chunk {oversized[0]}"
             )
 
-    def _list_batch_items(self, batch_id: str) -> List[Any]:
-        """Fetch all items for a batch across paginated responses."""
+    @staticmethod
+    def _list_all_pages(
+        fetch_page: Callable[[int | None], Any],
+        *,
+        items_attr: str,
+        operation_name: str,
+    ) -> List[Any]:
+        """Collect every item of a cursor-paginated Zep batch listing."""
         items: List[Any] = []
         cursor: int | None = None
         seen_cursors: set[int] = set()
         while True:
             page = call_zep_read_with_retry(
-                lambda: self.client.batch.list_items(
-                    batch_id=batch_id,
-                    limit=100,
-                    cursor=cursor,
-                ),
-                operation_name=f"list batch items {batch_id}",
+                lambda: fetch_page(cursor),
+                operation_name=operation_name,
             )
-            items.extend(getattr(page, "items", None) or [])
+            items.extend(getattr(page, items_attr, None) or [])
             next_cursor = getattr(page, "next_cursor", None)
             if next_cursor is None:
-                break
+                return items
             if next_cursor == cursor or next_cursor in seen_cursors:
-                raise RuntimeError(f"Zep batch {batch_id} item cursor did not advance")
+                raise RuntimeError(f"Zep {operation_name}: cursor did not advance")
             seen_cursors.add(next_cursor)
             cursor = next_cursor
-        return items
+
+    def _list_batch_items(self, batch_id: str) -> List[Any]:
+        """Fetch all items for a batch across paginated responses."""
+        return self._list_all_pages(
+            lambda cursor: self.client.batch.list_items(
+                batch_id=batch_id,
+                limit=100,
+                cursor=cursor,
+            ),
+            items_attr="items",
+            operation_name=f"list batch items {batch_id}",
+        )
+
+    def _recover_submitted_items(
+        self,
+        batch_id: str,
+        start: int,
+        expected_item_count: int,
+    ) -> Optional[List[Any]]:
+        """Items ``[start:expected)`` if Zep holds exactly the expected sequence, else None."""
+        recovered_items = self._reconcile_batch_item_count(batch_id, expected_item_count)
+        recovered_indexes = {
+            getattr(item, "sequence_index", None) for item in recovered_items
+        }
+        if (
+            len(recovered_items) == expected_item_count
+            and recovered_indexes == set(range(expected_item_count))
+        ):
+            return recovered_items[start:expected_item_count]
+        return None
 
     def _reconcile_batch_item_count(
         self,
@@ -674,86 +607,6 @@ class GraphBuilderService:
                 1.0,
             )
         return episode_uuids
-
-    def _wait_for_episodes(
-        self,
-        episode_uuids: List[str],
-        progress_callback: Optional[Callable] = None,
-        timeout: int = ZEP_INGESTION_WAIT_TIMEOUT_SECONDS,
-    ) -> None:
-        """Poll episode processing status until completion."""
-        if not episode_uuids:
-            if progress_callback:
-                progress_callback("No episodes to wait for.", 1.0)
-            return
-
-        start_time = time.time()
-        pending_episodes = set(episode_uuids)
-        completed_count = 0
-        total_episodes = len(episode_uuids)
-
-        if progress_callback:
-            progress_callback(
-                f"Waiting for {total_episodes} episode(s) to be processed...", 0
-            )
-
-        while pending_episodes:
-            if time.time() - start_time > timeout:
-                if progress_callback:
-                    progress_callback(
-                        f"Episode processing timed out ({completed_count}/{total_episodes} completed).",
-                        completed_count / total_episodes,
-                    )
-                raise TimeoutError(
-                    f"Zep episode processing timed out with "
-                    f"{len(pending_episodes)} episode(s) still pending"
-                )
-
-            for ep_uuid in list(pending_episodes):
-                episode = call_zep_read_with_retry(
-                    lambda: self.client.graph.episode.get(uuid_=ep_uuid),
-                    operation_name=f"poll episode {ep_uuid}",
-                )
-                is_processed = getattr(episode, "processed", False)
-
-                if is_processed:
-                    pending_episodes.remove(ep_uuid)
-                    completed_count += 1
-
-            elapsed = int(time.time() - start_time)
-            if progress_callback:
-                progress_callback(
-                    f"Zep processing: {completed_count}/{total_episodes} completed ({len(pending_episodes)} pending, {elapsed}s elapsed)",
-                    completed_count / total_episodes if total_episodes > 0 else 0,
-                )
-
-            if pending_episodes:
-                time.sleep(3)
-
-        if progress_callback:
-            progress_callback(
-                f"Episode processing complete ({completed_count}/{total_episodes}).",
-                1.0,
-            )
-
-    def _get_graph_info(self, graph_id: str) -> GraphInfo:
-        """Fetch summary node/edge counts and entity types."""
-        nodes = fetch_all_nodes(self.client, graph_id)
-        edges = fetch_all_edges(self.client, graph_id)
-
-        entity_types = set()
-        for node in nodes:
-            if node.labels:
-                for label in node.labels:
-                    if label not in ["Entity", "Node"]:
-                        entity_types.add(label)
-
-        return GraphInfo(
-            graph_id=graph_id,
-            node_count=len(nodes),
-            edge_count=len(edges),
-            entity_types=list(entity_types),
-        )
 
     def get_graph_data(self, graph_id: str) -> Dict[str, Any]:
         """Fetch full graph nodes and edges with attributes and metadata."""

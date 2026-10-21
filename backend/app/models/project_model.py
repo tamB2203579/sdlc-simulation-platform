@@ -1,6 +1,5 @@
 """Project model and file-based persistence helpers."""
 
-import json
 import os
 import shutil
 import uuid
@@ -10,6 +9,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 
 from app.config import Config
+from app.utils.json_store import read_json, write_json_atomic
 
 
 class ProjectStatus(str, Enum):
@@ -108,12 +108,12 @@ class Project:
 class ProjectManager:
     """Manages project persistence on the local filesystem."""
 
-    PROJECTS_DIR = os.path.join(Config.UPLOAD_FOLDER, "projects")
+    PROJECTS_DIR: Optional[str] = None
 
     @classmethod
     def _projects_dir(cls) -> str:
-        """Resolve projects root dynamically from Config.UPLOAD_FOLDER."""
-        return os.path.join(Config.UPLOAD_FOLDER, "projects")
+        """Projects root: PROJECTS_DIR if set, else resolved from Config.UPLOAD_FOLDER."""
+        return cls.PROJECTS_DIR or os.path.join(Config.UPLOAD_FOLDER, "projects")
 
     @classmethod
     def _ensure_projects_dir(cls):
@@ -171,22 +171,14 @@ class ProjectManager:
     def save_project(cls, project: Project) -> None:
         """Persist project metadata to project.json."""
         project.updated_at = datetime.now().isoformat()
-        meta_path = cls._get_project_meta_path(project.project_id)
-
-        with open(meta_path, "w", encoding="utf-8") as f:
-            json.dump(project.to_dict(), f, ensure_ascii=False, indent=2)
+        write_json_atomic(cls._get_project_meta_path(project.project_id), project.to_dict())
 
     @classmethod
     def get_project(cls, project_id: str) -> Optional[Project]:
-        """Load project by ID, or return None if not found."""
-        meta_path = cls._get_project_meta_path(project_id)
-
-        if not os.path.exists(meta_path):
+        """Load project by ID, or return None if not found or unreadable."""
+        data = read_json(cls._get_project_meta_path(project_id))
+        if not isinstance(data, dict):
             return None
-
-        with open(meta_path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-
         return Project.from_dict(data)
 
     @classmethod
@@ -257,20 +249,12 @@ class ProjectManager:
     @classmethod
     def save_graph(cls, project_id: str, graph: Dict[str, Any]) -> None:
         """Persist extracted graph data to graph.json."""
-        graph_path = cls._get_project_graph_path(project_id)
-        with open(graph_path, "w", encoding="utf-8") as f:
-            json.dump(graph, f, ensure_ascii=False, indent=2)
+        write_json_atomic(cls._get_project_graph_path(project_id), graph)
 
     @classmethod
     def get_graph(cls, project_id: str) -> Optional[Dict[str, Any]]:
         """Return extracted graph data, or None."""
-        graph_path = cls._get_project_graph_path(project_id)
-
-        if not os.path.exists(graph_path):
-            return None
-
-        with open(graph_path, "r", encoding="utf-8") as f:
-            return json.load(f)
+        return read_json(cls._get_project_graph_path(project_id))
 
     @classmethod
     def get_project_files(cls, project_id: str) -> List[str]:

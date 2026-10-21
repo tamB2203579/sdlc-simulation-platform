@@ -11,11 +11,12 @@ from zep_cloud import NotFoundError
 from app.config import Config
 from app.models.project_model import ProjectManager, ProjectStatus
 from app.services.document_parser import parse_document
-from app.services.graph_builder import BatchSubmission, GraphBuilderService
+from app.services.graph_builder import GraphBuilderService, PersistedBatch
 from app.services.ontology_generator import OntologyGenerator
 from app.models.task_model import TaskStatus, task_manager
-from app.services.text_processor import chunk_text, clean_text
+from app.services.text_processor import clean_text
 from app.utils.llm_client import LLMResponseError
+from app.utils.locks import KeyedLocks
 from app.utils.logger import get_logger
 from app.utils.zep_client import get_graph_readers, graph_lifecycle_lock
 
@@ -23,26 +24,19 @@ logger = get_logger(__name__)
 
 graph_bp = Blueprint("graph", __name__, url_prefix="/api/graph")
 
-_build_locks: dict[str, threading.Lock] = {}
-_build_locks_guard = threading.Lock()
+# Serializes build claims and completion writes per project within this process.
+_build_locks: KeyedLocks[threading.Lock] = KeyedLocks(threading.Lock)
 
 
 class GraphInUseError(RuntimeError):
     """Raised when attempting to delete a Zep graph that has active readers."""
 
 
-def _project_build_lock(project_id: str) -> threading.Lock:
-    with _build_locks_guard:
-        return _build_locks.setdefault(project_id, threading.Lock())
-
-
 def _project_has_active_build(project) -> bool:
-    if project.status != ProjectStatus.GRAPH_BUILDING:
-        return False
-    if not project.graph_build_task_id:
-        return False
-    task = task_manager.get(project.graph_build_task_id)
-    return bool(task and task.status in {TaskStatus.PENDING, TaskStatus.PROCESSING})
+    return (
+        project.status == ProjectStatus.GRAPH_BUILDING
+        and task_manager.is_active(project.graph_build_task_id)
+    )
 
 
 def _clear_project_graph_reference(project) -> None:
@@ -69,6 +63,20 @@ def _delete_cloud_graph_if_present(graph_id: str | None) -> None:
             GraphBuilderService(api_key=Config.ZEP_API_KEY).delete_graph(graph_id)
         except NotFoundError:
             logger.info("Zep Cloud graph already absent: %s", graph_id)
+
+
+def _reused_build_response(project, message: str):
+    """202 response pointing the caller at the project's existing build task."""
+    return jsonify({
+        "success": True,
+        "data": {
+            "project_id": project.project_id,
+            "task_id": project.graph_build_task_id,
+            "graph_id": project.graph_id,
+            "reused": True,
+            "message": message,
+        },
+    }), 202
 
 
 def allowed_file(filename: str) -> bool:
@@ -254,7 +262,7 @@ def build_graph():
     project_id = (data.get("project_id") or "").strip()
     if not project_id:
         return _build_graph_impl(data)
-    with _project_build_lock(project_id):
+    with _build_locks.get(project_id):
         return _build_graph_impl(data)
 
 
@@ -290,19 +298,10 @@ def _build_graph_impl(data: dict):
                 "error": "Generate the ontology before building the graph.",
             }), 400
 
-        resume_existing_batch = False
+        resume = None
         if project.status == ProjectStatus.GRAPH_BUILDING:
             if _project_has_active_build(project):
-                return jsonify({
-                    "success": True,
-                    "data": {
-                        "project_id": project_id,
-                        "task_id": project.graph_build_task_id,
-                        "graph_id": project.graph_id,
-                        "reused": True,
-                        "message": "Graph build is already in progress.",
-                    },
-                }), 202
+                return _reused_build_response(project, "Graph build is already in progress.")
 
             if (
                 not force
@@ -317,9 +316,13 @@ def _build_graph_impl(data: dict):
                     "processing",
                     "succeeded",
                 }:
-                    resume_existing_batch = True
+                    resume = PersistedBatch(
+                        graph_id=project.graph_id,
+                        batch_id=project.zep_batch_id,
+                        operation_id=project.zep_batch_operation_id,
+                    )
 
-            if not resume_existing_batch:
+            if resume is None:
                 project.status = ProjectStatus.FAILED
                 project.error = (
                     "Graph build task is no longer present; the persisted Zep "
@@ -340,16 +343,7 @@ def _build_graph_impl(data: dict):
             and project.graph_build_task_id
             and task_manager.get(project.graph_build_task_id) is not None
         ):
-            return jsonify({
-                "success": True,
-                "data": {
-                    "project_id": project_id,
-                    "task_id": project.graph_build_task_id,
-                    "graph_id": project.graph_id,
-                    "reused": True,
-                    "message": "Graph build already completed.",
-                },
-            }), 202
+            return _reused_build_response(project, "Graph build already completed.")
 
         graph_name = data.get("graph_name", project.name or "Agora Graph")
         chunk_size = data.get("chunk_size", project.chunk_size or Config.DEFAULT_CHUNK_SIZE)
@@ -412,164 +406,70 @@ def _build_graph_impl(data: dict):
                     message="Initializing Zep graph service...",
                 )
 
-                builder = GraphBuilderService(api_key=Config.ZEP_API_KEY)
+                def remember_graph(gid: str) -> None:
+                    project.graph_id = gid
+                    ProjectManager.save_project(project)
 
-                task_manager.update(
-                    task_id,
-                    message="Splitting document into chunks...",
-                    progress=5,
+                def remember_batch(batch_id: str | None, operation_id: str) -> None:
+                    project.zep_batch_id = batch_id
+                    project.zep_batch_operation_id = operation_id
+                    ProjectManager.save_project(project)
+
+                result = GraphBuilderService(api_key=Config.ZEP_API_KEY).build_graph(
+                    text,
+                    ontology,
+                    graph_name=graph_name,
+                    chunk_size=chunk_size,
+                    chunk_overlap=chunk_overlap,
+                    resume=resume,
+                    progress_callback=lambda msg, progress: task_manager.update(
+                        task_id, message=msg, progress=progress
+                    ),
+                    graph_id_callback=remember_graph,
+                    batch_created_callback=remember_batch,
                 )
-                chunks = [
-                    c.text
-                    for c in chunk_text(
-                        text,
-                        chunk_size=chunk_size,
-                        chunk_overlap=chunk_overlap,
-                    )
-                ]
-                builder.validate_batch_chunks(chunks, batch_size=350)
-                total_chunks = len(chunks)
-
-                if resume_existing_batch:
-                    graph_id = project.graph_id
-                    operation_id = builder.build_operation_id(graph_id, chunks)
-                    if operation_id != project.zep_batch_operation_id:
-                        raise RuntimeError(
-                            "Persisted Zep batch does not match the current graph input"
-                        )
-                    submission = BatchSubmission(
-                        batch_id=project.zep_batch_id,
-                        operation_id=operation_id,
-                        episode_uuids=[],
-                        item_count=total_chunks,
-                    )
-                    task_manager.update(
-                        task_id,
-                        message="Waiting for Zep to finish processing batch...",
-                        progress=55,
-                    )
-                else:
-                    task_manager.update(
-                        task_id,
-                        message="Creating Zep knowledge graph...",
-                        progress=10,
-                    )
-
-                    def remember_graph(gid: str) -> None:
-                        project.graph_id = gid
-                        ProjectManager.save_project(project)
-
-                    graph_id = builder.create_graph(
-                        name=graph_name,
-                        graph_id_callback=remember_graph,
-                    )
-
-                    task_manager.update(
-                        task_id,
-                        message="Registering ontology schema on Zep...",
-                        progress=15,
-                    )
-                    builder.set_ontology(graph_id, ontology)
-
-                    def add_progress_callback(msg: str, progress_ratio: float) -> None:
-                        progress = 15 + int(progress_ratio * 40)  # 15% - 55%
-                        task_manager.update(
-                            task_id,
-                            message=msg,
-                            progress=progress,
-                        )
-
-                    task_manager.update(
-                        task_id,
-                        message=f"Submitting {total_chunks} chunk(s) to Zep batch API...",
-                        progress=15,
-                    )
-
-                    def remember_batch(batch_id: str | None, operation_id: str) -> None:
-                        project.zep_batch_id = batch_id
-                        project.zep_batch_operation_id = operation_id
-                        ProjectManager.save_project(project)
-
-                    submission = builder.add_text_batches(
-                        graph_id,
-                        chunks,
-                        batch_size=350,
-                        progress_callback=add_progress_callback,
-                        batch_created_callback=remember_batch,
-                    )
-
-                task_manager.update(
-                    task_id,
-                    message="Waiting for Zep to process episodes and extract entities...",
-                    progress=55,
-                )
-
-                def wait_progress_callback(msg: str, progress_ratio: float) -> None:
-                    progress = 55 + int(progress_ratio * 35)  # 55% - 90%
-                    task_manager.update(
-                        task_id,
-                        message=msg,
-                        progress=progress,
-                    )
-
-                builder._wait_for_batch(submission, wait_progress_callback)
-
-                task_manager.update(
-                    task_id,
-                    message="Fetching extracted graph data from Zep...",
-                    progress=95,
-                )
-                graph_data = builder.get_graph_data(graph_id)
 
                 # Persist full graph data locally to graph.json
-                ProjectManager.save_graph(project_id, graph_data)
+                ProjectManager.save_graph(project_id, result.graph_data)
 
-                node_count = graph_data.get("node_count", 0)
-                edge_count = graph_data.get("edge_count", 0)
+                node_count = result.graph_data.get("node_count", 0)
+                edge_count = result.graph_data.get("edge_count", 0)
                 build_logger.info(
                     "[%s] Graph build complete: graph_id=%s, nodes=%d, edges=%d",
                     task_id,
-                    graph_id,
+                    result.graph_id,
                     node_count,
                     edge_count,
                 )
 
-                with _project_build_lock(project_id):
+                with _build_locks.get(project_id):
                     project.status = ProjectStatus.GRAPH_COMPLETED
                     project.graph_node_count = node_count
                     project.graph_edge_count = edge_count
                     project.error = None
                     ProjectManager.save_project(project)
-                    task_manager.update(
+                    task_manager.complete(
                         task_id,
-                        status=TaskStatus.COMPLETED,
-                        message="Knowledge graph build complete.",
-                        progress=100,
-                        result={
+                        {
                             "project_id": project_id,
-                            "graph_id": graph_id,
+                            "graph_id": result.graph_id,
                             "node_count": node_count,
                             "edge_count": edge_count,
-                            "chunk_count": total_chunks,
-                            "zep_batch_id": submission.batch_id,
+                            "chunk_count": result.chunk_count,
+                            "zep_batch_id": result.batch_id,
                         },
+                        message="Knowledge graph build complete.",
                     )
 
             except Exception as e:
                 build_logger.error("[%s] Graph build failed: %s", task_id, str(e))
                 build_logger.debug(traceback.format_exc())
 
-                with _project_build_lock(project_id):
+                with _build_locks.get(project_id):
                     project.status = ProjectStatus.FAILED
                     project.error = str(e)
                     ProjectManager.save_project(project)
-
-                    task_manager.update(
-                        task_id,
-                        status=TaskStatus.FAILED,
-                        message=f"Graph build failed: {str(e)}",
-                        error=str(e),
-                    )
+                    task_manager.fail(task_id, str(e), message=f"Graph build failed: {str(e)}")
 
         thread = threading.Thread(target=build_task, daemon=True)
         thread.start()
@@ -579,7 +479,7 @@ def _build_graph_impl(data: dict):
             "data": {
                 "project_id": project_id,
                 "task_id": task_id,
-                "resumed": resume_existing_batch,
+                "resumed": resume is not None,
                 "message": f"Graph build task started ({task_id}).",
             },
         }), 202
@@ -645,4 +545,3 @@ def get_graph_data(identifier: str):
             "error": str(e),
             "traceback": traceback.format_exc(),
         }), 500
-

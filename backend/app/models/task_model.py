@@ -3,9 +3,10 @@
 import threading
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Dict, Optional
+
+from app.utils.timestamps import utc_now_iso
 
 
 class TaskStatus(str, Enum):
@@ -29,12 +30,8 @@ class Task:
     result: Optional[Dict[str, Any]] = None
     error: Optional[str] = None
     progress_detail: Optional[Dict[str, Any]] = None
-    created_at: str = field(
-        default_factory=lambda: datetime.now(timezone.utc).isoformat()
-    )
-    updated_at: str = field(
-        default_factory=lambda: datetime.now(timezone.utc).isoformat()
-    )
+    created_at: str = field(default_factory=utc_now_iso)
+    updated_at: str = field(default_factory=utc_now_iso)
 
     def to_dict(self) -> Dict[str, Any]:
         """Serialize to dictionary response shape."""
@@ -94,26 +91,33 @@ class TaskManager:
                 task.error = error
             if progress_detail is not None:
                 task.progress_detail = progress_detail
-            task.updated_at = datetime.now(timezone.utc).isoformat()
+            task.updated_at = utc_now_iso()
 
-    def complete(self, task_id: str, result: Dict[str, Any]) -> None:
+    def complete(
+        self, task_id: str, result: Dict[str, Any], message: str = "Completed"
+    ) -> None:
         """Mark task as completed with result."""
         self.update(
             task_id,
             status=TaskStatus.COMPLETED,
             progress=100,
             result=result,
-            message="Completed",
+            message=message,
         )
 
-    def fail(self, task_id: str, error: str) -> None:
+    def fail(self, task_id: str, error: str, message: str = "Failed") -> None:
         """Mark task as failed with error message."""
-        self.update(task_id, status=TaskStatus.FAILED, error=error, message="Failed")
+        self.update(task_id, status=TaskStatus.FAILED, error=error, message=message)
 
     def get(self, task_id: str) -> Optional[Task]:
         """Get task by ID, or None if not found."""
         with self._lock:
             return self._tasks.get(task_id)
+
+    def is_active(self, task_id: Optional[str]) -> bool:
+        """True if the task exists and is still pending or processing."""
+        task = self.get(task_id) if task_id else None
+        return bool(task and task.status in (TaskStatus.PENDING, TaskStatus.PROCESSING))
 
 
 task_manager = TaskManager()

@@ -19,6 +19,27 @@ from app.utils.ontology import (
 logger = logging.getLogger(__name__)
 
 
+def _model_class_lines(
+    class_name: str,
+    base_class: str,
+    description: str,
+    attributes: List[Dict[str, Any]],
+) -> List[str]:
+    """Source lines for one Zep ontology model class, followed by two blank lines."""
+    lines = [f'class {class_name}({base_class}):', f'    """{description}"""']
+    for attr in attributes:
+        attr_name = attr["name"]
+        attr_desc = attr.get("description", attr_name)
+        lines.append(f'    {attr_name}: EntityText = Field(')
+        lines.append(f'        description="{attr_desc}",')
+        lines.append('        default=None')
+        lines.append('    )')
+    if not attributes:
+        lines.append('    pass')
+    lines.extend(['', ''])
+    return lines
+
+
 def _to_pascal_case(name: str) -> str:
     """Convert any free-form name or snake_case string to PascalCase."""
     parts = re.split(r"[^a-zA-Z0-9]+", name)
@@ -418,24 +439,12 @@ class OntologyGenerator:
 
         for entity in ontology.get("entity_types", []):
             name = entity["name"]
-            desc = entity.get("description", f"A {name} entity.")
-            code_lines.append(f'class {name}(EntityModel):')
-            code_lines.append(f'    """{desc}"""')
-
-            attrs = entity.get("attributes", [])
-            if attrs:
-                for attr in attrs:
-                    attr_name = attr["name"]
-                    attr_desc = attr.get("description", attr_name)
-                    code_lines.append(f'    {attr_name}: EntityText = Field(')
-                    code_lines.append(f'        description="{attr_desc}",')
-                    code_lines.append('        default=None')
-                    code_lines.append('    )')
-            else:
-                code_lines.append('    pass')
-
-            code_lines.append('')
-            code_lines.append('')
+            code_lines.extend(_model_class_lines(
+                name,
+                "EntityModel",
+                entity.get("description", f"A {name} entity."),
+                entity.get("attributes", []),
+            ))
 
         code_lines.append('# ============== RELATIONSHIP TYPE DEFINITIONS ==============')
         code_lines.append('')
@@ -443,25 +452,12 @@ class OntologyGenerator:
         for edge in ontology.get("edge_types", []):
             name = edge["name"]
             class_name = "".join(word.capitalize() for word in name.split("_"))
-            desc = edge.get("description", f"A {name} relationship.")
-
-            code_lines.append(f'class {class_name}(EdgeModel):')
-            code_lines.append(f'    """{desc}"""')
-
-            attrs = edge.get("attributes", [])
-            if attrs:
-                for attr in attrs:
-                    attr_name = attr["name"]
-                    attr_desc = attr.get("description", attr_name)
-                    code_lines.append(f'    {attr_name}: EntityText = Field(')
-                    code_lines.append(f'        description="{attr_desc}",')
-                    code_lines.append('        default=None')
-                    code_lines.append('    )')
-            else:
-                code_lines.append('    pass')
-
-            code_lines.append('')
-            code_lines.append('')
+            code_lines.extend(_model_class_lines(
+                class_name,
+                "EdgeModel",
+                edge.get("description", f"A {name} relationship."),
+                edge.get("attributes", []),
+            ))
 
         code_lines.append('# ============== ZEP GRAPH CONFIGURATION ==============')
         code_lines.append('')

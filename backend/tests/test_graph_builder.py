@@ -233,19 +233,11 @@ def test_graph_builder_service_unit(monkeypatch):
     assert graph_data["edges"][0]["attributes"] == {"details": "Core booking dependency"}
 
 
-class _FakeGraphBuilderService:
+class _FakeGraphBuilderService(GraphBuilderService):
     """Instant, deterministic GraphBuilderService stub for API endpoint tests."""
 
     def __init__(self, api_key=None):
         self.api_key = api_key
-
-    @staticmethod
-    def validate_batch_chunks(chunks, *, batch_size=350):
-        GraphBuilderService.validate_batch_chunks(chunks, batch_size=batch_size)
-
-    @staticmethod
-    def build_operation_id(graph_id, chunks):
-        return GraphBuilderService.build_operation_id(graph_id, chunks)
 
     def create_graph(self, name, *, graph_id=None, graph_id_callback=None):
         gid = graph_id or "agora_test_graph_01"
