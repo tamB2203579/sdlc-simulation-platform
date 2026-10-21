@@ -7,20 +7,7 @@
  * All wrap the backend's { success, data } envelope.
  */
 
-import { apiFetch, ApiError } from "@/api/client";
-
-interface ApiEnvelope<T> {
-  success: boolean;
-  data?: T;
-  error?: string;
-}
-
-function unwrap<T>(envelope: ApiEnvelope<T>): T {
-  if (!envelope.success || envelope.data === undefined) {
-    throw new ApiError(envelope.error || "Request failed", 0, envelope);
-  }
-  return envelope.data;
-}
+import { apiData } from "@/api/client";
 
 export interface ApiGraphNode {
   id?: string;
@@ -89,28 +76,19 @@ export interface BuildGraphStartResponse {
 }
 
 /** Start a background entity-relation graph build; returns the task metadata. */
-export async function buildGraph(
-  projectId: string,
-): Promise<BuildGraphStartResponse> {
-  const envelope = await apiFetch<ApiEnvelope<BuildGraphStartResponse>>(
-    "/api/graph/build",
-    { method: "POST", json: { project_id: projectId } },
-  );
-  return unwrap(envelope);
+export function buildGraph(projectId: string): Promise<BuildGraphStartResponse> {
+  return apiData<BuildGraphStartResponse>("/api/graph/build", {
+    method: "POST",
+    json: { project_id: projectId },
+  });
 }
 
 /** Poll a build task's progress/result. */
-export async function getBuildStatus(taskId: string): Promise<BuildTask> {
-  const envelope = await apiFetch<ApiEnvelope<BuildTask>>(
-    `/api/graph/build/status/${taskId}`,
-  );
-  return unwrap(envelope);
+export function getBuildStatus(taskId: string): Promise<BuildTask> {
+  return apiData<BuildTask>(`/api/graph/build/status/${taskId}`);
 }
 
 /** Fetch a project's extracted graph. Throws ApiError (404) when not built. */
-export async function getGraphData(projectId: string): Promise<ApiGraphData> {
-  const envelope = await apiFetch<ApiEnvelope<ApiGraphData>>(
-    `/api/graph/data/${projectId}`,
-  );
-  return unwrap(envelope);
+export function getGraphData(projectId: string): Promise<ApiGraphData> {
+  return apiData<ApiGraphData>(`/api/graph/data/${projectId}`);
 }

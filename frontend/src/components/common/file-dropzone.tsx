@@ -6,9 +6,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { useT } from "@/lib/i18n";
 import { validateFile } from "@/lib/file-validation";
-import { ALLOWED_EXTENSIONS, FILE_ACCEPT_ATTR } from "@/lib/constants";
-
-const SUPPORTED_LABEL = ALLOWED_EXTENSIONS.map((e) => `.${e}`).join(", ");
+import { ALLOWED_EXTENSIONS_LABEL, FILE_ACCEPT_ATTR } from "@/lib/constants";
 
 interface FileDropzoneProps {
   /** Called with the files that pass validation. */
@@ -165,7 +163,7 @@ export function FileDropzone({
         )}
       </p>
       <p className="font-mono text-xs text-muted-foreground">
-        {t("dropzone.supports", { formats: SUPPORTED_LABEL })}
+        {t("dropzone.supports", { formats: ALLOWED_EXTENSIONS_LABEL })}
       </p>
     </div>
   );

@@ -35,7 +35,7 @@ export function WorkspaceTopbar({ view, onViewChange }: WorkspaceTopbarProps) {
         <div className="flex flex-1 items-center justify-start">
           <Link href="/" className="flex items-center gap-2.5">
             <Image
-              src="/agora-logo.jpg"
+              src="/agora-logo.png"
               alt={`${APP_NAME} logo`}
               width={32}
               height={32}

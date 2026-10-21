@@ -70,6 +70,28 @@ export async function apiFetch<T>(
   return payload as T;
 }
 
+/** Backend { success, data } response envelope. */
+interface ApiEnvelope<T> {
+  success: boolean;
+  data?: T;
+  error?: string;
+}
+
+/**
+ * Like {@link apiFetch}, but unwraps the backend's { success, data } envelope.
+ * Throws {@link ApiError} when the envelope reports failure or carries no data.
+ */
+export async function apiData<T>(
+  path: string,
+  options: ApiFetchOptions = {},
+): Promise<T> {
+  const envelope = await apiFetch<ApiEnvelope<T>>(path, options);
+  if (!envelope.success || envelope.data === undefined) {
+    throw new ApiError(envelope.error || "Request failed", 0, envelope);
+  }
+  return envelope.data;
+}
+
 async function parseBody(response: Response): Promise<unknown> {
   const contentType = response.headers.get("content-type") ?? "";
   if (contentType.includes("application/json")) {

@@ -6,6 +6,7 @@
 
 import {
   ALLOWED_EXTENSIONS,
+  ALLOWED_EXTENSIONS_LABEL,
   MAX_FILE_SIZE_BYTES,
   MAX_FILE_SIZE_LABEL,
   type AllowedExtension,
@@ -33,9 +34,7 @@ export function validateFile(file: File): FileValidationResult {
   if (!isAllowedExtension(ext)) {
     return {
       ok: false,
-      error: `Unsupported file type ".${ext || "unknown"}". Allowed: ${ALLOWED_EXTENSIONS.map(
-        (e) => `.${e}`,
-      ).join(", ")}.`,
+      error: `Unsupported file type ".${ext || "unknown"}". Allowed: ${ALLOWED_EXTENSIONS_LABEL}.`,
     };
   }
   if (file.size > MAX_FILE_SIZE_BYTES) {

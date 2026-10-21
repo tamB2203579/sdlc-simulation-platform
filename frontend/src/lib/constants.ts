@@ -27,8 +27,13 @@ export const ALLOWED_MIME_TYPES: Record<AllowedExtension, string> = {
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 };
 
+const DOTTED_EXTENSIONS = ALLOWED_EXTENSIONS.map((e) => `.${e}`);
+
 /** `accept` attribute value for file inputs, e.g. ".txt,.md,.pdf,.docx". */
-export const FILE_ACCEPT_ATTR = ALLOWED_EXTENSIONS.map((e) => `.${e}`).join(",");
+export const FILE_ACCEPT_ATTR = DOTTED_EXTENSIONS.join(",");
+
+/** Human-readable list of accepted formats, e.g. ".txt, .md, .pdf, .docx". */
+export const ALLOWED_EXTENSIONS_LABEL = DOTTED_EXTENSIONS.join(", ");
 
 /** Max upload size — mirrors backend Config.MAX_CONTENT_LENGTH (50 MB). */
 export const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024;

@@ -53,29 +53,6 @@ export interface Project {
   error?: string | null;
 }
 
-/** A node in the temporal knowledge graph. */
-export interface GraphNode {
-  id: string;
-  label: string;
-  type: string;
-  attributes?: Record<string, unknown>;
-}
-
-/** An edge in the temporal knowledge graph. */
-export interface GraphEdge {
-  id: string;
-  source: string;
-  target: string;
-  type: string;
-  attributes?: Record<string, unknown>;
-}
-
-/** Nodes + edges payload for the graph view. */
-export interface GraphData {
-  nodes: GraphNode[];
-  edges: GraphEdge[];
-}
-
 /** Payload for creating a project from a brief + uploaded documents. */
 export interface CreateProjectInput {
   description: string;

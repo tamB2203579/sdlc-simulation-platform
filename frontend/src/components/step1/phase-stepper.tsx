@@ -7,7 +7,13 @@
  */
 
 import { useState } from "react";
-import { ArrowRight, Loader2, X } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import {
+  ConnectionPill,
+  DetailLabel,
+  KindBadge,
+  PopupCloseButton,
+} from "@/components/common/detail-popup";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { type PhaseStep, type StepStatus } from "@/lib/step1-data";
@@ -130,30 +136,19 @@ export function PhaseStepper({
                 <div className="absolute top-[60px] right-4 bottom-4 left-4 z-10 flex flex-col overflow-hidden rounded-xl border border-primary/25 bg-card/98 shadow-lg ring-1 ring-primary/10 backdrop-blur-md animate-in fade-in slide-in-from-bottom-1 duration-150">
                   <div className="flex items-center justify-between border-b border-primary/15 bg-accent/70 px-4 py-2.5">
                     <div className="flex items-center gap-2.5">
-                      <span
-                        className={cn(
-                          "rounded-md px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wider uppercase shadow-2xs",
-                          selectedItem.itemType === "entity"
-                            ? "bg-gradient-brand text-primary-foreground"
-                            : "border border-brand-secondary/40 bg-brand-secondary/15 text-primary",
-                        )}
-                      >
+                      <KindBadge primary={selectedItem.itemType === "entity"}>
                         {selectedItem.itemType === "entity"
                           ? t("phase.ontology.entityBadge")
                           : t("phase.ontology.relationBadge")}
-                      </span>
+                      </KindBadge>
                       <span className="font-mono text-sm font-bold tracking-tight text-primary">
                         {selectedItem.name}
                       </span>
                     </div>
-                    <button
-                      type="button"
+                    <PopupCloseButton
                       onClick={() => setSelectedItem(null)}
-                      aria-label={t("phase.ontology.closeAria")}
-                      className="inline-flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
-                    >
-                      <X className="size-3.5" aria-hidden />
-                    </button>
+                      label={t("phase.ontology.closeAria")}
+                    />
                   </div>
 
                   <div className="flex-1 space-y-4 overflow-y-auto p-4">
@@ -165,10 +160,7 @@ export function PhaseStepper({
 
                     {selectedItem.attributes && selectedItem.attributes.length > 0 && (
                       <div>
-                        <span className="mb-2 flex items-center gap-1.5 font-mono text-[10px] font-semibold tracking-widest text-primary uppercase">
-                          <span className="size-1.5 rounded-full bg-brand-secondary" aria-hidden />
-                          {t("phase.ontology.attributes")}
-                        </span>
+                        <DetailLabel>{t("phase.ontology.attributes")}</DetailLabel>
                         <div className="flex flex-col gap-1.5">
                           {selectedItem.attributes.map((attr) => (
                             <div
@@ -194,10 +186,7 @@ export function PhaseStepper({
 
                     {selectedItem.examples && selectedItem.examples.length > 0 && (
                       <div>
-                        <span className="mb-2 flex items-center gap-1.5 font-mono text-[10px] font-semibold tracking-widest text-primary uppercase">
-                          <span className="size-1.5 rounded-full bg-chart-3" aria-hidden />
-                          {t("phase.ontology.examples")}
-                        </span>
+                        <DetailLabel tone="tertiary">{t("phase.ontology.examples")}</DetailLabel>
                         <div className="flex flex-wrap gap-1.5">
                           {selectedItem.examples.map((ex) => (
                             <span
@@ -214,27 +203,14 @@ export function PhaseStepper({
                     {selectedItem.source_targets &&
                       selectedItem.source_targets.length > 0 && (
                         <div>
-                          <span className="mb-2 flex items-center gap-1.5 font-mono text-[10px] font-semibold tracking-widest text-primary uppercase">
-                            <span className="size-1.5 rounded-full bg-brand-secondary" aria-hidden />
-                            {t("phase.ontology.connections")}
-                          </span>
+                          <DetailLabel>{t("phase.ontology.connections")}</DetailLabel>
                           <div className="flex flex-col gap-1.5">
                             {selectedItem.source_targets.map((conn, idx) => (
-                              <div
+                              <ConnectionPill
                                 key={`${conn.source}-${conn.target}-${idx}`}
-                                className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/20 bg-accent/40 px-3 py-2 font-mono text-xs"
-                              >
-                                <span className="rounded-md border border-border bg-card px-2 py-0.5 font-semibold text-foreground shadow-2xs">
-                                  {conn.source}
-                                </span>
-                                <ArrowRight
-                                  className="size-3.5 shrink-0 text-brand-secondary"
-                                  aria-hidden
-                                />
-                                <span className="rounded-md border border-primary/25 bg-card px-2 py-0.5 font-semibold text-primary shadow-2xs">
-                                  {conn.target}
-                                </span>
-                              </div>
+                                source={conn.source}
+                                target={conn.target}
+                              />
                             ))}
                           </div>
                         </div>

@@ -8,7 +8,13 @@
  */
 
 import { useMemo, useState } from "react";
-import { ArrowRight, Loader2, Maximize2, RefreshCw, Share2, X } from "lucide-react";
+import { Loader2, Maximize2, RefreshCw, Share2 } from "lucide-react";
+import {
+  ConnectionPill,
+  DetailLabel,
+  KindBadge,
+  PopupCloseButton,
+} from "@/components/common/detail-popup";
 import { ForceGraph } from "@/components/graph/force-graph";
 import type {
   GraphColorFn,
@@ -223,16 +229,9 @@ function GraphItemDetailPopup({
       {/* Header */}
       <div className="flex items-center justify-between border-b border-primary/15 bg-accent/70 px-4 py-2.5">
         <div className="flex min-w-0 items-center gap-2">
-          <span
-            className={cn(
-              "shrink-0 rounded-md px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wider uppercase shadow-2xs",
-              isNode
-                ? "bg-gradient-brand text-primary-foreground"
-                : "border border-brand-secondary/40 bg-brand-secondary/15 text-primary",
-            )}
-          >
+          <KindBadge primary={isNode}>
             {isNode ? t("graphPanel.nodeBadge") : t("graphPanel.relationBadge")}
-          </span>
+          </KindBadge>
           {isNode ? (
             <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-primary/20 bg-card px-2 py-0.5 font-mono text-[11px] font-semibold text-primary">
               <span
@@ -248,14 +247,7 @@ function GraphItemDetailPopup({
             </span>
           )}
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label={t("graphPanel.closeAria")}
-          className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
-        >
-          <X className="size-3.5" aria-hidden />
-        </button>
+        <PopupCloseButton onClick={onClose} label={t("graphPanel.closeAria")} />
       </div>
 
       {/* Body */}
@@ -273,10 +265,7 @@ function GraphItemDetailPopup({
 
             {item.data.summary && (
               <div className="border-t border-dashed border-primary/20 pt-3">
-                <span className="mb-1.5 flex items-center gap-1.5 font-mono text-[10px] font-semibold tracking-widest text-primary uppercase">
-                  <span className="size-1.5 rounded-full bg-brand-secondary" aria-hidden />
-                  {t("graphPanel.summary")}
-                </span>
+                <DetailLabel className="mb-1.5">{t("graphPanel.summary")}</DetailLabel>
                 <p className="text-xs leading-relaxed text-foreground/85">
                   {item.data.summary}
                 </p>
@@ -286,30 +275,18 @@ function GraphItemDetailPopup({
         ) : (
           <>
             <div>
-              <span className="mb-1.5 flex items-center gap-1.5 font-mono text-[10px] font-semibold tracking-widest text-primary uppercase">
-                <span className="size-1.5 rounded-full bg-brand-secondary" aria-hidden />
-                {t("graphPanel.connection")}
-              </span>
-              <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-primary/20 bg-accent/40 px-3 py-2 font-mono text-xs">
-                <span className="rounded-md border border-border bg-card px-2 py-0.5 font-semibold text-foreground shadow-2xs">
-                  {item.data.sourceName || t("graphPanel.source")}
-                </span>
-                <ArrowRight
-                  className="size-3.5 shrink-0 text-brand-secondary"
-                  aria-hidden
-                />
-                <span className="rounded-md border border-primary/25 bg-card px-2 py-0.5 font-semibold text-primary shadow-2xs">
-                  {item.data.targetName || t("graphPanel.target")}
-                </span>
-              </div>
+              <DetailLabel className="mb-1.5">{t("graphPanel.connection")}</DetailLabel>
+              <ConnectionPill
+                source={item.data.sourceName || t("graphPanel.source")}
+                target={item.data.targetName || t("graphPanel.target")}
+              />
             </div>
 
             {item.data.fact && (
               <div className="border-t border-dashed border-primary/20 pt-3">
-                <span className="mb-1.5 flex items-center gap-1.5 font-mono text-[10px] font-semibold tracking-widest text-primary uppercase">
-                  <span className="size-1.5 rounded-full bg-chart-3" aria-hidden />
+                <DetailLabel tone="tertiary" className="mb-1.5">
                   {t("graphPanel.fact")}
-                </span>
+                </DetailLabel>
                 <p className="text-xs leading-relaxed text-foreground/85">
                   {item.data.fact}
                 </p>
@@ -320,10 +297,7 @@ function GraphItemDetailPopup({
 
         {attrEntries.length > 0 && (
           <div className="border-t border-dashed border-primary/20 pt-3">
-            <span className="mb-2 flex items-center gap-1.5 font-mono text-[10px] font-semibold tracking-widest text-primary uppercase">
-              <span className="size-1.5 rounded-full bg-chart-3" aria-hidden />
-              {t("graphPanel.attributes")}
-            </span>
+            <DetailLabel tone="tertiary">{t("graphPanel.attributes")}</DetailLabel>
             <div className="flex flex-col gap-1.5">
               {attrEntries.map(([key, val]) => (
                 <div
