@@ -172,5 +172,49 @@
       "proceeding": "Đang chuyển sang thiết lập môi trường mô phỏng…",
       "startingBuild": "Đang bắt đầu dựng đồ thị tri thức…"
     }
+  },
+  "step2": {
+    "title": "Bước 2 — Thiết lập & Kiểm duyệt",
+    "subtitle": "Xem lại các bên liên quan mô phỏng và kịch bản mồi trước khi chạy.",
+    "phase": {
+      "ready": "Sẵn sàng",
+      "failed": "Thất bại",
+      "generatingProfiles": "Đang tạo hồ sơ…",
+      "generatingConfig": "Đang tạo cấu hình…"
+    },
+    "instance": {
+      "session": "Phiên",
+      "project": "Dự án",
+      "status": "Trạng thái"
+    },
+    "personas": {
+      "title": "Hồ sơ các bên liên quan",
+      "viewDetail": "Xem chi tiết",
+      "persona": "Hồ sơ",
+      "goals": "Mục tiêu",
+      "actions": "Hành động ưu tiên"
+    },
+    "seed": {
+      "title": "Kịch bản mồi",
+      "empty": "Chưa có bài mồi nào.",
+      "post": "Bài mồi {n}",
+      "narrative": "Định hướng nội dung",
+      "topics": "Chủ đề nóng"
+    },
+    "estimate": {
+      "title": "Số vòng & Thời lượng",
+      "rounds": "Số vòng tối đa",
+      "duration": "~{min}–{max} phút"
+    },
+    "actions": {
+      "save": "Lưu thay đổi",
+      "start": "Bắt đầu mô phỏng"
+    },
+    "toast": {
+      "prepareFailed": "Chuẩn bị phiên mô phỏng thất bại.",
+      "saved": "Đã lưu cấu hình.",
+      "saveFailed": "Không lưu được cấu hình.",
+      "startPending": "Đã lưu cấu hình. Bộ chạy mô phỏng (Bước 3) sắp có."
+    }
   }
 }

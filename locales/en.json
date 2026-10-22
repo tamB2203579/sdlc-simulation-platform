@@ -172,5 +172,49 @@
       "proceeding": "Proceeding to simulation environment setup…",
       "startingBuild": "Starting Knowledge Graph build…"
     }
+  },
+  "step2": {
+    "title": "Step 2 — Setup & Review",
+    "subtitle": "Review the simulated stakeholders and seed script before running.",
+    "phase": {
+      "ready": "Ready",
+      "failed": "Failed",
+      "generatingProfiles": "Generating personas…",
+      "generatingConfig": "Generating config…"
+    },
+    "instance": {
+      "session": "Session",
+      "project": "Project",
+      "status": "Status"
+    },
+    "personas": {
+      "title": "Stakeholder Personas",
+      "viewDetail": "View detail",
+      "persona": "Persona",
+      "goals": "Goals",
+      "actions": "Preferred actions"
+    },
+    "seed": {
+      "title": "Seed Script",
+      "empty": "No seed posts generated.",
+      "post": "Seed post {n}",
+      "narrative": "Narrative direction",
+      "topics": "Hot topics"
+    },
+    "estimate": {
+      "title": "Rounds & Duration",
+      "rounds": "Max rounds",
+      "duration": "~{min}–{max} min"
+    },
+    "actions": {
+      "save": "Save changes",
+      "start": "Start Simulation"
+    },
+    "toast": {
+      "prepareFailed": "Failed to prepare the simulation.",
+      "saved": "Configuration saved.",
+      "saveFailed": "Could not save configuration.",
+      "startPending": "Config saved. The simulation runner (Step 3) is coming soon."
+    }
   }
 }
