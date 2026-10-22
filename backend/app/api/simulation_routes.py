@@ -5,6 +5,7 @@ import os
 
 from flask import Blueprint, jsonify, request
 
+from app.models.project_model import ProjectManager
 from app.models.simulation_model import SimulationManager, SimulationState, SimulationStatus
 from app.models.task_model import task_manager
 from app.utils.logger import get_logger
@@ -169,3 +170,48 @@ def get_simulation_config_realtime(sim_id: str):
         "config": config,
         "summary": summary,
     }})
+
+
+@simulation_bp.post("/create")
+def create_simulation():
+    """Create a new simulation session bound to a project (and its graph).
+
+    Body: {"project_id": "proj_...", "graph_id": "optional"}.
+    Defaults graph_id to the project's graph_id when omitted.
+    """
+    data = request.get_json(silent=True) or {}
+    project_id = str(data.get("project_id") or "").strip()
+    if not project_id:
+        return jsonify({"success": False, "error": "project_id is required"}), 400
+
+    project = ProjectManager.get_project(project_id)
+    if project is None:
+        return jsonify({"success": False, "error": "Project not found"}), 404
+
+    graph_id = str(data.get("graph_id") or "").strip() or project.graph_id
+    state = SimulationManager.create_simulation(project_id=project_id, graph_id=graph_id)
+    logger.info("Created simulation %s for project %s", state.simulation_id, project_id)
+    return jsonify({"success": True, "data": state.to_dict()}), 201
+
+
+@simulation_bp.get("/list")
+def list_simulations():
+    """List persisted simulations, newest first."""
+    sims = SimulationManager.list_simulations()
+    return jsonify({"success": True, "data": [s.to_dict() for s in sims]})
+
+
+@simulation_bp.get("/<sim_id>")
+def get_simulation(sim_id: str):
+    """Return a simulation's state plus whether its config/profiles are ready."""
+    if not SimulationManager.is_valid_simulation_id(sim_id):
+        return jsonify({"success": False, "error": "Invalid simulation ID"}), 404
+
+    state = SimulationManager.get_simulation(sim_id)
+    if state is None:
+        return jsonify({"success": False, "error": "Simulation not found"}), 404
+
+    data = state.to_dict()
+    data["has_config"] = SimulationManager.get_config(sim_id) is not None
+    data["has_profiles"] = state.profiles_generated
+    return jsonify({"success": True, "data": data})
