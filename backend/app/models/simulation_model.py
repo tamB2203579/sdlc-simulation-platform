@@ -24,7 +24,9 @@ class SimulationStatus(str, Enum):
     PREPARING = "preparing"
     READY = "ready"
     RUNNING = "running"
+    PAUSED = "paused"
     COMPLETED = "completed"
+    STOPPED = "stopped"
     FAILED = "failed"
 
 
