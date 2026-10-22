@@ -1,0 +1,171 @@
+"""Simulation API routes: prepare-progress polling and simulation config retrieval."""
+
+from datetime import datetime, timezone
+import os
+
+from flask import Blueprint, jsonify, request
+
+from app.models.simulation_model import SimulationManager, SimulationState, SimulationStatus
+from app.models.task_model import task_manager
+from app.utils.logger import get_logger
+
+logger = get_logger(__name__)
+
+simulation_bp = Blueprint("simulation", __name__, url_prefix="/api/simulation")
+
+# Statuses whose config is considered prepared once config_generated is set.
+PREPARED_STATUSES = {
+    SimulationStatus.READY,
+    SimulationStatus.RUNNING,
+    SimulationStatus.COMPLETED,
+}
+
+
+def _prepared_info(state: SimulationState) -> dict | None:
+    """Prepare info if the simulation already has a usable config, else None.
+
+    A "preparing" state whose task is gone but whose config was generated is
+    healed to ready. Caller must hold sim_lock.
+    """
+    config = SimulationManager.get_config(state.simulation_id) if state.config_generated else None
+    if config is None:
+        return None
+
+    if state.status == SimulationStatus.PREPARING and not task_manager.is_active(state.prepare_task_id):
+        state.status = SimulationStatus.READY
+        state.generation_stage = "completed"
+        SimulationManager.save_simulation(state)
+        logger.info("Healed simulation %s: preparing -> ready", state.simulation_id)
+
+    if state.status not in PREPARED_STATUSES:
+        return None
+
+    return {
+        "simulation_id": state.simulation_id,
+        "project_id": state.project_id,
+        "status": state.status.value,
+        "max_rounds": config.get("round_config", {}).get("max_rounds"),
+        "initial_posts_count": len(config.get("event_config", {}).get("initial_posts", [])),
+        "updated_at": config.get("updated_at"),
+    }
+
+
+@simulation_bp.post("/prepare/status")
+def prepare_status():
+    """Poll preparation progress by simulation_id and/or task_id.
+
+    Statuses: "ready" (with prepare_info), the task's own status while it exists,
+    "failed", "interrupted" (preparing but the task is gone, e.g. after a restart)
+    or "not_started".
+    """
+    data = request.get_json(silent=True) or {}
+    simulation_id = str(data.get("simulation_id") or "").strip()
+    task_id = str(data.get("task_id") or "").strip()
+    if not simulation_id and not task_id:
+        return jsonify({"success": False, "error": "simulation_id or task_id is required"}), 400
+
+    state = None
+    if simulation_id and SimulationManager.is_valid_simulation_id(simulation_id):
+        with SimulationManager.sim_lock(simulation_id):
+            state = SimulationManager.get_simulation(simulation_id)
+            prepare_info = _prepared_info(state) if state else None
+        if prepare_info is not None:
+            return jsonify({"success": True, "data": {
+                "simulation_id": simulation_id,
+                "status": "ready",
+                "progress": 100,
+                "already_prepared": True,
+                "generation_stage": state.generation_stage,
+                "prepare_info": prepare_info,
+            }})
+
+    target_task_id = task_id or (state.prepare_task_id if state else None)
+    task = task_manager.get(target_task_id) if target_task_id else None
+    if task is not None:
+        return jsonify({"success": True, "data": {
+            **task.to_dict(),
+            "simulation_id": state.simulation_id if state else None,
+            "generation_stage": state.generation_stage if state else None,
+            "already_prepared": False,
+        }})
+
+    if state is None:
+        return jsonify({"success": False, "error": "Task or simulation not found"}), 404
+
+    base = {
+        "simulation_id": state.simulation_id,
+        "progress": 0,
+        "already_prepared": False,
+        "generation_stage": state.generation_stage,
+    }
+    if state.status == SimulationStatus.FAILED:
+        status = {**base, "status": "failed", "error": state.error}
+    elif state.status == SimulationStatus.PREPARING:
+        status = {**base, "status": "interrupted", "recoverable": True}
+    else:
+        status = {**base, "status": "not_started"}
+    return jsonify({"success": True, "data": status})
+
+
+@simulation_bp.get("/<sim_id>/config")
+def get_simulation_config(sim_id: str):
+    """Return the generated simulation config."""
+    if not SimulationManager.is_valid_simulation_id(sim_id):
+        return jsonify({"success": False, "error": "Invalid simulation ID"}), 404
+
+    config = SimulationManager.get_config(sim_id)
+    if config is None:
+        return jsonify({"success": False, "error": "Simulation config not found"}), 404
+    return jsonify({"success": True, "data": config})
+
+
+@simulation_bp.get("/<sim_id>/config/realtime")
+def get_simulation_config_realtime(sim_id: str):
+    """Return state plus whatever config is on disk, for polling during generation.
+
+    A missing or half-written config file yields config=None instead of an error.
+    """
+    if not SimulationManager.is_valid_simulation_id(sim_id):
+        return jsonify({"success": False, "error": "Invalid simulation ID"}), 404
+
+    state = SimulationManager.get_simulation(sim_id)
+    if state is None:
+        return jsonify({"success": False, "error": "Simulation not found"}), 404
+
+    config_path = SimulationManager._get_config_path(sim_id)
+    file_exists = os.path.exists(config_path)
+    file_modified_at = None
+    if file_exists:
+        try:
+            mtime = os.path.getmtime(config_path)
+            file_modified_at = datetime.fromtimestamp(mtime, timezone.utc).isoformat()
+        except OSError:
+            file_modified_at = None
+    config = SimulationManager.get_config(sim_id)
+
+    summary = None
+    if isinstance(config, dict):
+        event_config = config.get("event_config", {})
+        summary = {
+            "max_rounds": config.get("round_config", {}).get("max_rounds"),
+            "initial_posts_count": len(event_config.get("initial_posts", [])),
+            "hot_topics_count": len(event_config.get("hot_topics", [])),
+            "generated_at": config.get("generated_at"),
+        }
+
+    return jsonify({"success": True, "data": {
+        "simulation_id": sim_id,
+        "file_exists": file_exists,
+        "file_modified_at": file_modified_at,
+        "is_generating": (
+            state.status == SimulationStatus.PREPARING
+            and task_manager.is_active(state.prepare_task_id)
+        ),
+        "status": state.status.value,
+        "generation_stage": state.generation_stage,
+        "profiles_generated": state.profiles_generated,
+        "config_generated": state.config_generated,
+        "error": state.error,
+        "config": config,
+        "summary": summary,
+    }})
