@@ -364,7 +364,10 @@ export function Step1Workspace({
   }, [currentId, loadGraph, project?.project_id]);
 
   function handleProceed() {
+    const id = project?.project_id || currentId;
+    if (!id || id === "new") return;
     appendLog("info", t("workspace.log.proceeding"));
+    router.push(`/project/${id}/step-2`);
   }
 
   const emptyHint = canBuild
