@@ -38,6 +38,8 @@ class Config:
     # Oasis simulation settings
     OASIS_DEFAULT_MAX_ROUNDS = int(os.environ.get('OASIS_DEFAULT_MAX_ROUNDS', '10'))
     OASIS_SIMULATION_DATA_DIR = os.path.join(os.path.dirname(__file__), '../uploads/simulations')
+    SIMULATION_MIN_ROUNDS = int(os.environ.get('SIMULATION_MIN_ROUNDS', '5'))
+    SIMULATION_MAX_ROUNDS = int(os.environ.get('SIMULATION_MAX_ROUNDS', '20'))
 
     # Supported simulation actions
     OASIS_TWITTER_ACTIONS = [
