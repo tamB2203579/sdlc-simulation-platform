@@ -5,10 +5,13 @@ import os
 
 from flask import Blueprint, jsonify, request
 
+from app.config import Config
 from app.models.project_model import ProjectManager
+from app.models.simulation_config_model import SimulationParameters
 from app.models.simulation_model import SimulationManager, SimulationState, SimulationStatus
 from app.models.task_model import task_manager
 from app.utils.logger import get_logger
+from app.utils.timestamps import utc_now_iso
 
 logger = get_logger(__name__)
 
@@ -215,3 +218,74 @@ def get_simulation(sim_id: str):
     data["has_config"] = SimulationManager.get_config(sim_id) is not None
     data["has_profiles"] = state.profiles_generated
     return jsonify({"success": True, "data": data})
+
+
+# Fields the client may edit on a prepared config (round + seed/event settings).
+_EDITABLE_ROUND_KEYS = ("max_rounds", "complexity", "reasoning")
+_EDITABLE_EVENT_KEYS = ("initial_posts", "hot_topics", "narrative_direction")
+
+
+@simulation_bp.put("/<sim_id>/config")
+def update_simulation_config(sim_id: str):
+    """Save user edits to a prepared simulation config (seed script, rounds...).
+
+    Only allowed while the simulation is READY. Merges the editable round/event
+    fields into the existing config, clamps max_rounds to the configured range,
+    validates the structure, and persists it.
+    """
+    if not SimulationManager.is_valid_simulation_id(sim_id):
+        return jsonify({"success": False, "error": "Invalid simulation ID"}), 404
+
+    state = SimulationManager.get_simulation(sim_id)
+    if state is None:
+        return jsonify({"success": False, "error": "Simulation not found"}), 404
+    if state.status != SimulationStatus.READY:
+        return jsonify({
+            "success": False,
+            "error": "Config can only be edited while the simulation is ready.",
+        }), 409
+
+    existing = SimulationManager.get_config(sim_id)
+    if existing is None:
+        return jsonify({"success": False, "error": "Simulation config not found"}), 404
+
+    body = request.get_json(silent=True) or {}
+    merged = dict(existing)
+
+    if isinstance(body.get("round_config"), dict):
+        round_config = dict(existing.get("round_config") or {})
+        round_config.update(
+            {k: v for k, v in body["round_config"].items() if k in _EDITABLE_ROUND_KEYS}
+        )
+        merged["round_config"] = round_config
+
+    if isinstance(body.get("event_config"), dict):
+        event_config = dict(existing.get("event_config") or {})
+        for key in _EDITABLE_EVENT_KEYS:
+            if key in body["event_config"]:
+                event_config[key] = body["event_config"][key]
+        merged["event_config"] = event_config
+
+    # Clamp/validate max_rounds against the configured bounds.
+    try:
+        max_rounds = int(merged.get("round_config", {}).get("max_rounds"))
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "error": "max_rounds must be an integer"}), 400
+    lo, hi = Config.SIMULATION_MIN_ROUNDS, Config.SIMULATION_MAX_ROUNDS
+    if not (lo <= max_rounds <= hi):
+        return jsonify({
+            "success": False,
+            "error": f"max_rounds must be between {lo} and {hi}",
+        }), 400
+
+    # Validate the full structure by rebuilding the typed model.
+    try:
+        params = SimulationParameters.from_dict(merged)
+    except (KeyError, TypeError, ValueError) as exc:
+        return jsonify({"success": False, "error": f"Invalid config: {exc}"}), 400
+
+    params.updated_at = utc_now_iso()
+    config_dict = params.to_dict()
+    SimulationManager.save_config(sim_id, config_dict)
+    logger.info("Updated config for simulation %s", sim_id)
+    return jsonify({"success": True, "data": config_dict})
