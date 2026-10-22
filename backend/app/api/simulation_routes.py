@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 import os
+import threading
 
 from flask import Blueprint, jsonify, request
 
@@ -9,7 +10,9 @@ from app.config import Config
 from app.models.project_model import ProjectManager
 from app.models.simulation_config_model import SimulationParameters
 from app.models.simulation_model import SimulationManager, SimulationState, SimulationStatus
-from app.models.task_model import task_manager
+from app.models.task_model import task_manager, TaskStatus
+from app.services.persona_generator import generate_and_save_profiles
+from app.services.simulation_config_generator import generate_and_save_config
 from app.utils.logger import get_logger
 from app.utils.timestamps import utc_now_iso
 
@@ -289,3 +292,127 @@ def update_simulation_config(sim_id: str):
     SimulationManager.save_config(sim_id, config_dict)
     logger.info("Updated config for simulation %s", sim_id)
     return jsonify({"success": True, "data": config_dict})
+
+
+def _prepare_task(sim_id: str, task_id: str) -> None:
+    """Background prepare: generate profiles, then config, then mark ready."""
+    try:
+        task_manager.update(
+            task_id, status=TaskStatus.PROCESSING,
+            message="Generating personas...", progress=5,
+        )
+        generate_and_save_profiles(
+            sim_id,
+            progress_callback=lambda msg, pct: task_manager.update(
+                task_id, message=msg, progress=5 + int(pct * 0.45)  # 5% - 50%
+            ),
+        )
+        task_manager.update(task_id, message="Generating simulation config...", progress=55)
+        generate_and_save_config(
+            sim_id,
+            progress_callback=lambda msg, pct: task_manager.update(
+                task_id, message=msg, progress=55 + int(pct * 0.45)  # 55% - 100%
+            ),
+        )
+        task_manager.complete(
+            task_id, result={"simulation_id": sim_id}, message="Preparation complete."
+        )
+    except Exception as exc:  # noqa: BLE001 - surface any failure to the task + state
+        logger.exception("Prepare task failed for %s", sim_id)
+        task_manager.fail(task_id, error=str(exc), message=f"Preparation failed: {exc}")
+        with SimulationManager.sim_lock(sim_id):
+            state = SimulationManager.get_simulation(sim_id)
+            if state and state.status != SimulationStatus.FAILED:
+                state.status = SimulationStatus.FAILED
+                state.generation_stage = "failed"
+                state.error = str(exc)
+                SimulationManager.save_simulation(state)
+
+
+@simulation_bp.post("/prepare")
+def prepare_simulation():
+    """Kick off async personalization of the 3 personas + config generation.
+
+    Body: {"simulation_id": "sim_..."}. Idempotent: returns the in-flight task if
+    one is active, or 'already_prepared' if the config is ready. Poll progress via
+    POST /api/simulation/prepare/status.
+    """
+    data = request.get_json(silent=True) or {}
+    sim_id = str(data.get("simulation_id") or "").strip()
+    if not SimulationManager.is_valid_simulation_id(sim_id):
+        return jsonify({"success": False, "error": "Invalid simulation ID"}), 400
+
+    with SimulationManager.sim_lock(sim_id):
+        state = SimulationManager.get_simulation(sim_id)
+        if state is None:
+            return jsonify({"success": False, "error": "Simulation not found"}), 404
+
+        if state.status == SimulationStatus.READY and state.config_generated:
+            return jsonify({"success": True, "data": {
+                "simulation_id": sim_id,
+                "task_id": state.prepare_task_id,
+                "already_prepared": True,
+                "status": state.status.value,
+            }}), 200
+
+        if state.status == SimulationStatus.PREPARING and task_manager.is_active(
+            state.prepare_task_id
+        ):
+            return jsonify({"success": True, "data": {
+                "simulation_id": sim_id,
+                "task_id": state.prepare_task_id,
+                "already_prepared": False,
+                "reused": True,
+                "status": state.status.value,
+            }}), 202
+
+        task = task_manager.create("simulation_prepare")
+        state.status = SimulationStatus.PREPARING
+        state.generation_stage = "generating_profiles"
+        state.prepare_task_id = task.task_id
+        state.error = None
+        SimulationManager.save_simulation(state)
+
+    threading.Thread(target=_prepare_task, args=(sim_id, task.task_id), daemon=True).start()
+    return jsonify({"success": True, "data": {
+        "simulation_id": sim_id,
+        "task_id": task.task_id,
+        "already_prepared": False,
+        "status": SimulationStatus.PREPARING.value,
+    }}), 202
+
+
+@simulation_bp.get("/<sim_id>/profiles")
+def get_simulation_profiles(sim_id: str):
+    """Return the generated agent profiles, or 404 if not generated yet."""
+    if not SimulationManager.is_valid_simulation_id(sim_id):
+        return jsonify({"success": False, "error": "Invalid simulation ID"}), 404
+    profiles = SimulationManager.get_profiles(sim_id)
+    if profiles is None:
+        return jsonify({"success": False, "error": "Profiles not generated yet"}), 404
+    return jsonify({"success": True, "data": profiles})
+
+
+@simulation_bp.get("/<sim_id>/profiles/realtime")
+def get_simulation_profiles_realtime(sim_id: str):
+    """Return profile-generation progress plus whatever profiles exist so far."""
+    if not SimulationManager.is_valid_simulation_id(sim_id):
+        return jsonify({"success": False, "error": "Invalid simulation ID"}), 404
+    state = SimulationManager.get_simulation(sim_id)
+    if state is None:
+        return jsonify({"success": False, "error": "Simulation not found"}), 404
+
+    profiles = SimulationManager.get_profiles(sim_id) or []
+    return jsonify({"success": True, "data": {
+        "simulation_id": sim_id,
+        "status": state.status.value,
+        "generation_stage": state.generation_stage,
+        "profiles_generated": state.profiles_generated,
+        "is_generating": (
+            state.status == SimulationStatus.PREPARING
+            and task_manager.is_active(state.prepare_task_id)
+        ),
+        "error": state.error,
+        "profiles": profiles,
+        "count": len(profiles),
+    }})
