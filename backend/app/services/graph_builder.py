@@ -89,7 +89,7 @@ class GraphBuilderService:
     ) -> GraphBuildResult:
         """Chunk text, ingest it into a Zep graph and return the extracted graph.
 
-        With ``resume`` the chunks must match the persisted batch; the build then
+        With resume the chunks must match the persisted batch; the build then
         only waits for that batch instead of creating a new graph.
         """
 
@@ -489,7 +489,7 @@ class GraphBuilderService:
         start: int,
         expected_item_count: int,
     ) -> Optional[List[Any]]:
-        """Items ``[start:expected)`` if Zep holds exactly the expected sequence, else None."""
+        """Items from start up to the expected count if Zep holds exactly that sequence, else None."""
         recovered_items = self._reconcile_batch_item_count(batch_id, expected_item_count)
         recovered_indexes = {
             getattr(item, "sequence_index", None) for item in recovered_items

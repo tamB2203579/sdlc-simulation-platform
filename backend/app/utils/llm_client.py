@@ -2,9 +2,10 @@
 
 import json
 import logging
+import time
 from typing import Any, Dict, List, Optional
 
-from openai import OpenAI
+from openai import BadRequestError, OpenAI
 
 from app.config import Config
 
@@ -34,6 +35,19 @@ def _strip_code_fence(text: str) -> str:
     if cleaned.rstrip().endswith("```"):
         cleaned = cleaned.rstrip()[:-3]
     return cleaned.strip()
+
+
+def _parse_json_object(text: str) -> Any:
+    """Parse JSON, tolerating raw control characters in strings and prose around the object."""
+
+    try:
+        return json.loads(text, strict=False)
+    except json.JSONDecodeError:
+        # Fall back to the outermost {...} span when the model wraps it in prose.
+        start, end = text.find("{"), text.rfind("}")
+        if start == -1 or end <= start:
+            raise
+        return json.loads(text[start:end + 1], strict=False)
 
 
 class LLMClient:
@@ -89,20 +103,95 @@ class LLMClient:
         messages: List[Dict[str, str]],
         temperature: float = 0.3,
         max_tokens: Optional[int] = 4096,
+        json_schema: Optional[Dict[str, Any]] = None,
+        schema_name: str = "response",
     ) -> Dict[str, Any]:
-        """Send a chat request in JSON mode and return the parsed object."""
+        """Request a JSON object, optionally constrained by json_schema (also stated in the prompt)."""
 
-        content = self.chat(
-            messages,
-            temperature=temperature,
-            max_tokens=max_tokens,
-            response_format={"type": "json_object"},
-        )
+        if json_schema is None:
+            content = self.chat(
+                messages,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                response_format={"type": "json_object"},
+            )
+        else:
+            schema_messages = [
+                *messages,
+                {
+                    "role": "system",
+                    "content": "Return one JSON object matching this JSON schema:\n"
+                    + json.dumps(json_schema, ensure_ascii=False),
+                },
+            ]
+            try:
+                content = self.chat(
+                    schema_messages,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    response_format={
+                        "type": "json_schema",
+                        "json_schema": {
+                            "name": schema_name,
+                            "schema": json_schema,
+                            "strict": True,
+                        },
+                    },
+                )
+            except BadRequestError as error:
+                logger.warning(
+                    "Structured output rejected by provider, using JSON mode: %s", error
+                )
+                content = self.chat(
+                    schema_messages,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    response_format={"type": "json_object"},
+                )
         try:
-            value = json.loads(content)
+            value = _parse_json_object(content)
         except json.JSONDecodeError as error:
             raise LLMResponseError(f"LLM returned invalid JSON: {error}") from error
 
         if not isinstance(value, dict):
             raise LLMResponseError("LLM JSON response must be an object")
         return value
+
+    def chat_json_with_retry(
+        self,
+        messages: List[Dict[str, str]],
+        *,
+        json_schema: Optional[Dict[str, Any]] = None,
+        schema_name: str = "response",
+        max_attempts: int = 3,
+        temperature: float = 0.7,
+        max_tokens: Optional[int] = 4096,
+    ) -> Dict[str, Any]:
+        """Call chat_json with backoff retries, lowering temperature by 0.1 per attempt."""
+
+        delay = 0.5
+        last_error: Optional[Exception] = None
+
+        for attempt in range(1, max_attempts + 1):
+            attempt_temperature = max(0.0, round(temperature - 0.1 * (attempt - 1), 2))
+            try:
+                return self.chat_json(
+                    messages=messages,
+                    temperature=attempt_temperature,
+                    max_tokens=max_tokens,
+                    json_schema=json_schema,
+                    schema_name=schema_name,
+                )
+            except Exception as exc:
+                last_error = exc
+                logger.warning(
+                    "LLM chat_json attempt %d/%d failed: %s",
+                    attempt,
+                    max_attempts,
+                    exc,
+                )
+                if attempt < max_attempts:
+                    time.sleep(delay)
+                    delay *= 2.0
+
+        raise last_error or RuntimeError("LLM request failed after retries")

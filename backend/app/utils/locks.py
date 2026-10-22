@@ -15,7 +15,7 @@ class KeyedLocks(Generic[LockT]):
         self._guard = threading.Lock()
 
     def get(self, key: str) -> LockT:
-        """Return the lock for ``key``, creating it if needed."""
+        """Return the lock for key, creating it if needed."""
         with self._guard:
             lock = self._locks.get(key)
             if lock is None:

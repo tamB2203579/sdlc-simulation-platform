@@ -64,6 +64,19 @@ def test_llm_response_error_on_invalid_json(llm_client, monkeypatch):
         llm_client.chat_json(messages=[{"role": "user", "content": "return json"}])
 
 
+def test_chat_json_tolerates_prose_and_raw_newlines(llm_client, monkeypatch):
+    """The object is extracted from surrounding prose, and raw newlines inside strings are accepted."""
+    monkeypatch.setattr(
+        llm_client,
+        "chat",
+        lambda *args, **kwargs: 'Here is the result:\n{"content": "line one\nline two"}\nHope it helps.',
+    )
+
+    result = llm_client.chat_json(messages=[{"role": "user", "content": "return json"}])
+
+    assert result == {"content": "line one\nline two"}
+
+
 def test_llm_chat_no_choices(llm_client, monkeypatch):
     """Verify chat raises LLMResponseError when OpenAI returns empty choices."""
     mock_resp = MagicMock()
@@ -114,6 +127,63 @@ def test_llm_chat_custom_parameters(llm_client, monkeypatch):
     assert captured_kwargs["temperature"] == 0.1
     assert captured_kwargs["max_tokens"] == 256
     assert captured_kwargs["response_format"] == {"type": "json_object"}
+
+
+_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["status"],
+    "properties": {"status": {"type": "string"}},
+}
+
+
+def test_chat_json_sends_strict_json_schema(llm_client, monkeypatch):
+    """With json_schema, chat_json requests strict structured output and states the schema in the prompt."""
+    captured = {}
+
+    def fake_chat(messages, **kwargs):
+        captured.update(kwargs, messages=messages)
+        return '{"status": "active"}'
+
+    monkeypatch.setattr(llm_client, "chat", fake_chat)
+
+    result = llm_client.chat_json(
+        messages=[{"role": "user", "content": "x"}], json_schema=_SCHEMA, schema_name="probe"
+    )
+
+    assert result == {"status": "active"}
+    assert captured["response_format"] == {
+        "type": "json_schema",
+        "json_schema": {"name": "probe", "schema": _SCHEMA, "strict": True},
+    }
+    # Providers that ignore response_format still see the schema.
+    assert captured["messages"][-1]["role"] == "system"
+    assert '"status"' in captured["messages"][-1]["content"]
+
+
+def test_chat_json_falls_back_to_json_mode_when_schema_rejected(llm_client, monkeypatch):
+    """A provider rejecting JSON-schema mode gets a JSON-mode retry carrying the schema in the prompt."""
+    import httpx
+    from openai import BadRequestError
+
+    calls = []
+
+    def fake_chat(messages, **kwargs):
+        calls.append((messages, kwargs["response_format"]))
+        if kwargs["response_format"]["type"] == "json_schema":
+            response = httpx.Response(400, request=httpx.Request("POST", "http://proxy/v1/chat/completions"))
+            raise BadRequestError("json_schema unsupported", response=response, body=None)
+        return '{"status": "active"}'
+
+    monkeypatch.setattr(llm_client, "chat", fake_chat)
+
+    result = llm_client.chat_json(messages=[{"role": "user", "content": "x"}], json_schema=_SCHEMA)
+
+    assert result == {"status": "active"}
+    assert [fmt["type"] for _, fmt in calls] == ["json_schema", "json_object"]
+    fallback_messages = calls[1][0]
+    assert fallback_messages[-1]["role"] == "system"
+    assert '"status"' in fallback_messages[-1]["content"]
 
 
 def test_live_chat_completion(llm_client):
