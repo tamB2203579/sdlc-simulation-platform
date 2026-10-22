@@ -204,6 +204,20 @@ class SimulationManager:
         write_json_atomic(cls._get_config_path(sim_id), config)
 
     @classmethod
+    def save_profiles(cls, sim_id: str, profiles: List[Dict[str, Any]]) -> None:
+        """Persist the generated agent profiles (profiles.json) atomically."""
+        os.makedirs(cls._get_sim_dir(sim_id), exist_ok=True)
+        write_json_atomic(cls._get_profiles_path(sim_id), profiles)
+
+    @classmethod
+    def get_profiles(cls, sim_id: str) -> Optional[List[Dict[str, Any]]]:
+        """Return generated profiles from profiles.json, or None if absent."""
+        if not cls.is_valid_simulation_id(sim_id):
+            return None
+        data = read_json(cls._get_profiles_path(sim_id))
+        return data if isinstance(data, list) else None
+
+    @classmethod
     def get_agents(cls, sim_id: str) -> List[Dict[str, Any]]:
         """Return agents from profiles.json if generated, else fallback to DEFAULT_AGENTS."""
         if cls.is_valid_simulation_id(sim_id):
