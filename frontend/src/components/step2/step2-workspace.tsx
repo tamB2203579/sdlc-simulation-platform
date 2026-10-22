@@ -1,0 +1,621 @@
+"use client";
+
+/**
+ * Step 2 workspace — Setup & Review (S2-05).
+ *
+ * On mount it creates a simulation for the project, kicks off async preparation
+ * (persona personalization + config generation), and polls realtime endpoints
+ * until the session is `ready`. It then renders five zones:
+ *   1. Instance   — session id / status
+ *   2. Personas   — the 3 agent cards (+ detail modal)
+ *   3. Seed script— editable round-0 requirement posts + narrative/topics
+ *   4. Estimate   — editable max rounds + estimated duration
+ *   5. Proceed    — save edits and advance to Step 3 (runner lands in S2-09)
+ */
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import {
+  UsersIcon,
+  FileTextIcon,
+  SlidersHorizontalIcon,
+  ClockIcon,
+  PlayIcon,
+  SaveIcon,
+  XIcon,
+  Loader2Icon,
+} from "lucide-react";
+
+import { ApiError } from "@/api/client";
+import {
+  createSimulation,
+  prepareSimulation,
+  getProfilesRealtime,
+  getConfigRealtime,
+  updateConfig,
+  type AgentProfile,
+  type SimulationConfig,
+  type SimulationStatus,
+} from "@/api/simulation";
+import { SiteHeader } from "@/components/common/site-header";
+import { Card } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Separator } from "@/components/ui/separator";
+import { Progress } from "@/components/ui/progress";
+import { useT } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const MIN_PER_ROUND = 5;
+const MAX_PER_ROUND = 10;
+
+type Phase = "creating" | "preparing" | "ready" | "failed";
+
+interface Draft {
+  maxRounds: number;
+  narrative: string;
+  hotTopics: string;
+  posts: { post_id: string; content: string; poster_agent_id: number }[];
+}
+
+const errorMessage = (error: unknown, fallback: string) =>
+  error instanceof ApiError ? error.message : fallback;
+
+function statusToPhase(status: SimulationStatus): Phase {
+  if (status === "failed") return "failed";
+  if (status === "ready" || status === "running" || status === "completed")
+    return "ready";
+  return "preparing";
+}
+
+export function Step2Workspace({ projectId }: { projectId: string }) {
+  const router = useRouter();
+  const { t } = useT();
+
+  const [simId, setSimId] = useState<string | null>(null);
+  const [phase, setPhase] = useState<Phase>("creating");
+  const [stage, setStage] = useState<string | null>(null);
+  const [profiles, setProfiles] = useState<AgentProfile[]>([]);
+  const [config, setConfig] = useState<SimulationConfig | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [selected, setSelected] = useState<AgentProfile | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [errorText, setErrorText] = useState<string | null>(null);
+
+  const initRef = useRef(false);
+  const mountedRef = useRef(true);
+  const draftInitRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  // Seed the editable draft from the generated config, once.
+  useEffect(() => {
+    if (draftInitRef.current || !config) return;
+    draftInitRef.current = true;
+    setDraft({
+      maxRounds: config.round_config?.max_rounds ?? 10,
+      narrative: config.event_config?.narrative_direction ?? "",
+      hotTopics: (config.event_config?.hot_topics ?? []).join(", "),
+      posts: (config.event_config?.initial_posts ?? []).map((p) => ({
+        post_id: p.post_id,
+        content: p.content,
+        poster_agent_id: p.poster_agent_id,
+      })),
+    });
+  }, [config]);
+
+  const poll = useCallback(async (id: string) => {
+    for (;;) {
+      if (!mountedRef.current) return;
+      const [pr, cr] = await Promise.allSettled([
+        getProfilesRealtime(id),
+        getConfigRealtime(id),
+      ]);
+      if (!mountedRef.current) return;
+
+      let status: SimulationStatus | null = null;
+      if (pr.status === "fulfilled") {
+        setProfiles(pr.value.profiles);
+        setStage(pr.value.generation_stage);
+        status = pr.value.status;
+      }
+      if (cr.status === "fulfilled") {
+        if (cr.value.config) setConfig(cr.value.config);
+        status = cr.value.status;
+        if (cr.value.error) setErrorText(cr.value.error);
+      }
+
+      if (status === "failed") {
+        setPhase("failed");
+        return;
+      }
+      if (status && statusToPhase(status) === "ready") {
+        setPhase("ready");
+        return;
+      }
+      await sleep(1300);
+    }
+  }, []);
+
+  // One-time: create the session and start preparation.
+  useEffect(() => {
+    if (initRef.current) return;
+    initRef.current = true;
+
+    (async () => {
+      try {
+        const sim = await createSimulation(projectId);
+        if (!mountedRef.current) return;
+        setSimId(sim.simulation_id);
+        setPhase("preparing");
+        await prepareSimulation(sim.simulation_id);
+        await poll(sim.simulation_id);
+      } catch (error) {
+        if (!mountedRef.current) return;
+        setPhase("failed");
+        const msg = errorMessage(error, t("step2.toast.prepareFailed"));
+        setErrorText(msg);
+        toast.error(msg);
+      }
+    })();
+  }, [poll, projectId, t]);
+
+  const isReady = phase === "ready";
+
+  const saveDraft = useCallback(async () => {
+    if (!simId || !draft) return null;
+    const topics = draft.hotTopics
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const updated = await updateConfig(simId, {
+      round_config: { max_rounds: draft.maxRounds },
+      event_config: {
+        narrative_direction: draft.narrative,
+        hot_topics: topics,
+        initial_posts: (config?.event_config?.initial_posts ?? []).map((p) => {
+          const edit = draft.posts.find((d) => d.post_id === p.post_id);
+          return edit ? { ...p, content: edit.content } : p;
+        }),
+      },
+    });
+    setConfig(updated);
+    return updated;
+  }, [config, draft, simId]);
+
+  const handleSave = useCallback(async () => {
+    setSaving(true);
+    try {
+      await saveDraft();
+      toast.success(t("step2.toast.saved"));
+    } catch (error) {
+      toast.error(errorMessage(error, t("step2.toast.saveFailed")));
+    } finally {
+      setSaving(false);
+    }
+  }, [saveDraft, t]);
+
+  const handleStart = useCallback(async () => {
+    setSaving(true);
+    try {
+      await saveDraft();
+      // Step 3 runner + POST /api/simulation/start land in S2-09 (pending).
+      toast.info(t("step2.toast.startPending"));
+    } catch (error) {
+      toast.error(errorMessage(error, t("step2.toast.saveFailed")));
+    } finally {
+      setSaving(false);
+    }
+  }, [saveDraft, t]);
+
+  const rounds = draft?.maxRounds ?? config?.round_config?.max_rounds ?? 0;
+
+  return (
+    <div className="flex min-h-dvh flex-col bg-background">
+      <SiteHeader />
+      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6">
+        {/* Header */}
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="font-heading text-2xl font-bold tracking-tight">
+              {t("step2.title")}
+            </h1>
+            <p className="text-sm text-muted-foreground">{t("step2.subtitle")}</p>
+          </div>
+          <PhaseBadge phase={phase} stage={stage} t={t} />
+        </div>
+
+        {phase === "failed" && (
+          <Card className="mb-6 border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
+            {errorText || t("step2.toast.prepareFailed")}
+          </Card>
+        )}
+
+        {/* Zone 1 — Instance */}
+        <Card className="mb-6 flex flex-wrap items-center gap-x-6 gap-y-2 p-4">
+          <Field label={t("step2.instance.session")}>
+            <code className="font-mono text-sm text-foreground">
+              {simId ?? "…"}
+            </code>
+          </Field>
+          <Field label={t("step2.instance.project")}>
+            <code className="font-mono text-sm text-foreground">{projectId}</code>
+          </Field>
+          <Field label={t("step2.instance.status")}>
+            <span className="font-mono text-sm">{phase}</span>
+          </Field>
+        </Card>
+
+        {/* Zone 2 — Personas */}
+        <SectionTitle icon={<UsersIcon className="size-4 text-brand-secondary" />}>
+          {t("step2.personas.title")}
+        </SectionTitle>
+        <div className="mb-6 grid gap-4 sm:grid-cols-3">
+          {(profiles.length ? profiles : placeholders()).map((p) => (
+            <PersonaCard
+              key={p.agent_id}
+              profile={p}
+              loading={!profiles.length}
+              onOpen={() => profiles.length && setSelected(p)}
+              detailLabel={t("step2.personas.viewDetail")}
+            />
+          ))}
+        </div>
+
+        {/* Zone 3 — Seed script */}
+        <SectionTitle icon={<FileTextIcon className="size-4 text-brand-secondary" />}>
+          {t("step2.seed.title")}
+        </SectionTitle>
+        <Card className="mb-6 flex flex-col gap-4 p-5">
+          {!draft ? (
+            <SkeletonLines />
+          ) : (
+            <>
+              {draft.posts.length === 0 && (
+                <p className="text-sm text-muted-foreground">
+                  {t("step2.seed.empty")}
+                </p>
+              )}
+              {draft.posts.map((post, i) => (
+                <div key={post.post_id} className="space-y-1">
+                  <label className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
+                    {t("step2.seed.post", { n: i + 1 })}
+                  </label>
+                  <Textarea
+                    value={post.content}
+                    disabled={!isReady}
+                    onChange={(e) =>
+                      setDraft((d) =>
+                        d
+                          ? {
+                              ...d,
+                              posts: d.posts.map((x) =>
+                                x.post_id === post.post_id
+                                  ? { ...x, content: e.target.value }
+                                  : x,
+                              ),
+                            }
+                          : d,
+                      )
+                    }
+                    className="min-h-20 resize-y bg-muted/40 font-mono text-sm"
+                  />
+                </div>
+              ))}
+              <Separator />
+              <div className="space-y-1">
+                <label className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
+                  {t("step2.seed.narrative")}
+                </label>
+                <Textarea
+                  value={draft.narrative}
+                  disabled={!isReady}
+                  onChange={(e) =>
+                    setDraft((d) => (d ? { ...d, narrative: e.target.value } : d))
+                  }
+                  className="min-h-16 resize-y bg-muted/40 text-sm"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
+                  {t("step2.seed.topics")}
+                </label>
+                <Input
+                  value={draft.hotTopics}
+                  disabled={!isReady}
+                  placeholder="a, b, c"
+                  onChange={(e) =>
+                    setDraft((d) => (d ? { ...d, hotTopics: e.target.value } : d))
+                  }
+                  className="bg-muted/40 text-sm"
+                />
+              </div>
+            </>
+          )}
+        </Card>
+
+        {/* Zone 4 — Estimate */}
+        <SectionTitle
+          icon={<SlidersHorizontalIcon className="size-4 text-brand-secondary" />}
+        >
+          {t("step2.estimate.title")}
+        </SectionTitle>
+        <Card className="mb-8 flex flex-wrap items-end gap-6 p-5">
+          <div className="space-y-1">
+            <label className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
+              {t("step2.estimate.rounds")}
+            </label>
+            <Input
+              type="number"
+              min={1}
+              value={rounds || ""}
+              disabled={!isReady || !draft}
+              onChange={(e) =>
+                setDraft((d) =>
+                  d ? { ...d, maxRounds: Number(e.target.value) || 0 } : d,
+                )
+              }
+              className="w-28 bg-muted/40 font-mono text-sm"
+            />
+          </div>
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <ClockIcon className="size-4" />
+            <span>
+              {t("step2.estimate.duration", {
+                min: rounds * MIN_PER_ROUND,
+                max: rounds * MAX_PER_ROUND,
+              })}
+            </span>
+          </div>
+        </Card>
+
+        {/* Zone 5 — Actions */}
+        <div className="flex flex-wrap justify-end gap-3">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!isReady || saving || !draft}
+            onClick={handleSave}
+          >
+            <SaveIcon className="size-4" />
+            {t("step2.actions.save")}
+          </Button>
+          <Button
+            type="button"
+            disabled={!isReady || saving}
+            onClick={handleStart}
+            className="bg-gradient-brand text-white"
+          >
+            {saving ? (
+              <Loader2Icon className="size-4 animate-spin" />
+            ) : (
+              <PlayIcon className="size-4" />
+            )}
+            {t("step2.actions.start")}
+          </Button>
+        </div>
+      </main>
+
+      {selected && (
+        <PersonaModal
+          profile={selected}
+          onClose={() => setSelected(null)}
+          t={t}
+        />
+      )}
+    </div>
+  );
+}
+
+/* ----------------------------- small helpers ----------------------------- */
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col">
+      <span className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
+        {label}
+      </span>
+      {children}
+    </div>
+  );
+}
+
+function SectionTitle({
+  icon,
+  children,
+}: {
+  icon: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="mb-3 flex items-center gap-2">
+      {icon}
+      <h2 className="font-heading text-base font-bold text-foreground">
+        {children}
+      </h2>
+    </div>
+  );
+}
+
+function PhaseBadge({
+  phase,
+  stage,
+  t,
+}: {
+  phase: Phase;
+  stage: string | null;
+  t: (k: string, v?: Record<string, string | number>) => string;
+}) {
+  if (phase === "ready") {
+    return (
+      <Badge className="gap-1.5 bg-brand-tertiary/15 text-brand-tertiary">
+        <span className="size-1.5 rounded-full bg-brand-tertiary" />
+        <span className="font-mono text-xs">{t("step2.phase.ready")}</span>
+      </Badge>
+    );
+  }
+  if (phase === "failed") {
+    return (
+      <Badge className="gap-1.5 bg-destructive/15 text-destructive">
+        <span className="font-mono text-xs">{t("step2.phase.failed")}</span>
+      </Badge>
+    );
+  }
+  const label =
+    stage === "generating_config"
+      ? t("step2.phase.generatingConfig")
+      : t("step2.phase.generatingProfiles");
+  return (
+    <Badge className="gap-1.5 bg-brand-secondary/15 text-brand-secondary">
+      <Loader2Icon className="size-3 animate-spin" />
+      <span className="font-mono text-xs">{label}</span>
+    </Badge>
+  );
+}
+
+function PersonaCard({
+  profile,
+  loading,
+  onOpen,
+  detailLabel,
+}: {
+  profile: AgentProfile;
+  loading: boolean;
+  onOpen: () => void;
+  detailLabel: string;
+}) {
+  return (
+    <Card
+      className={cn(
+        "flex flex-col gap-2 p-4 transition-colors",
+        !loading && "cursor-pointer hover:border-primary/50",
+      )}
+      onClick={onOpen}
+    >
+      <Badge variant="secondary" className="w-fit font-mono text-xs">
+        {profile.role}
+      </Badge>
+      <p className="font-heading font-bold text-foreground">
+        {loading ? "…" : profile.name}
+      </p>
+      <p className="line-clamp-3 text-sm text-muted-foreground">
+        {loading ? "" : profile.bio || profile.persona || ""}
+      </p>
+      {!loading && (
+        <span className="mt-auto pt-1 font-mono text-xs text-primary">
+          {detailLabel} →
+        </span>
+      )}
+    </Card>
+  );
+}
+
+function PersonaModal({
+  profile,
+  onClose,
+  t,
+}: {
+  profile: AgentProfile;
+  onClose: () => void;
+  t: (k: string) => string;
+}) {
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      onClick={onClose}
+    >
+      <Card
+        className="max-h-[80vh] w-full max-w-lg overflow-y-auto p-6"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="mb-3 flex items-start justify-between gap-4">
+          <div>
+            <Badge variant="secondary" className="mb-1 font-mono text-xs">
+              {profile.role}
+            </Badge>
+            <h3 className="font-heading text-lg font-bold">{profile.name}</h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+          >
+            <XIcon className="size-4" />
+          </button>
+        </div>
+        {profile.bio && (
+          <p className="mb-3 text-sm text-muted-foreground">{profile.bio}</p>
+        )}
+        {profile.persona && (
+          <ModalBlock title={t("step2.personas.persona")}>
+            {profile.persona}
+          </ModalBlock>
+        )}
+        {profile.goals && profile.goals.length > 0 && (
+          <ModalBlock title={t("step2.personas.goals")}>
+            <ul className="list-disc space-y-1 pl-4">
+              {profile.goals.map((g, i) => (
+                <li key={i}>{g}</li>
+              ))}
+            </ul>
+          </ModalBlock>
+        )}
+        {profile.preferred_actions && profile.preferred_actions.length > 0 && (
+          <ModalBlock title={t("step2.personas.actions")}>
+            <div className="flex flex-wrap gap-1.5">
+              {profile.preferred_actions.map((a) => (
+                <Badge key={a} variant="secondary" className="font-mono text-xs">
+                  {a}
+                </Badge>
+              ))}
+            </div>
+          </ModalBlock>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+function ModalBlock({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="mb-3">
+      <p className="mb-1 font-mono text-xs uppercase tracking-widest text-muted-foreground">
+        {title}
+      </p>
+      <div className="text-sm text-foreground">{children}</div>
+    </div>
+  );
+}
+
+function SkeletonLines() {
+  return (
+    <div className="space-y-2">
+      <Progress value={40} className="h-1" />
+      <div className="h-16 animate-pulse rounded-md bg-muted/60" />
+    </div>
+  );
+}
+
+function placeholders(): AgentProfile[] {
+  return [
+    { agent_id: 0, role: "Customer", name: "…" },
+    { agent_id: 1, role: "BA", name: "…" },
+    { agent_id: 2, role: "Domain Expert", name: "…" },
+  ];
+}
