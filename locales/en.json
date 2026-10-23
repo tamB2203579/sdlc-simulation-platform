@@ -204,7 +204,9 @@
     "estimate": {
       "title": "Rounds & Duration",
       "rounds": "Max rounds",
-      "duration": "~{min}–{max} min"
+      "duration": "~{min}–{max} min",
+      "allowed": "of {min}–{max} allowed",
+      "durationLabel": "Estimated duration"
     },
     "actions": {
       "save": "Save changes",
