@@ -38,6 +38,18 @@ class EventConfig:
 
 
 @dataclass
+class AgentActivityConfig:
+    """How one participant takes part in the meeting: how often it speaks in its own phase."""
+
+    agent_id: int
+    role: str
+    activity_level: float = 0.8  # chance to speak in its own phase
+
+
+_AGENT_CONFIG_FIELDS = frozenset(AgentActivityConfig.__dataclass_fields__)
+
+
+@dataclass
 class SimulationParameters:
     """Full simulation configuration, persisted as simulation_config.json."""
 
@@ -48,6 +60,7 @@ class SimulationParameters:
     round_config: RoundConfig
     event_config: EventConfig = field(default_factory=EventConfig)
     agents: List[Dict[str, Any]] = field(default_factory=list)
+    agent_configs: List[AgentActivityConfig] = field(default_factory=list)
     llm_model: str = ""
     generated_at: str = field(default_factory=utc_now_iso)
     updated_at: str = field(default_factory=utc_now_iso)
@@ -82,6 +95,10 @@ class SimulationParameters:
                 narrative_direction=event_data.get("narrative_direction", ""),
             ),
             agents=list(data.get("agents", [])),
+            agent_configs=[
+                AgentActivityConfig(**{key: value for key, value in item.items() if key in _AGENT_CONFIG_FIELDS})
+                for item in data.get("agent_configs", [])
+            ],
             llm_model=data.get("llm_model", ""),
             generated_at=data.get("generated_at", ""),
             updated_at=data.get("updated_at", ""),

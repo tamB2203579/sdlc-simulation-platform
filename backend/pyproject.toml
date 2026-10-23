@@ -26,4 +26,5 @@ pythonpath = ["."]
 filterwarnings = [
     "ignore::DeprecationWarning:zep_cloud.*",
     "ignore:invalid escape sequence.*:DeprecationWarning",
+    "ignore:You are using integers as vertex names:DeprecationWarning",
 ]

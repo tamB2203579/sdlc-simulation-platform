@@ -1,4 +1,4 @@
-"""Simulation API routes: prepare-progress polling and simulation config retrieval."""
+"""Simulation API routes: prepare progress, config retrieval and meeting runs."""
 
 from datetime import datetime, timezone
 import os
@@ -6,15 +6,15 @@ import threading
 
 from flask import Blueprint, jsonify, request
 
-from app.config import Config
 from app.models.project_model import ProjectManager
-from app.models.simulation_config_model import SimulationParameters
 from app.models.simulation_model import SimulationManager, SimulationState, SimulationStatus
 from app.models.task_model import task_manager, TaskStatus
+from app.services.meeting.run_state import RunStore
+from app.services.meeting.transcript import fetch_utterances
 from app.services.persona_generator import generate_and_save_profiles
 from app.services.simulation_config_generator import generate_and_save_config
+from app.services.simulation_runner import SimulationRunError, SimulationRunner
 from app.utils.logger import get_logger
-from app.utils.timestamps import utc_now_iso
 
 logger = get_logger(__name__)
 
@@ -25,6 +25,7 @@ PREPARED_STATUSES = {
     SimulationStatus.READY,
     SimulationStatus.RUNNING,
     SimulationStatus.COMPLETED,
+    SimulationStatus.STOPPED,
 }
 
 
@@ -223,77 +224,6 @@ def get_simulation(sim_id: str):
     return jsonify({"success": True, "data": data})
 
 
-# Fields the client may edit on a prepared config (round + seed/event settings).
-_EDITABLE_ROUND_KEYS = ("max_rounds", "complexity", "reasoning")
-_EDITABLE_EVENT_KEYS = ("initial_posts", "hot_topics", "narrative_direction")
-
-
-@simulation_bp.put("/<sim_id>/config")
-def update_simulation_config(sim_id: str):
-    """Save user edits to a prepared simulation config (seed script, rounds...).
-
-    Only allowed while the simulation is READY. Merges the editable round/event
-    fields into the existing config, clamps max_rounds to the configured range,
-    validates the structure, and persists it.
-    """
-    if not SimulationManager.is_valid_simulation_id(sim_id):
-        return jsonify({"success": False, "error": "Invalid simulation ID"}), 404
-
-    state = SimulationManager.get_simulation(sim_id)
-    if state is None:
-        return jsonify({"success": False, "error": "Simulation not found"}), 404
-    if state.status != SimulationStatus.READY:
-        return jsonify({
-            "success": False,
-            "error": "Config can only be edited while the simulation is ready.",
-        }), 409
-
-    existing = SimulationManager.get_config(sim_id)
-    if existing is None:
-        return jsonify({"success": False, "error": "Simulation config not found"}), 404
-
-    body = request.get_json(silent=True) or {}
-    merged = dict(existing)
-
-    if isinstance(body.get("round_config"), dict):
-        round_config = dict(existing.get("round_config") or {})
-        round_config.update(
-            {k: v for k, v in body["round_config"].items() if k in _EDITABLE_ROUND_KEYS}
-        )
-        merged["round_config"] = round_config
-
-    if isinstance(body.get("event_config"), dict):
-        event_config = dict(existing.get("event_config") or {})
-        for key in _EDITABLE_EVENT_KEYS:
-            if key in body["event_config"]:
-                event_config[key] = body["event_config"][key]
-        merged["event_config"] = event_config
-
-    # Clamp/validate max_rounds against the configured bounds.
-    try:
-        max_rounds = int(merged.get("round_config", {}).get("max_rounds"))
-    except (TypeError, ValueError):
-        return jsonify({"success": False, "error": "max_rounds must be an integer"}), 400
-    lo, hi = Config.SIMULATION_MIN_ROUNDS, Config.SIMULATION_MAX_ROUNDS
-    if not (lo <= max_rounds <= hi):
-        return jsonify({
-            "success": False,
-            "error": f"max_rounds must be between {lo} and {hi}",
-        }), 400
-
-    # Validate the full structure by rebuilding the typed model.
-    try:
-        params = SimulationParameters.from_dict(merged)
-    except (KeyError, TypeError, ValueError) as exc:
-        return jsonify({"success": False, "error": f"Invalid config: {exc}"}), 400
-
-    params.updated_at = utc_now_iso()
-    config_dict = params.to_dict()
-    SimulationManager.save_config(sim_id, config_dict)
-    logger.info("Updated config for simulation %s", sim_id)
-    return jsonify({"success": True, "data": config_dict})
-
-
 def _prepare_task(sim_id: str, task_id: str) -> None:
     """Background prepare: generate profiles, then config, then mark ready."""
     try:
@@ -415,4 +345,60 @@ def get_simulation_profiles_realtime(sim_id: str):
         "error": state.error,
         "profiles": profiles,
         "count": len(profiles),
+    }})
+
+
+@simulation_bp.post("/start")
+def start_simulation():
+    """Start the meeting in its own process; max_rounds overrides the estimate, enable_graph_memory_update defaults to on."""
+    data = request.get_json(silent=True) or {}
+    sim_id = str(data.get("simulation_id") or "").strip()
+    if not SimulationManager.is_valid_simulation_id(sim_id):
+        return jsonify({"success": False, "error": "A valid simulation_id is required"}), 400
+    graph_memory = data.get("enable_graph_memory_update")
+    if graph_memory is not None and not isinstance(graph_memory, bool):
+        return jsonify({"success": False, "error": "enable_graph_memory_update must be a JSON boolean"}), 400
+    try:
+        run = SimulationRunner.start(sim_id, data.get("max_rounds"), enable_graph_memory_update=graph_memory)
+    except SimulationRunError as exc:
+        status = 404 if str(exc) == "Simulation not found" else 409 if "already running" in str(exc) else 400
+        return jsonify({"success": False, "error": str(exc)}), status
+    return jsonify({"success": True, "data": run.to_dict()}), 202
+
+
+@simulation_bp.post("/stop")
+def stop_simulation():
+    """Ask a running meeting to stop after the current turn."""
+    data = request.get_json(silent=True) or {}
+    sim_id = str(data.get("simulation_id") or "").strip()
+    if not SimulationManager.is_valid_simulation_id(sim_id):
+        return jsonify({"success": False, "error": "A valid simulation_id is required"}), 400
+    stopping = SimulationRunner.stop(sim_id)
+    return jsonify({"success": True, "data": {"simulation_id": sim_id, "stopping": stopping}})
+
+
+@simulation_bp.get("/<sim_id>/run-status")
+def get_run_status(sim_id: str):
+    """Progress of the latest meeting run."""
+    if not SimulationManager.is_valid_simulation_id(sim_id):
+        return jsonify({"success": False, "error": "Invalid simulation ID"}), 404
+    status = SimulationRunner.get_run_status(sim_id)
+    if status is None:
+        return jsonify({"success": False, "error": "Simulation has not been run"}), 404
+    return jsonify({"success": True, "data": status})
+
+
+@simulation_bp.get("/<sim_id>/transcript")
+def get_transcript(sim_id: str):
+    """Meeting utterances after the after_rowid cursor, oldest first."""
+    if not SimulationManager.is_valid_simulation_id(sim_id):
+        return jsonify({"success": False, "error": "Invalid simulation ID"}), 404
+    after_rowid = request.args.get("after_rowid", default=0, type=int)
+    limit = min(max(request.args.get("limit", default=200, type=int), 1), 1000)
+    store = RunStore(SimulationManager.sim_dir(sim_id))
+    utterances = fetch_utterances(store.db_path, after_rowid)[:limit]
+    return jsonify({"success": True, "data": {
+        "simulation_id": sim_id,
+        "utterances": [u.to_dict() for u in utterances],
+        "next_rowid": utterances[-1].rowid if utterances else after_rowid,
     }})

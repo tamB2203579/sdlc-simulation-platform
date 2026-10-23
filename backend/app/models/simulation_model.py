@@ -136,6 +136,11 @@ class SimulationManager:
         return os.path.join(cls._simulations_dir(), sim_id)
 
     @classmethod
+    def sim_dir(cls, sim_id: str) -> str:
+        """Directory holding a simulation's state, config and run files; raises ValueError on a bad ID."""
+        return cls._get_sim_dir(sim_id)
+
+    @classmethod
     def _get_state_path(cls, sim_id: str) -> str:
         return os.path.join(cls._get_sim_dir(sim_id), "state.json")
 

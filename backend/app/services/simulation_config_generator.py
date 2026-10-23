@@ -9,6 +9,7 @@ from typing import Any, Callable, Dict, List, Optional
 from app.config import Config
 from app.models.project_model import ProjectManager
 from app.models.simulation_config_model import (
+    AgentActivityConfig,
     EventConfig,
     RoundConfig,
     SeedPost,
@@ -38,17 +39,17 @@ ROLE_ALIASES: Dict[str, List[str]] = {
 }
 
 
-def _normalize_role(value: Any) -> str:
+def normalize_role(value: Any) -> str:
     """Lowercase a role name and drop non-alphanumerics ("Domain Expert" -> "domainexpert")."""
     return re.sub(r"[^a-z0-9]", "", str(value or "").lower())
 
 
-def _agent_role(agent: Dict[str, Any]) -> str:
+def agent_role(agent: Dict[str, Any]) -> str:
     """Role label of an agent, accepting the profile key variants role/entity_type/type."""
     return str(agent.get("role") or agent.get("entity_type") or agent.get("type") or "").strip()
 
 
-def _role_group(normalized: str) -> Optional[str]:
+def role_group(normalized: str) -> Optional[str]:
     """Canonical alias group a normalized role belongs to, if any."""
     for key, aliases in ROLE_ALIASES.items():
         if normalized == key or normalized in aliases:
@@ -113,6 +114,52 @@ def _event_config_schema(roles: List[str]) -> Dict[str, Any]:
             },
         },
     }
+
+
+AGENT_CONFIG_CONTEXT_LENGTH = 4000
+
+# Rule-based activity per role alias group, used when the LLM gives none.
+_ROLE_ACTIVITY_RULES: Dict[Optional[str], Dict[str, Any]] = {
+    "customer": {"activity_level": 0.85},
+    "ba": {"activity_level": 0.95},
+    "domainexpert": {"activity_level": 0.75},
+    None: {"activity_level": 0.8},
+}
+
+
+def _agent_configs_schema(agent_ids: List[int]) -> Dict[str, Any]:
+    """Structured-output schema for per-participant activity settings."""
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["agent_configs"],
+        "properties": {
+            "agent_configs": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": ["agent_id", "activity_level"],
+                    "properties": {
+                        "agent_id": {"type": "integer", "enum": agent_ids},
+                        "activity_level": {"type": "number", "description": "Chance to speak in its own phase, 0.3 to 1.0."},
+                    },
+                },
+            },
+        },
+    }
+
+
+def _clamp(value: Any, low: float, high: float, default: float) -> float:
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return default
+    return round(max(low, min(high, float(value))), 2)
+
+
+def agent_config_by_rule(agent_id: int, role: str) -> AgentActivityConfig:
+    """Default activity settings for a participant from its role."""
+    rule = _ROLE_ACTIVITY_RULES.get(role_group(normalize_role(role)), _ROLE_ACTIVITY_RULES[None])
+    return AgentActivityConfig(agent_id=agent_id, role=role, **rule)
 
 
 class SimulationConfigGenerator:
@@ -257,7 +304,7 @@ class SimulationConfigGenerator:
         roles: List[str] = []
         for agent in agents or []:
             if isinstance(agent, dict):
-                role = _agent_role(agent)
+                role = agent_role(agent)
                 if role and role not in roles:
                     roles.append(role)
         if not roles:
@@ -318,6 +365,56 @@ class SimulationConfigGenerator:
             "reasoning": str(res.get("reasoning") or "").strip(),
         }
 
+    def _generate_agent_configs(self, context: str, agents: List[Dict[str, Any]]) -> List[AgentActivityConfig]:
+        """Per-participant activity level from personas, falling back to role rules."""
+        participants = [
+            agent for agent in agents
+            if isinstance(agent, dict) and isinstance(agent.get("agent_id"), int) and not isinstance(agent.get("agent_id"), bool)
+        ]
+        if not participants:
+            return []
+        agent_ids = [agent["agent_id"] for agent in participants]
+        roster = "\n".join(
+            f"- agent_id {agent['agent_id']}: {agent_role(agent)} {agent.get('name') or ''}. "
+            f"{str(agent.get('bio') or '')[:300]} {str(agent.get('persona') or '')[:600]}".rstrip()
+            for agent in participants
+        )
+        system_prompt = (
+            "Decide how each participant of a requirements-analysis meeting behaves, from its role and persona. "
+            "activity_level is the chance it speaks in its own phase of a round (0.3 to 1.0). As a guide: the "
+            "Business Analyst drives the meeting and speaks most; the Customer speaks often about needs; the "
+            "Domain Expert speaks less, when a rule or constraint is at stake."
+        )
+        llm_configs: Dict[int, Dict[str, Any]] = {}
+        try:
+            res = self.llm_client.chat_json_with_retry(
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": f"## Participants\n{roster}\n\n## Project\n{context[:AGENT_CONFIG_CONTEXT_LENGTH]}"},
+                ],
+                json_schema=_agent_configs_schema(agent_ids),
+                schema_name="agent_configs",
+            )
+            for item in res.get("agent_configs") or []:
+                if isinstance(item, dict) and item.get("agent_id") in agent_ids:
+                    llm_configs[item["agent_id"]] = item
+        except Exception as exc:
+            logger.warning("LLM agent config generation failed, using role rules: %s", exc)
+
+        configs: List[AgentActivityConfig] = []
+        for agent in participants:
+            rule = agent_config_by_rule(agent["agent_id"], agent_role(agent))
+            item = llm_configs.get(agent["agent_id"])
+            if item is None:
+                configs.append(rule)
+                continue
+            configs.append(AgentActivityConfig(
+                agent_id=rule.agent_id,
+                role=rule.role,
+                activity_level=_clamp(item.get("activity_level"), 0.3, 1.0, rule.activity_level),
+            ))
+        return configs
+
     @staticmethod
     def assign_initial_post_agents(
         initial_posts: List[Dict[str, Any]],
@@ -336,11 +433,11 @@ class SimulationConfigGenerator:
                 continue
             if first_agent_id is None:
                 first_agent_id = aid
-            norm = _normalize_role(_agent_role(agent))
+            norm = normalize_role(agent_role(agent))
             if not norm:
                 continue
             agents_by_role.setdefault(norm, []).append(aid)
-            group = _role_group(norm)
+            group = role_group(norm)
             if group:
                 agents_by_group.setdefault(group, []).append(aid)
 
@@ -357,8 +454,8 @@ class SimulationConfigGenerator:
         for index, item in enumerate(initial_posts, start=1):
             content = str(item.get("content", "")).strip()
             poster_type = str(item.get("poster_type") or "").strip()
-            norm = _normalize_role(poster_type)
-            group = _role_group(norm)
+            norm = normalize_role(poster_type)
+            group = role_group(norm)
 
             if norm in agents_by_role:
                 poster_agent_id = _pick(f"role:{norm}", agents_by_role[norm])
@@ -414,6 +511,11 @@ class SimulationConfigGenerator:
             agents=agents,
         )
 
+        if progress_callback:
+            progress_callback("Configuring how each participant takes part...", 90)
+
+        agent_configs = self._generate_agent_configs(context, agents)
+
         reasoning_parts = [f"Rounds: {round_config.get('reasoning', '')}"]
         if raw_event_config.get("reasoning"):
             reasoning_parts.append(f"Seeds: {raw_event_config['reasoning']}")
@@ -431,6 +533,7 @@ class SimulationConfigGenerator:
                 narrative_direction=raw_event_config["narrative_direction"],
             ),
             agents=agents,
+            agent_configs=agent_configs,
             llm_model=getattr(self.llm_client, "model", Config.LLM_MODEL_NAME),
             generated_at=now,
             updated_at=now,
