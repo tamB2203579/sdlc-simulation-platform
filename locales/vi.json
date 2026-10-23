@@ -174,7 +174,7 @@
     }
   },
   "step2": {
-    "title": "Bước 2 — Thiết lập & Kiểm duyệt",
+    "title": "Thiết lập & Kiểm duyệt",
     "subtitle": "Xem lại các bên liên quan mô phỏng và kịch bản mồi trước khi chạy.",
     "phase": {
       "ready": "Sẵn sàng",
@@ -215,6 +215,7 @@
       "saved": "Đã lưu cấu hình.",
       "saveFailed": "Không lưu được cấu hình.",
       "startPending": "Đã lưu cấu hình. Bộ chạy mô phỏng (Bước 3) sắp có."
-    }
+    },
+    "eyebrow": "Thiết lập môi trường · Mod 2.0"
   }
 }

@@ -174,7 +174,7 @@
     }
   },
   "step2": {
-    "title": "Step 2 — Setup & Review",
+    "title": "Setup & Review",
     "subtitle": "Review the simulated stakeholders and seed script before running.",
     "phase": {
       "ready": "Ready",
@@ -215,6 +215,7 @@
       "saved": "Configuration saved.",
       "saveFailed": "Could not save configuration.",
       "startPending": "Config saved. The simulation runner (Step 3) is coming soon."
-    }
+    },
+    "eyebrow": "Environment Setup · Module 2.0"
   }
 }

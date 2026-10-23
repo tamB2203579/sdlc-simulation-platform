@@ -25,6 +25,10 @@ import {
   SaveIcon,
   XIcon,
   Loader2Icon,
+  SparklesIcon,
+  HashIcon,
+  FolderIcon,
+  ActivityIcon,
 } from "lucide-react";
 
 import { ApiError } from "@/api/client";
@@ -220,14 +224,18 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
   const rounds = draft?.maxRounds ?? config?.round_config?.max_rounds ?? 0;
 
   return (
-    <div className="flex min-h-dvh flex-col bg-background">
+    <div className="bg-app-surface flex min-h-dvh flex-col">
       <SiteHeader />
       <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6">
         {/* Header */}
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="font-heading text-2xl font-bold tracking-tight">
-              {t("step2.title")}
+        <div className="mb-8 flex flex-wrap items-end justify-between gap-3">
+          <div className="space-y-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card/70 px-3 py-1 font-mono text-xs text-muted-foreground backdrop-blur">
+              <SparklesIcon className="size-3.5 text-brand-secondary" />
+              {t("step2.eyebrow")}
+            </span>
+            <h1 className="font-heading text-3xl font-extrabold tracking-tight">
+              <span className="text-gradient-brand">{t("step2.title")}</span>
             </h1>
             <p className="text-sm text-muted-foreground">{t("step2.subtitle")}</p>
           </div>
@@ -241,19 +249,26 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
         )}
 
         {/* Zone 1 — Instance */}
-        <Card className="mb-6 flex flex-wrap items-center gap-x-6 gap-y-2 p-4">
-          <Field label={t("step2.instance.session")}>
-            <code className="font-mono text-sm text-foreground">
-              {simId ?? "…"}
-            </code>
-          </Field>
-          <Field label={t("step2.instance.project")}>
-            <code className="font-mono text-sm text-foreground">{projectId}</code>
-          </Field>
-          <Field label={t("step2.instance.status")}>
-            <span className="font-mono text-sm">{phase}</span>
-          </Field>
-        </Card>
+        <div className="mb-8 grid gap-4 sm:grid-cols-3">
+          <InstanceTile icon={<HashIcon className="size-4" />} label={t("step2.instance.session")}>
+            <code className="text-foreground">{simId ?? "…"}</code>
+          </InstanceTile>
+          <InstanceTile icon={<FolderIcon className="size-4" />} label={t("step2.instance.project")}>
+            <code className="text-foreground">{projectId}</code>
+          </InstanceTile>
+          <InstanceTile icon={<ActivityIcon className="size-4" />} label={t("step2.instance.status")}>
+            <span
+              className={cn(
+                "font-semibold",
+                phase === "ready" && "text-brand-tertiary",
+                phase === "failed" && "text-destructive",
+                (phase === "creating" || phase === "preparing") && "text-brand-secondary",
+              )}
+            >
+              {phase}
+            </span>
+          </InstanceTile>
+        </div>
 
         {/* Zone 2 — Personas */}
         <SectionTitle icon={<UsersIcon className="size-4 text-brand-secondary" />}>
@@ -418,15 +433,58 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
 
 /* ----------------------------- small helpers ----------------------------- */
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function InstanceTile({
+  icon,
+  label,
+  children,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  children: React.ReactNode;
+}) {
   return (
-    <div className="flex flex-col">
-      <span className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
-        {label}
+    <Card className="flex items-center gap-3 p-4">
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand-secondary/10 text-brand-secondary">
+        {icon}
       </span>
-      {children}
-    </div>
+      <div className="min-w-0">
+        <p className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
+          {label}
+        </p>
+        <div className="truncate font-mono text-sm">{children}</div>
+      </div>
+    </Card>
   );
+}
+
+/** Per-role accent classes (full class names so Tailwind JIT keeps them). */
+function roleStyle(role: string): { chip: string; strip: string; avatar: string } {
+  switch (role) {
+    case "Customer":
+      return {
+        chip: "bg-brand-primary/15 text-brand-primary",
+        strip: "bg-brand-primary",
+        avatar: "bg-brand-primary/15 text-brand-primary",
+      };
+    case "BA":
+      return {
+        chip: "bg-brand-secondary/15 text-brand-secondary",
+        strip: "bg-brand-secondary",
+        avatar: "bg-brand-secondary/15 text-brand-secondary",
+      };
+    case "Domain Expert":
+      return {
+        chip: "bg-brand-tertiary/15 text-brand-tertiary",
+        strip: "bg-brand-tertiary",
+        avatar: "bg-brand-tertiary/15 text-brand-tertiary",
+      };
+    default:
+      return {
+        chip: "bg-muted text-muted-foreground",
+        strip: "bg-muted-foreground",
+        avatar: "bg-muted text-muted-foreground",
+      };
+  }
 }
 
 function SectionTitle({
@@ -493,25 +551,46 @@ function PersonaCard({
   onOpen: () => void;
   detailLabel: string;
 }) {
+  const style = roleStyle(profile.role);
+  const initial = (profile.name || profile.role || "?").trim().charAt(0).toUpperCase();
   return (
     <Card
       className={cn(
-        "flex flex-col gap-2 p-4 transition-colors",
-        !loading && "cursor-pointer hover:border-primary/50",
+        "group relative flex flex-col gap-3 overflow-hidden p-4 transition-all",
+        !loading &&
+          "cursor-pointer hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md",
       )}
       onClick={onOpen}
     >
-      <Badge variant="secondary" className="w-fit font-mono text-xs">
-        {profile.role}
-      </Badge>
-      <p className="font-heading font-bold text-foreground">
-        {loading ? "…" : profile.name}
-      </p>
-      <p className="line-clamp-3 text-sm text-muted-foreground">
+      <span aria-hidden className={cn("absolute inset-x-0 top-0 h-1", style.strip)} />
+      <div className="flex items-center gap-3 pt-1">
+        <span
+          className={cn(
+            "flex size-10 shrink-0 items-center justify-center rounded-full font-heading text-base font-bold",
+            style.avatar,
+          )}
+        >
+          {loading ? "·" : initial}
+        </span>
+        <div className="min-w-0">
+          <p className="truncate font-heading font-bold text-foreground">
+            {loading ? "…" : profile.name}
+          </p>
+          <span
+            className={cn(
+              "inline-block rounded-full px-2 py-0.5 font-mono text-[11px]",
+              style.chip,
+            )}
+          >
+            {profile.role}
+          </span>
+        </div>
+      </div>
+      <p className="line-clamp-3 min-h-[3rem] text-sm text-muted-foreground">
         {loading ? "" : profile.bio || profile.persona || ""}
       </p>
       {!loading && (
-        <span className="mt-auto pt-1 font-mono text-xs text-primary">
+        <span className="mt-auto font-mono text-xs text-primary opacity-0 transition-opacity group-hover:opacity-100">
           {detailLabel} →
         </span>
       )}
