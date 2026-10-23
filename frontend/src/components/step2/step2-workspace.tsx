@@ -26,9 +26,6 @@ import {
   XIcon,
   Loader2Icon,
   SparklesIcon,
-  HashIcon,
-  FolderIcon,
-  ActivityIcon,
 } from "lucide-react";
 
 import { ApiError } from "@/api/client";
@@ -225,6 +222,8 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
   }, [saveDraft, t]);
 
   const rounds = draft?.maxRounds ?? config?.round_config?.max_rounds ?? 0;
+  const complexity = config?.round_config?.complexity ?? null;
+  const reasoning = config?.round_config?.reasoning ?? null;
 
   return (
     <div className="bg-app-surface flex min-h-dvh flex-col">
@@ -251,27 +250,14 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
           </Card>
         )}
 
-        {/* Zone 1 — Instance */}
-        <div className="mb-8 grid gap-4 sm:grid-cols-3">
-          <InstanceTile icon={<HashIcon className="size-4" />} label={t("step2.instance.session")}>
-            <code className="text-foreground">{simId ?? "…"}</code>
-          </InstanceTile>
-          <InstanceTile icon={<FolderIcon className="size-4" />} label={t("step2.instance.project")}>
-            <code className="text-foreground">{projectId}</code>
-          </InstanceTile>
-          <InstanceTile icon={<ActivityIcon className="size-4" />} label={t("step2.instance.status")}>
-            <span
-              className={cn(
-                "font-semibold",
-                phase === "ready" && "text-brand-tertiary",
-                phase === "failed" && "text-destructive",
-                (phase === "creating" || phase === "preparing") && "text-brand-secondary",
-              )}
-            >
-              {phase}
-            </span>
-          </InstanceTile>
-        </div>
+        {/* Zone 1 — Instance (compact: session + project; status lives in the header badge) */}
+        <p className="mb-8 font-mono text-xs text-muted-foreground">
+          {t("step2.instance.session")}:{" "}
+          <span className="text-foreground">{simId ?? "…"}</span>
+          <span className="mx-2 opacity-40">·</span>
+          {t("step2.instance.project")}:{" "}
+          <span className="text-foreground">{projectId}</span>
+        </p>
 
         {/* Zone 2 — Personas */}
         <SectionTitle icon={<UsersIcon className="size-4 text-brand-secondary" />}>
@@ -456,30 +442,6 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
 }
 
 /* ----------------------------- small helpers ----------------------------- */
-
-function InstanceTile({
-  icon,
-  label,
-  children,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <Card className="flex items-center gap-3 p-4">
-      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand-secondary/10 text-brand-secondary">
-        {icon}
-      </span>
-      <div className="min-w-0">
-        <p className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
-          {label}
-        </p>
-        <div className="truncate font-mono text-sm">{children}</div>
-      </div>
-    </Card>
-  );
-}
 
 /** Per-role accent classes (full class names so Tailwind JIT keeps them). */
 function roleStyle(role: string): { chip: string; strip: string; avatar: string } {

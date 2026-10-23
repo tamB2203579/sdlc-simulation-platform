@@ -206,7 +206,10 @@
       "rounds": "Số vòng tối đa",
       "duration": "~{min}–{max} phút",
       "allowed": "trong {min}–{max} cho phép",
-      "durationLabel": "Thời lượng ước tính"
+      "durationLabel": "Thời lượng ước tính",
+      "roundsUnit": "vòng",
+      "why": "Lý do",
+      "complexity": "Độ phức tạp"
     },
     "actions": {
       "save": "Lưu thay đổi",
@@ -218,6 +221,6 @@
       "saveFailed": "Không lưu được cấu hình.",
       "startPending": "Đã lưu cấu hình. Bộ chạy mô phỏng (Bước 3) sắp có."
     },
-    "eyebrow": "Thiết lập môi trường · Mod 2.0"
+    "eyebrow": "Thiết lập môi trường"
   }
 }
