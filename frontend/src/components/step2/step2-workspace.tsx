@@ -56,6 +56,9 @@ import { cn } from "@/lib/utils";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const MIN_PER_ROUND = 5;
 const MAX_PER_ROUND = 10;
+// Allowed round bounds — mirrors backend SIMULATION_MIN/MAX_ROUNDS.
+const ALLOWED_MIN_ROUNDS = 5;
+const ALLOWED_MAX_ROUNDS = 20;
 
 type Phase = "creating" | "preparing" | "ready" | "failed";
 
@@ -364,32 +367,53 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
         >
           {t("step2.estimate.title")}
         </SectionTitle>
-        <Card className="mb-8 flex flex-wrap items-end gap-6 p-5">
-          <div className="space-y-1">
-            <label className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
-              {t("step2.estimate.rounds")}
-            </label>
-            <Input
-              type="number"
-              min={1}
-              value={rounds || ""}
-              disabled={!isReady || !draft}
-              onChange={(e) =>
-                setDraft((d) =>
-                  d ? { ...d, maxRounds: Number(e.target.value) || 0 } : d,
-                )
-              }
-              className="w-28 bg-muted/40 font-mono text-sm"
-            />
-          </div>
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <ClockIcon className="size-4" />
-            <span>
-              {t("step2.estimate.duration", {
-                min: rounds * MIN_PER_ROUND,
-                max: rounds * MAX_PER_ROUND,
-              })}
-            </span>
+        <Card className="mb-8 p-5">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-4">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-brand-secondary/10 text-brand-secondary">
+                <SlidersHorizontalIcon className="size-5" />
+              </span>
+              <div className="space-y-1">
+                <label className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
+                  {t("step2.estimate.rounds")}
+                </label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    type="number"
+                    min={ALLOWED_MIN_ROUNDS}
+                    max={ALLOWED_MAX_ROUNDS}
+                    value={rounds || ""}
+                    disabled={!isReady || !draft}
+                    onChange={(e) =>
+                      setDraft((d) =>
+                        d ? { ...d, maxRounds: Number(e.target.value) || 0 } : d,
+                      )
+                    }
+                    className="w-24 bg-muted/40 font-mono text-sm"
+                  />
+                  <span className="text-xs text-muted-foreground">
+                    {t("step2.estimate.allowed", {
+                      min: ALLOWED_MIN_ROUNDS,
+                      max: ALLOWED_MAX_ROUNDS,
+                    })}
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-3 rounded-xl border border-brand-secondary/20 bg-brand-secondary/5 px-4 py-3">
+              <ClockIcon className="size-5 text-brand-secondary" />
+              <div>
+                <p className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
+                  {t("step2.estimate.durationLabel")}
+                </p>
+                <p className="font-heading text-lg font-bold text-foreground">
+                  {t("step2.estimate.duration", {
+                    min: rounds * MIN_PER_ROUND,
+                    max: rounds * MAX_PER_ROUND,
+                  })}
+                </p>
+              </div>
+            </div>
           </div>
         </Card>
 
@@ -474,9 +498,9 @@ function roleStyle(role: string): { chip: string; strip: string; avatar: string 
       };
     case "Domain Expert":
       return {
-        chip: "bg-brand-tertiary/15 text-brand-tertiary",
-        strip: "bg-brand-tertiary",
-        avatar: "bg-brand-tertiary/15 text-brand-tertiary",
+        chip: "bg-slate-500/15 text-slate-600 dark:text-slate-300",
+        strip: "bg-slate-400",
+        avatar: "bg-slate-500/15 text-slate-600 dark:text-slate-300",
       };
     default:
       return {

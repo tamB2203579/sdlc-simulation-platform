@@ -204,7 +204,9 @@
     "estimate": {
       "title": "Số vòng & Thời lượng",
       "rounds": "Số vòng tối đa",
-      "duration": "~{min}–{max} phút"
+      "duration": "~{min}–{max} phút",
+      "allowed": "trong {min}–{max} cho phép",
+      "durationLabel": "Thời lượng ước tính"
     },
     "actions": {
       "save": "Lưu thay đổi",
