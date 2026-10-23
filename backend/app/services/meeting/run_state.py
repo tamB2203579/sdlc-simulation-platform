@@ -1,0 +1,130 @@
+"""Run state, event log and stop flag of a meeting simulation, stored in its directory."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from enum import Enum
+import json
+import os
+from typing import Any, Dict, List, Optional
+
+from app.utils.json_store import read_json, write_json_atomic
+from app.utils.timestamps import utc_now_iso
+
+
+class RunStatus(str, Enum):
+    """Lifecycle of one meeting run."""
+
+    STARTING = "starting"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    STOPPED = "stopped"
+    FAILED = "failed"
+
+
+TERMINAL_RUN_STATUSES = frozenset({RunStatus.COMPLETED, RunStatus.STOPPED, RunStatus.FAILED})
+
+
+@dataclass
+class RunState:
+    """Progress of a meeting run, persisted as run_state.json."""
+
+    simulation_id: str
+    status: RunStatus = RunStatus.STARTING
+    total_rounds: int = 0
+    current_round: int = 0
+    phase: Optional[str] = None
+    speaker: Optional[str] = None
+    utterance_count: int = 0
+    requirements: int = 0
+    specified: int = 0  # requirements whose latest specification nothing has followed
+    end_reason: Optional[str] = None  # max_rounds | stopped
+    error: Optional[str] = None
+    pid: Optional[int] = None
+    started_at: Optional[str] = None
+    updated_at: Optional[str] = None
+    completed_at: Optional[str] = None
+
+    def to_dict(self) -> Dict[str, Any]:
+        """Serialize to a JSON-compatible dictionary."""
+        data = asdict(self)
+        data["status"] = self.status.value
+        return data
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "RunState":
+        """Rebuild from run_state.json, treating an unknown status as failed."""
+        try:
+            status = RunStatus(data.get("status", RunStatus.STARTING.value))
+        except ValueError:
+            status = RunStatus.FAILED
+        fields = {key: data.get(key) for key in cls.__dataclass_fields__ if key in data and key != "status"}
+        return cls(**{**fields, "status": status})
+
+
+class RunStore:
+    """Files of one meeting run inside the simulation directory."""
+
+    def __init__(self, sim_dir: str) -> None:
+        self.sim_dir = sim_dir
+        self.state_path = os.path.join(sim_dir, "run_state.json")
+        self.events_path = os.path.join(sim_dir, "events.jsonl")
+        self.stop_path = os.path.join(sim_dir, "stop.flag")
+        self.db_path = os.path.join(sim_dir, "meeting.db")
+        self.log_path = os.path.join(sim_dir, "simulation.log")
+        self.oasis_log_dir = os.path.join(sim_dir, "log")
+
+    def load_state(self) -> Optional[RunState]:
+        """Current run state, or None before the first run."""
+        data = read_json(self.state_path)
+        return RunState.from_dict(data) if isinstance(data, dict) else None
+
+    def save_state(self, state: RunState) -> None:
+        """Persist the run state atomically and stamp updated_at."""
+        state.updated_at = utc_now_iso()
+        write_json_atomic(self.state_path, state.to_dict())
+
+    def append_event(self, event_type: str, **data: Any) -> None:
+        """Append one event line to events.jsonl."""
+        line = json.dumps({"event": event_type, "timestamp": utc_now_iso(), **data}, ensure_ascii=False)
+        with open(self.events_path, "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+
+    def read_events(self, after: int = 0, limit: Optional[int] = None) -> List[Dict[str, Any]]:
+        """Events after the first after lines, at most limit of them."""
+        if not os.path.exists(self.events_path):
+            return []
+        events: List[Dict[str, Any]] = []
+        with open(self.events_path, "r", encoding="utf-8") as f:
+            for index, line in enumerate(f):
+                if index < after or not line.strip():
+                    continue
+                try:
+                    events.append(json.loads(line))
+                except json.JSONDecodeError:
+                    continue
+                if limit is not None and len(events) >= limit:
+                    break
+        return events
+
+    def reset_run_files(self) -> None:
+        """Remove files of a previous run before starting a new one."""
+        for path in (self.events_path, self.stop_path, self.db_path):
+            if os.path.exists(path):
+                os.remove(path)
+
+    def request_stop(self) -> None:
+        """Ask the running meeting to stop after the current turn."""
+        with open(self.stop_path, "w", encoding="utf-8") as f:
+            f.write(utc_now_iso())
+
+    def stop_requested(self) -> bool:
+        """True once a stop was requested for this run."""
+        return os.path.exists(self.stop_path)
+
+    def log_tail(self, max_chars: int = 2000) -> str:
+        """Last characters of simulation.log, for error reports."""
+        if not os.path.exists(self.log_path):
+            return ""
+        with open(self.log_path, "r", encoding="utf-8", errors="replace") as f:
+            return f.read()[-max_chars:]

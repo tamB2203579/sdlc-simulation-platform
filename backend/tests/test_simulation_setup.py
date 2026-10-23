@@ -17,13 +17,15 @@ from app.models.simulation_model import SimulationManager, SimulationStatus
 from app.services.meeting.run_state import RunState, RunStatus, RunStore
 from app.services.persona_generator import (
     GRAPH_CONTEXT_CHARS,
+    SRS_ACTIONS,
     GraphIndex,
     PersonaGenerator,
     build_profile,
     build_role_context,
     generate_and_save_profiles,
+    get_base_persona,
+    get_base_personas,
 )
-from app.services.personas import SRS_ACTIONS, get_base_persona, get_base_personas
 from app.services.simulation_config_generator import (
     SimulationConfigGenerator,
     agent_config_by_rule,
