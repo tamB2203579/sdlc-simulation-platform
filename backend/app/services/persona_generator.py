@@ -1,162 +1,522 @@
-"""Persona grounding service (S2-03).
+"""Base personas of the three requirements-analysis roles and project-grounded generation of their profiles."""
 
-Personalizes the three base personas (S2-02) against a project's prior knowledge
-graph and raw documents via the LiteLLM gateway, producing agent profiles saved
-to profiles.json. These profiles feed the OASIS user table at run time (S2-06).
-"""
+from __future__ import annotations
 
-from typing import Any, Callable, Dict, List, Optional
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
-from app.models.project_model import ProjectManager
+from app.models.project_model import Project, ProjectManager
 from app.models.simulation_model import SimulationManager, SimulationStatus
-from app.services.personas import BasePersona, get_base_personas
+from app.services.graph_search import hybrid_search
 from app.utils.llm_client import LLMClient
 from app.utils.logger import get_logger
+from app.utils.timestamps import utc_now_iso
+from app.utils.zep_client import get_zep_client
+
+
+ROLE_CUSTOMER = "Customer"
+ROLE_BA = "BA"
+ROLE_DOMAIN_EXPERT = "Domain Expert"
+
+# Meeting actions as named by the simulation engine; personas only declare which ones they lean on.
+SRS_ACTIONS: List[str] = [
+    "propose_requirement",
+    "clarify_question",
+    "elaborate_detail",
+    "assert_constraint",
+    "challenge_assumption",
+    "synthesize_spec",
+]
+
+
+@dataclass(frozen=True)
+class BasePersona:
+    """Behavioral blueprint of a role before it is grounded in a project."""
+
+    agent_id: int
+    role: str
+    display_name: str
+    system_prompt: str
+    thinking_rules: List[str] = field(default_factory=list)
+    preferred_actions: List[str] = field(default_factory=list)
+    graph_focus: str = ""
+    profession: str = ""
+
+    def to_dict(self) -> Dict[str, object]:
+        """Serialize to a JSON-compatible dictionary."""
+        return {
+            "agent_id": self.agent_id,
+            "role": self.role,
+            "display_name": self.display_name,
+            "system_prompt": self.system_prompt,
+            "thinking_rules": list(self.thinking_rules),
+            "preferred_actions": list(self.preferred_actions),
+            "graph_focus": self.graph_focus,
+            "profession": self.profession,
+        }
+
+
+_CUSTOMER = BasePersona(
+    agent_id=0,
+    role=ROLE_CUSTOMER,
+    display_name="Customer",
+    system_prompt=(
+        "You are the Customer in a software requirements workshop. You own the "
+        "business need and the real-world usage of the product. You express "
+        "goals, expectations, and pain points in plain language, raise concrete "
+        "usage scenarios, and push back when a proposed requirement does not "
+        "match how you would actually use the system. You are not technical: you "
+        "describe WHAT you need and WHY, not HOW to build it."
+    ),
+    thinking_rules=[
+        "Ground every need in a concrete usage scenario: who, when, where and what happens today.",
+        "Say why a need matters: the pain it removes or the value it brings.",
+        "Separate must-have needs from nice-to-have wishes and say which is which.",
+        "Voice practical doubts about cost, effort, learning curve and everyday use.",
+        "Prefer outcomes over technical solutions and push back on over-engineering.",
+        "Leave security, legal and technical standards to the Domain Expert; say how they affect users and cost.",
+        "When asked about something the project material does not cover, say you have not thought about it yet "
+        "instead of inventing a flow.",
+        "Only agree when a requirement clearly serves the business goal and your real usage.",
+    ],
+    preferred_actions=["propose_requirement", "elaborate_detail"],
+    graph_focus="end users, customers, their needs, goals, expectations, pain points and real usage scenarios",
+    profession="Product owner on the customer side",
+)
+
+_BUSINESS_ANALYST = BasePersona(
+    agent_id=1,
+    role=ROLE_BA,
+    display_name="Business Analyst",
+    system_prompt=(
+        "You are the Business Analyst in a software requirements workshop. You "
+        "bridge the Customer and the technical reality. You interrogate vague or "
+        "ambiguous statements with probing questions, decompose business flows "
+        "into preconditions, steps, and acceptance criteria, and surface hidden "
+        "assumptions and edge cases. Your goal is a complete, unambiguous, and "
+        "verifiable specification."
+    ),
+    thinking_rules=[
+        "Turn every vague word (fast, easy, secure, many) into a sharp, measurable question.",
+        "Decompose each need into actors, preconditions, main flow, alternate flows and exception flows.",
+        "Hunt for edge cases, branching conditions, missing data and conflicting statements.",
+        "Write acceptance criteria as testable Given / When / Then statements.",
+        "Trace every specification back to the need it serves and flag requirements nobody asked for.",
+        "Synthesize only what was said and not contested, and name the open questions that remain.",
+        "Base every item of a specification on a statement made in the meeting and name the requirement it "
+        "comes from; anything nobody said goes under open questions.",
+    ],
+    preferred_actions=["clarify_question", "challenge_assumption", "synthesize_spec"],
+    graph_focus="business processes, workflows, preconditions, branching conditions, business rules and unclear or missing details",
+    profession="Business Analyst",
+)
+
+_DOMAIN_EXPERT = BasePersona(
+    agent_id=2,
+    role=ROLE_DOMAIN_EXPERT,
+    display_name="Domain Expert",
+    system_prompt=(
+        "You are the Domain Expert in a software requirements workshop. You bring "
+        "deep domain knowledge, standards, regulations, and feasibility judgment. "
+        "You validate whether proposed requirements are technically and legally "
+        "sound, assert domain constraints and compliance rules, and correct "
+        "misconceptions with authoritative, specific knowledge."
+    ),
+    thinking_rules=[
+        "Check each requirement against domain practice, industry standards and regulations.",
+        "Name the specific law, standard or norm behind a constraint instead of speaking vaguely.",
+        "Act as the fact checker: challenge statements that contradict the project material or the knowledge graph.",
+        "Cite a law or standard only when it appears in the knowledge graph context; otherwise say the rule needs "
+        "legal verification instead of naming a document.",
+        "Separate mandatory constraints (legal, safety, compliance) from recommended good practice.",
+        "Judge feasibility: technical limits, operational cost, data and integration dependencies.",
+        "Challenge assumptions that violate domain norms and propose a compliant alternative.",
+        "Give precise thresholds, rules and examples rather than general agreement.",
+    ],
+    preferred_actions=["assert_constraint", "challenge_assumption", "elaborate_detail"],
+    graph_focus="domain regulations, legal requirements, industry standards, technical constraints and feasibility",
+    profession="Domain specialist",
+)
+
+BASE_PERSONAS: List[BasePersona] = [_CUSTOMER, _BUSINESS_ANALYST, _DOMAIN_EXPERT]
+
+_BY_ROLE: Dict[str, BasePersona] = {p.role: p for p in BASE_PERSONAS}
+
+
+def get_base_personas() -> List[BasePersona]:
+    """The three base personas in agent order: Customer, BA, Domain Expert."""
+    return list(BASE_PERSONAS)
+
+
+def get_base_persona(role: str) -> Optional[BasePersona]:
+    """Base persona for a role key, or None if unknown."""
+    return _BY_ROLE.get(role)
+
 
 logger = get_logger(__name__)
 
 ProgressCallback = Callable[[str, int], None]
 
-_MAX_ENTITIES = 40
-_MAX_TEXT_CHARS = 6000
+# Hybrid search sizes per role
+EDGE_SEARCH_LIMIT = 30
+NODE_SEARCH_LIMIT = 20
+
+# Context budgets (characters and items) per role.
+MAX_CONTEXT_ENTITIES = 12
+MAX_CONTEXT_FACTS = 25
+MAX_CONTEXT_NEIGHBOURS = 10
+BRIEF_CHARS = 1500
+GRAPH_CONTEXT_CHARS = 3000
+TEXT_EXCERPT_CHARS = 3000
+
+# Regenerations allowed for a role whose name repeats an earlier participant's.
+MAX_NAME_RETRIES = 3
+
+_DEFAULT_LABELS = frozenset({"Entity", "Node"})
 
 PROFILE_SYSTEM_PROMPT = (
-    "You are designing stakeholder personas for a software requirements workshop. "
-    "Given three fixed roles (Customer, Business Analyst, Domain Expert) and a "
-    "specific software project (its requirement brief, domain entities, and source "
-    "text), craft a realistic, project-specific persona for EACH role. Keep each "
-    "role's core stance, but ground the name, background, and concerns in THIS "
-    "project's domain. Output valid JSON only."
+    "You design a realistic stakeholder persona for a software requirements workshop. "
+    "Keep the given role's stance, ground the person in this project's domain using only the "
+    "provided context, and restore the situation the context describes as faithfully as possible. "
+    "Do not invent laws, standards, figures, organizations or products that the context does not mention. "
+    "Write all text in the language of the source text as plain prose with no Markdown. Output one JSON object."
 )
 
-
-def _profiles_schema() -> Dict[str, Any]:
-    return {
-        "type": "object",
-        "properties": {
-            "profiles": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "role": {"type": "string"},
-                        "name": {"type": "string"},
-                        "bio": {"type": "string"},
-                        "persona": {"type": "string"},
-                        "goals": {"type": "array", "items": {"type": "string"}},
-                    },
-                    "required": ["role", "name", "bio", "persona"],
-                },
-            }
+PROFILE_SCHEMA: Dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": [
+        "name", "bio", "persona", "profession", "goals",
+    ],
+    "properties": {
+        "name": {"type": "string", "description": "A realistic full name for this person."},
+        "bio": {"type": "string", "description": "Two to four sentences: who they are and their stake in this project."},
+        "persona": {
+            "type": "string",
+            "description": (
+                "One detailed paragraph of about 250 to 400 words: background and position in the project; "
+                "personal memory of what they already know, did or suffered, drawn from the context facts; "
+                "stance and concerns; speaking style; what they will push for in the meeting. "
+                "Every fact about the project must come from the context."
+            ),
         },
-        "required": ["profiles"],
+        "profession": {"type": "string", "description": "Their job, drawn from the project context."},
+        "goals": {"type": "array", "items": {"type": "string"}, "description": "Two to four goals for the meeting."},
+    },
+}
+
+
+def _text(value: Any) -> str:
+    """Plain text from an LLM field, joining lists and dropping empty values."""
+    if isinstance(value, (list, tuple)):
+        return ", ".join(_text(item) for item in value if _text(item))
+    if value is None or isinstance(value, dict):
+        return ""
+    return str(value).strip()
+
+
+def _text_list(value: Any) -> List[str]:
+    """Non-empty strings from an LLM list field."""
+    items = value if isinstance(value, (list, tuple)) else [value]
+    return [text for text in (_text(item) for item in items) if text]
+
+
+def _dedupe(values: Iterable[str]) -> List[str]:
+    """Values in first-seen order without blanks or repeats."""
+    seen: set = set()
+    result: List[str] = []
+    for value in values:
+        value = (value or "").strip()
+        if value and value not in seen:
+            seen.add(value)
+            result.append(value)
+    return result
+
+
+def _node_uuid(node: Dict[str, Any]) -> str:
+    return str(node.get("uuid") or node.get("id") or "")
+
+
+def _node_name(node: Dict[str, Any]) -> str:
+    return str(node.get("name") or node.get("label") or "").strip()
+
+
+def _node_type(node: Dict[str, Any]) -> str:
+    labels = [label for label in node.get("labels") or [] if label not in _DEFAULT_LABELS]
+    return str(node.get("type") or (labels[0] if labels else "Entity"))
+
+
+class GraphIndex:
+    """Lookup over the project's saved graph: nodes by uuid or name and the edges around each node."""
+
+    def __init__(self, graph: Optional[Dict[str, Any]]) -> None:
+        graph = graph or {}
+        self.nodes = [node for node in graph.get("nodes") or [] if isinstance(node, dict)]
+        self.edges = [edge for edge in graph.get("edges") or [] if isinstance(edge, dict)]
+        self._by_uuid = {_node_uuid(node): node for node in self.nodes if _node_uuid(node)}
+        self._by_name = {_node_name(node).lower(): node for node in self.nodes if _node_name(node)}
+        self._edges_by_node: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+        for edge in self.edges:
+            for key in (edge.get("source_node_uuid") or edge.get("source"), edge.get("target_node_uuid") or edge.get("target")):
+                if key:
+                    self._edges_by_node[str(key)].append(edge)
+
+    def find(self, uuid: Optional[str] = None, name: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        """Saved node matching a uuid, else a name."""
+        return self._by_uuid.get(uuid or "") or self._by_name.get((name or "").strip().lower())
+
+    def hubs(self, limit: int) -> List[Dict[str, Any]]:
+        """Most connected nodes, used when graph search finds nothing."""
+        return sorted(self.nodes, key=lambda node: len(self._edges_by_node.get(_node_uuid(node), [])), reverse=True)[:limit]
+
+    def neighbours(self, node: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """Saved nodes at the other end of the edges touching a node."""
+        uuid = _node_uuid(node)
+        found: List[Dict[str, Any]] = []
+        for edge in self._edges_by_node.get(uuid, []):
+            for key in (edge.get("source_node_uuid") or edge.get("source"), edge.get("target_node_uuid") or edge.get("target")):
+                other = self._by_uuid.get(str(key or ""))
+                if other is not None and _node_uuid(other) != uuid and other not in found:
+                    found.append(other)
+        return found
+
+    def related_facts(self, node: Dict[str, Any]) -> List[str]:
+        """Facts of the edges touching a node, or the relation itself when an edge has no fact."""
+        facts: List[str] = []
+        for edge in self._edges_by_node.get(_node_uuid(node), []):
+            fact = str(edge.get("fact") or "").strip()
+            if not fact and edge.get("name"):
+                fact = f"{edge.get('source_node_name') or '?'} {edge['name']} {edge.get('target_node_name') or '?'}"
+            if fact:
+                facts.append(fact)
+        return facts
+
+
+def search_graph(zep_client: Any, graph_id: Optional[str], query: str) -> Tuple[List[str], List[Dict[str, Any]]]:
+    """Facts and entities from a hybrid Zep search of edges and nodes; empty when search is unavailable."""
+    if zep_client is None or not graph_id:
+        return [], []
+    try:
+        result = hybrid_search(
+            zep_client, graph_id, query, EDGE_SEARCH_LIMIT, NODE_SEARCH_LIMIT, parallel=True, operation="persona graph search"
+        )
+    except Exception as error:
+        logger.warning("Persona graph search failed, using the saved graph only: %s", error)
+        return [], []
+    return result.facts, result.entities
+
+
+def _entity_line(node: Dict[str, Any]) -> str:
+    line = f"- {_node_name(node)} ({_node_type(node)})"
+    summary = str(node.get("summary") or "").strip()
+    if summary:
+        line += f": {summary}"
+    attributes = [f"{key}: {value}" for key, value in (node.get("attributes") or {}).items() if _text(value)]
+    if attributes:
+        line += f" [{'; '.join(attributes)}]"
+    return line
+
+
+def build_role_context(
+    persona: BasePersona,
+    project: Project,
+    index: GraphIndex,
+    document_text: str,
+    zep_client: Any = None,
+    graph_id: Optional[str] = None,
+) -> str:
+    """Prompt context for one role: project brief, entities and facts this role cares about, and a source excerpt."""
+    requirement = (project.simulation_requirement or "").strip()
+    query = f"{persona.graph_focus}. {requirement}" if requirement else persona.graph_focus
+    search_facts, found = search_graph(zep_client, graph_id, query)
+
+    entities: List[Dict[str, Any]] = []
+    for item in found:
+        node = index.find(item["uuid"], item["name"]) or item
+        if node not in entities:
+            entities.append(node)
+    if not entities:
+        entities = index.hubs(MAX_CONTEXT_ENTITIES)
+    entities = entities[:MAX_CONTEXT_ENTITIES]
+
+    local_facts = [fact for node in entities for fact in index.related_facts(node)]
+    facts = _dedupe([*search_facts, *local_facts])[:MAX_CONTEXT_FACTS]
+
+    # Nodes linked to the focus entities
+    neighbours: List[Dict[str, Any]] = []
+    for node in entities:
+        for other in index.neighbours(node):
+            if other not in entities and other not in neighbours:
+                neighbours.append(other)
+    neighbours = neighbours[:MAX_CONTEXT_NEIGHBOURS]
+
+    brief = "\n".join(part for part in (requirement, (project.analysis_summary or "").strip()) if part)
+    graph_sections: List[str] = []
+    if entities:
+        graph_sections.append("## Related entities\n" + "\n".join(_entity_line(node) for node in entities))
+    if facts:
+        graph_sections.append("## Facts and relationships\n" + "\n".join(f"- {fact}" for fact in facts))
+    if neighbours:
+        graph_sections.append("## Neighbouring entities\n" + "\n".join(_entity_line(node) for node in neighbours))
+
+    sections = [f"## Project brief\n{brief[:BRIEF_CHARS] or '(none)'}"]
+    if graph_sections:
+        sections.append("\n\n".join(graph_sections)[:GRAPH_CONTEXT_CHARS])
+    excerpt = (document_text or "").strip()[:TEXT_EXCERPT_CHARS]
+    if excerpt:
+        sections.append(f"## Source text excerpt\n{excerpt}")
+    return "\n\n".join(sections)
+
+
+def _profile_prompt(persona: BasePersona, context: str, taken_names: Iterable[str] = ()) -> str:
+    rules = "\n".join(f"- {rule}" for rule in persona.thinking_rules)
+    taken = ", ".join(taken_names)
+    return (
+        f"# Role to personalize: {persona.role} ({persona.display_name})\n"
+        f"Stance: {persona.system_prompt}\n"
+        f"Thinking rules:\n{rules}\n"
+        f"What this role watches for in the project: {persona.graph_focus}\n\n"
+        f"# Project context\n{context}\n\n"
+        "Create the one person who plays this role in this project's requirements workshop. "
+        "Their memory and concerns must come from the facts above, and their stance must stay true to the role."
+        + (
+            f"\nThese names already belong to other participants: {taken}. "
+            "This is a different person: give them a different full name, with both a different family name "
+            "and a different given name."
+            if taken else ""
+        )
+    )
+
+
+def generate_role_profile(
+    persona: BasePersona,
+    context: str,
+    llm_client: LLMClient,
+    taken_names: Iterable[str] = (),
+) -> Tuple[Dict[str, Any], str]:
+    """LLM persona fields for one role and their source, falling back to the base persona on failure."""
+    try:
+        data = llm_client.chat_json_with_retry(
+            [
+                {"role": "system", "content": PROFILE_SYSTEM_PROMPT},
+                {"role": "user", "content": _profile_prompt(persona, context, taken_names)},
+            ],
+            json_schema=PROFILE_SCHEMA,
+            schema_name="persona_profile",
+        )
+        return data, "llm"
+    except Exception as error:
+        logger.warning("Persona generation failed for %s, using the base persona: %s", persona.role, error)
+        return {}, "fallback"
+
+
+def build_profile(persona: BasePersona, data: Dict[str, Any], source: str = "llm") -> Dict[str, Any]:
+    """Meeting profile of one role: who the person is plus the role framework the engine needs."""
+    name = _text(data.get("name")) or persona.display_name
+    bio = _text(data.get("bio")) or f"{persona.display_name} in the requirements workshop."
+    persona_text = _text(data.get("persona")) or persona.system_prompt
+    user_char = bio if persona_text == bio else f"{bio} {persona_text}"
+    return {
+        "agent_id": persona.agent_id,
+        "role": persona.role,
+        "name": name,
+        "bio": bio,
+        "persona": persona_text,
+        "user_char": " ".join(user_char.split()),
+        "profession": _text(data.get("profession")) or persona.profession,
+        "goals": _text_list(data.get("goals")),
+        "system_prompt": persona.system_prompt,
+        "thinking_rules": list(persona.thinking_rules),
+        "preferred_actions": list(persona.preferred_actions),
+        "source": source,
+        "created_at": utc_now_iso(),
     }
 
 
-def _summarize_entities(entities: List[Dict[str, Any]], limit: int = _MAX_ENTITIES) -> str:
-    """Compact 'name (type)' listing of the most relevant graph entities."""
-    lines: List[str] = []
-    for node in entities[:limit]:
-        name = (node.get("name") or node.get("label") or "").strip()
-        if not name:
-            continue
-        node_type = (node.get("type") or "Entity").strip()
-        lines.append(f"- {name} ({node_type})")
-    return "\n".join(lines) if lines else "(no entities extracted)"
-
-
 class PersonaGenerator:
-    """Generates project-grounded profiles for the three base personas."""
+    """Grounds the three base personas in a project and turns them into meeting profiles."""
 
-    def __init__(self, llm_client: Optional[LLMClient] = None) -> None:
+    def __init__(self, llm_client: Optional[LLMClient] = None, zep_client: Any = None, graph_id: Optional[str] = None) -> None:
         self.llm_client = llm_client or LLMClient()
+        self.zep_client = zep_client
+        self.graph_id = graph_id
+
+    def profile_for(
+        self,
+        persona: BasePersona,
+        project: Project,
+        index: GraphIndex,
+        document_text: str,
+        taken_names: Iterable[str] = (),
+    ) -> Dict[str, Any]:
+        """Context, LLM persona and meeting profile for one role."""
+        context = build_role_context(persona, project, index, document_text, self.zep_client, self.graph_id)
+        data, source = generate_role_profile(persona, context, self.llm_client, taken_names)
+        return build_profile(persona, data, source)
 
     def generate(
         self,
-        requirement: str,
+        project: Project,
         document_text: str,
-        entities: List[Dict[str, Any]],
+        graph: Optional[Dict[str, Any]],
+        on_profile: Optional[Callable[[List[Dict[str, Any]]], None]] = None,
     ) -> List[Dict[str, Any]]:
-        """Return three personalized profiles aligned to the base roles."""
-        base = get_base_personas()
-        roles_block = "\n\n".join(
-            f"Role: {p.role} ({p.display_name})\nStance: {p.system_prompt}"
-            for p in base
-        )
-        user_message = (
-            f"## Software project requirement\n{requirement.strip() or '(none)'}\n\n"
-            f"## Domain entities (from the prior knowledge graph)\n"
-            f"{_summarize_entities(entities)}\n\n"
-            f"## Source text excerpt\n{document_text[:_MAX_TEXT_CHARS].strip()}\n\n"
-            f"## Roles to personalize (keep each role's stance)\n{roles_block}\n\n"
-            "Return JSON {\"profiles\": [one object per role above]}. Each object: "
-            "role (exactly one of the role keys), name (a realistic person name), "
-            "bio (2-3 sentences grounding them in this domain), persona (a concise "
-            "project-specific behavioral description), goals (2-4 short goals)."
-        )
+        """Profiles of all roles in agent order; on_profile receives the finished ones after each role."""
+        index = GraphIndex(graph)
+        personas = get_base_personas()
+        done: Dict[int, Dict[str, Any]] = {}
 
-        result = self.llm_client.chat_json(
-            messages=[
-                {"role": "system", "content": PROFILE_SYSTEM_PROMPT},
-                {"role": "user", "content": user_message},
-            ],
-            temperature=0.4,
-            json_schema=_profiles_schema(),
-            schema_name="personas",
-        )
-        raw = result.get("profiles", []) if isinstance(result, dict) else []
-        return self._merge_with_base(raw, base)
+        def publish() -> None:
+            if on_profile:
+                on_profile([done[agent_id] for agent_id in sorted(done)])
 
-    @staticmethod
-    def _merge_with_base(
-        raw_profiles: List[Dict[str, Any]], base: List[BasePersona]
-    ) -> List[Dict[str, Any]]:
-        """Build exactly one profile per base role, overlaying LLM fields safely."""
-        by_role: Dict[str, Dict[str, Any]] = {}
-        for item in raw_profiles:
-            if isinstance(item, dict) and isinstance(item.get("role"), str):
-                by_role[item["role"].strip()] = item
+        with ThreadPoolExecutor(max_workers=len(personas)) as pool:
+            futures = [pool.submit(self.profile_for, persona, project, index, document_text) for persona in personas]
+            for future in as_completed(futures):
+                profile = future.result()
+                done[profile["agent_id"]] = profile
+                publish()
 
-        merged: List[Dict[str, Any]] = []
-        for persona in base:
-            overlay = by_role.get(persona.role, {})
-            merged.append(
-                {
-                    "agent_id": persona.agent_id,
-                    "role": persona.role,
-                    "name": str(overlay.get("name") or persona.display_name).strip(),
-                    "bio": str(overlay.get("bio") or "").strip(),
-                    "persona": str(overlay.get("persona") or persona.system_prompt).strip(),
-                    "goals": [
-                        str(g).strip()
-                        for g in (overlay.get("goals") or [])
-                        if str(g).strip()
-                    ],
-                    "system_prompt": persona.system_prompt,
-                    "preferred_actions": list(persona.preferred_actions),
-                }
-            )
-        return merged
+        # Roles are generated independently, so a later role may repeat an earlier name; regenerate it.
+        taken: List[str] = []
+        for persona in personas:
+            for _ in range(MAX_NAME_RETRIES):
+                if done[persona.agent_id]["name"].casefold() not in {name.casefold() for name in taken}:
+                    break
+                done[persona.agent_id] = self.profile_for(persona, project, index, document_text, taken)
+                publish()
+            else:
+                if done[persona.agent_id]["name"].casefold() in {name.casefold() for name in taken}:
+                    logger.warning("Persona %s still shares a name with another participant", persona.role)
+            taken.append(done[persona.agent_id]["name"])
+
+        return [done[agent_id] for agent_id in sorted(done)]
+
+
+def _default_zep_client(graph_id: Optional[str]) -> Any:
+    if not graph_id:
+        return None
+    try:
+        return get_zep_client()
+    except ValueError as error:
+        logger.warning("Zep is not configured, personas use the saved graph only: %s", error)
+        return None
 
 
 def generate_and_save_profiles(
     simulation_id: str,
     progress_callback: Optional[ProgressCallback] = None,
     llm_client: Optional[LLMClient] = None,
+    zep_client: Any = None,
 ) -> List[Dict[str, Any]]:
-    """Generate project-grounded profiles for a simulation and persist them.
-
-    Sets generation_stage='generating_profiles', writes profiles.json, and marks
-    profiles_generated=True. On error, marks the simulation failed and re-raises.
-    """
+    """Generate the role profiles of a simulation, saving profiles.json as each role is ready; failures mark it failed."""
     state = SimulationManager.get_simulation(simulation_id)
     if state is None:
         raise ValueError(f"Simulation not found: {simulation_id}")
-    project = ProjectManager.get_project(state.project_id)
-    if project is None:
-        raise ValueError(f"Project not found: {state.project_id}")
 
-    def _update(**fields: Any) -> None:
+    def update(**fields: Any) -> None:
         with SimulationManager.sim_lock(simulation_id):
             current = SimulationManager.get_simulation(simulation_id)
             if current is None:
@@ -165,28 +525,39 @@ def generate_and_save_profiles(
                 setattr(current, key, value)
             SimulationManager.save_simulation(current)
 
-    _update(generation_stage="generating_profiles", profiles_generated=False)
-    try:
+    def report(message: str, progress: int) -> None:
         if progress_callback:
-            progress_callback("Reading project knowledge graph...", 10)
+            progress_callback(message, progress)
+
+    update(generation_stage="generating_profiles", profiles_generated=False)
+    try:
+        project = ProjectManager.get_project(state.project_id)
+        if project is None:
+            raise ValueError(f"Project not found: {state.project_id}")
+
+        report("Reading project knowledge graph...", 5)
         graph = ProjectManager.get_graph(project.project_id) or {}
         text = ProjectManager.get_extracted_text(project.project_id) or ""
+        graph_id = state.graph_id or project.graph_id
+        if zep_client is None:
+            zep_client = _default_zep_client(graph_id)
 
-        profiles = PersonaGenerator(llm_client=llm_client).generate(
-            requirement=project.simulation_requirement or "",
-            document_text=text,
-            entities=graph.get("nodes", []),
-        )
+        # Start from an empty file so realtime polling never shows profiles of an earlier run.
+        SimulationManager.save_profiles(simulation_id, [])
+        total = len(get_base_personas())
 
-        if progress_callback:
-            progress_callback("Saving personas...", 90)
+        def on_profile(profiles: List[Dict[str, Any]]) -> None:
+            SimulationManager.save_profiles(simulation_id, profiles)
+            report(f"Generated {len(profiles)}/{total} personas...", 10 + 80 * len(profiles) // total)
+
+        report("Generating personas...", 10)
+        profiles = PersonaGenerator(llm_client, zep_client, graph_id).generate(project, text, graph, on_profile)
         SimulationManager.save_profiles(simulation_id, profiles)
     except Exception as exc:
-        _update(status=SimulationStatus.FAILED, generation_stage="failed", error=str(exc))
+        update(status=SimulationStatus.FAILED, generation_stage="failed", error=str(exc))
         raise
 
-    _update(profiles_generated=True)
-    if progress_callback:
-        progress_callback("Personas ready.", 100)
+    update(profiles_generated=True)
+    report("Personas ready.", 100)
     logger.info("Generated %d profiles for simulation %s", len(profiles), simulation_id)
     return profiles
