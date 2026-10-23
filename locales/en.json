@@ -206,7 +206,10 @@
       "rounds": "Max rounds",
       "duration": "~{min}–{max} min",
       "allowed": "of {min}–{max} allowed",
-      "durationLabel": "Estimated duration"
+      "durationLabel": "Estimated duration",
+      "roundsUnit": "rounds",
+      "why": "Why",
+      "complexity": "Complexity"
     },
     "actions": {
       "save": "Save changes",
@@ -218,6 +221,6 @@
       "saveFailed": "Could not save configuration.",
       "startPending": "Config saved. The simulation runner (Step 3) is coming soon."
     },
-    "eyebrow": "Environment Setup · Module 2.0"
+    "eyebrow": "Environment Setup"
   }
 }
