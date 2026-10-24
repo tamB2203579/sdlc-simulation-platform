@@ -42,6 +42,10 @@ import {
   WorkspaceTopbar,
   type WorkspaceView,
 } from "@/components/common/workspace-topbar";
+import {
+  SystemDashboard,
+  type LogLine,
+} from "@/components/common/system-dashboard";
 import { entityTypeNames, mapGraphData } from "@/lib/step1-data";
 import type { Project } from "@/lib/types";
 import { Card } from "@/components/ui/card";
@@ -92,6 +96,7 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
   const [selected, setSelected] = useState<AgentProfile | null>(null);
   const [saving, setSaving] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const [logs, setLogs] = useState<LogLine[]>([]);
 
   // Graph (left panel) state.
   const [project, setProject] = useState<Project | null>(null);
@@ -107,6 +112,20 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
   const initRef = useRef(false);
   const mountedRef = useRef(true);
   const draftInitRef = useRef(false);
+  const lastStageRef = useRef<string | null>(null);
+  const lastCountRef = useRef(0);
+
+  const appendLog = useCallback((level: LogLine["level"], message: string) => {
+    setLogs((prev) => [
+      ...prev,
+      {
+        id: `l${prev.length + 1}`,
+        time: new Date().toLocaleTimeString("en-GB", { hour12: false }),
+        level,
+        message,
+      },
+    ]);
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -206,6 +225,16 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
         setProfiles(pr.value.profiles);
         setStage(pr.value.generation_stage);
         status = pr.value.status;
+        const count = pr.value.profiles.length;
+        if (count > lastCountRef.current) {
+          lastCountRef.current = count;
+          appendLog("info", t("step2.log.personas", { n: count }));
+        }
+        const stg = pr.value.generation_stage;
+        if (stg && stg !== lastStageRef.current) {
+          lastStageRef.current = stg;
+          if (stg === "generating_config") appendLog("info", t("step2.log.config"));
+        }
       }
       if (cr.status === "fulfilled") {
         if (cr.value.config) setConfig(cr.value.config);
@@ -215,15 +244,17 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
 
       if (status === "failed") {
         setPhase("failed");
+        appendLog("warn", t("step2.log.failed"));
         return;
       }
       if (status && statusToPhase(status) === "ready") {
         setPhase("ready");
+        appendLog("success", t("step2.log.ready"));
         return;
       }
       await sleep(1300);
     }
-  }, []);
+  }, [appendLog, t]);
 
   // One-time: create the session and start preparation.
   useEffect(() => {
@@ -232,10 +263,13 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
 
     (async () => {
       try {
+        appendLog("info", t("step2.log.creating"));
         const sim = await createSimulation(projectId);
         if (!mountedRef.current) return;
         setSimId(sim.simulation_id);
         setPhase("preparing");
+        appendLog("info", t("step2.log.created", { id: sim.simulation_id }));
+        appendLog("info", t("step2.log.preparing"));
         await prepareSimulation(sim.simulation_id);
         await poll(sim.simulation_id);
       } catch (error) {
@@ -243,10 +277,11 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
         setPhase("failed");
         const msg = errorMessage(error, t("step2.toast.prepareFailed"));
         setErrorText(msg);
+        appendLog("warn", msg);
         toast.error(msg);
       }
     })();
-  }, [poll, projectId, t]);
+  }, [appendLog, poll, projectId, t]);
 
   const isReady = phase === "ready";
   const rounds = draft?.maxRounds ?? config?.round_config?.max_rounds ?? 0;
@@ -283,15 +318,19 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
     try {
       // Persist edited seed script; the round count travels as the /start param.
       await saveDraft();
+      appendLog("info", t("step2.log.starting"));
       await startSimulation(simId, rounds || undefined);
       toast.success(t("step2.toast.starting"));
+      appendLog("success", t("step2.log.started"));
       // TODO(S2-10): router.push(`/project/${projectId}/step-3`) to watch the run.
     } catch (error) {
-      toast.error(errorMessage(error, t("step2.toast.startFailed")));
+      const msg = errorMessage(error, t("step2.toast.startFailed"));
+      toast.error(msg);
+      appendLog("warn", msg);
     } finally {
       setSaving(false);
     }
-  }, [saveDraft, simId, rounds, t]);
+  }, [appendLog, saveDraft, simId, rounds, t]);
 
   return (
     <div className="flex min-h-dvh flex-col overflow-x-hidden bg-background">
@@ -363,7 +402,8 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
               view === "workbench" && "mt-0 opacity-100 lg:ml-5 lg:w-full",
             )}
           >
-            <div className="flex w-full flex-col">
+            <div className="flex w-full flex-col gap-5 lg:h-full lg:min-h-0">
+              <div className="flex flex-col lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">
               {/* Header */}
               <div className="mb-5 flex items-start justify-between gap-3">
                 <div>
@@ -546,6 +586,13 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
                   {t("step2.actions.start")}
                 </Button>
               </div>
+              </div>
+
+              <SystemDashboard
+                logs={logs}
+                onClear={() => setLogs([])}
+                className="lg:shrink-0"
+              />
             </div>
           </div>
         </div>

@@ -226,6 +226,17 @@
       "startFailed": "Không khởi chạy được mô phỏng.",
       "starting": "Đang khởi chạy mô phỏng…"
     },
+    "log": {
+      "creating": "Đang tạo phiên mô phỏng…",
+      "created": "Đã tạo phiên: {id}",
+      "preparing": "Đang chuẩn bị persona & cấu hình…",
+      "personas": "Đã tạo {n} persona.",
+      "config": "Đang sinh cấu hình mô phỏng…",
+      "ready": "Sẵn sàng — kiểm tra rồi bắt đầu.",
+      "failed": "Chuẩn bị thất bại.",
+      "starting": "Đang khởi chạy mô phỏng…",
+      "started": "Đã khởi chạy mô phỏng."
+    },
     "eyebrow": "Thiết lập môi trường",
     "graphHint": "Đồ thị tri thức tiền nghiệm (từ Bước 1)."
   }
