@@ -19,7 +19,6 @@ import {
   ClockIcon,
   PlayIcon,
   ArrowLeftIcon,
-  XIcon,
   Loader2Icon,
 } from "lucide-react";
 
@@ -49,8 +48,12 @@ import {
 import { entityTypeNames, mapGraphData } from "@/lib/step1-data";
 import type { Project } from "@/lib/types";
 import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  KindBadge,
+  DetailLabel,
+  PopupCloseButton,
+} from "@/components/common/detail-popup";
 import { Textarea } from "@/components/ui/textarea";
 import { Progress } from "@/components/ui/progress";
 import { useT } from "@/lib/i18n";
@@ -776,72 +779,62 @@ function PersonaModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
       onClick={onClose}
     >
-      <Card
-        className="max-h-[80vh] w-full max-w-lg overflow-y-auto p-6"
+      <div
+        className="flex max-h-[80vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-primary/25 bg-card shadow-lg ring-1 ring-primary/10 backdrop-blur-md duration-150 animate-in fade-in slide-in-from-bottom-1"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mb-3 flex items-start justify-between gap-4">
-          <div>
-            <Badge variant="secondary" className="mb-1 font-mono text-xs">
-              {roleLabel(profile.role)}
-            </Badge>
-            <h3 className="font-heading text-lg font-bold">{profile.name}</h3>
+        {/* Header — mirrors the Step 1 detail popup */}
+        <div className="flex items-center justify-between gap-2.5 border-b border-primary/15 bg-accent/70 px-4 py-2.5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <KindBadge primary>{roleLabel(profile.role)}</KindBadge>
+            <span className="truncate font-mono text-sm font-bold tracking-tight text-primary">
+              {profile.name}
+            </span>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
-          >
-            <XIcon className="size-4" />
-          </button>
+          <PopupCloseButton onClick={onClose} label={t("step2.personas.close")} />
         </div>
-        {profile.bio && (
-          <p className="mb-3 text-sm text-muted-foreground">{profile.bio}</p>
-        )}
-        {profile.persona && (
-          <ModalBlock title={t("step2.personas.persona")}>
-            {profile.persona}
-          </ModalBlock>
-        )}
-        {profile.goals && profile.goals.length > 0 && (
-          <ModalBlock title={t("step2.personas.goals")}>
-            <ul className="list-disc space-y-1 pl-4">
-              {profile.goals.map((g, i) => (
-                <li key={i}>{g}</li>
-              ))}
-            </ul>
-          </ModalBlock>
-        )}
-        {profile.preferred_actions && profile.preferred_actions.length > 0 && (
-          <ModalBlock title={t("step2.personas.actions")}>
-            <div className="flex flex-wrap gap-1.5">
-              {profile.preferred_actions.map((a) => (
-                <Badge key={a} variant="secondary" className="font-mono text-xs">
-                  {a}
-                </Badge>
-              ))}
-            </div>
-          </ModalBlock>
-        )}
-      </Card>
-    </div>
-  );
-}
 
-function ModalBlock({
-  title,
-  children,
-}: {
-  title: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="mb-3">
-      <p className="mb-1 font-mono text-xs uppercase tracking-widest text-muted-foreground">
-        {title}
-      </p>
-      <div className="text-sm text-foreground">{children}</div>
+        <div className="flex-1 space-y-4 overflow-y-auto p-4">
+          {profile.bio && (
+            <p className="border-b border-dashed border-primary/20 pb-3 text-xs leading-relaxed text-foreground/85">
+              {profile.bio}
+            </p>
+          )}
+          {profile.persona && (
+            <div>
+              <DetailLabel>{t("step2.personas.persona")}</DetailLabel>
+              <p className="text-xs leading-relaxed text-foreground/85">
+                {profile.persona}
+              </p>
+            </div>
+          )}
+          {profile.goals && profile.goals.length > 0 && (
+            <div>
+              <DetailLabel tone="tertiary">{t("step2.personas.goals")}</DetailLabel>
+              <ul className="list-disc space-y-1 pl-4 text-xs text-foreground/85">
+                {profile.goals.map((g, i) => (
+                  <li key={i}>{g}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {profile.preferred_actions && profile.preferred_actions.length > 0 && (
+            <div>
+              <DetailLabel>{t("step2.personas.actions")}</DetailLabel>
+              <div className="flex flex-wrap gap-1.5">
+                {profile.preferred_actions.map((a) => (
+                  <span
+                    key={a}
+                    className="rounded-full border border-primary/25 bg-accent/70 px-2.5 py-0.5 font-mono text-[11px] font-medium text-accent-foreground"
+                  >
+                    {a}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

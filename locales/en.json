@@ -192,7 +192,8 @@
       "viewDetail": "View detail",
       "persona": "Persona",
       "goals": "Goals",
-      "actions": "Preferred actions"
+      "actions": "Preferred actions",
+      "close": "Close details"
     },
     "seed": {
       "title": "Initial Discussion Points",
