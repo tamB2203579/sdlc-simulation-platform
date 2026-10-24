@@ -85,7 +85,8 @@
       "completed": "Completed",
       "in_progress": "In Progress",
       "ready": "Ready",
-      "pending": "Pending"
+      "pending": "Pending",
+      "failed": "Failed"
     },
     "steps": {
       "01": {
@@ -134,7 +135,7 @@
     "legendLabel": "Entity Types",
     "emptyDefault": "No graph to display yet.",
     "refresh": "Refresh",
-    "fullscreenAria": "Fullscreen",
+    "fitViewAria": "Fit graph to view",
     "showEdgeLabels": "Show Edge Labels",
     "nodeBadge": "NODE",
     "relationBadge": "RELATION",
@@ -152,7 +153,8 @@
     "emptyHintCannot": "Generate the ontology, then build the graph.",
     "toast": {
       "noPending": "No pending project data found. Redirecting to home…",
-      "promptAiSoon": "Prompt AI assist is coming soon."
+      "promptAiSoon": "Prompt AI assist is coming soon.",
+      "proceedFailed": "Could not open the simulation session."
     },
     "log": {
       "graphLoaded": "Graph data loaded: {nodes} entities, {edges} relations.",

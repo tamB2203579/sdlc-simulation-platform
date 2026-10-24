@@ -85,7 +85,8 @@
       "completed": "Hoàn thành",
       "in_progress": "Đang chạy",
       "ready": "Sẵn sàng",
-      "pending": "Chờ xử lý"
+      "pending": "Chờ xử lý",
+      "failed": "Thất bại"
     },
     "steps": {
       "01": {
@@ -134,7 +135,7 @@
     "legendLabel": "Loại thực thể",
     "emptyDefault": "Chưa có đồ thị để hiển thị.",
     "refresh": "Làm mới",
-    "fullscreenAria": "Toàn màn hình",
+    "fitViewAria": "Thu nhỏ để xem toàn bộ đồ thị",
     "showEdgeLabels": "Hiện nhãn cạnh",
     "nodeBadge": "NÚT",
     "relationBadge": "QUAN HỆ",
@@ -152,7 +153,8 @@
     "emptyHintCannot": "Sinh Ontology trước, rồi dựng đồ thị.",
     "toast": {
       "noPending": "Không tìm thấy dữ liệu dự án đang chờ. Đang chuyển về trang chủ…",
-      "promptAiSoon": "Tính năng gợi ý AI sắp ra mắt."
+      "promptAiSoon": "Tính năng gợi ý AI sắp ra mắt.",
+      "proceedFailed": "Không thể mở phiên mô phỏng."
     },
     "log": {
       "graphLoaded": "Đã tải dữ liệu đồ thị: {nodes} thực thể, {edges} quan hệ.",
