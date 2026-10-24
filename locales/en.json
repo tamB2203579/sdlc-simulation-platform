@@ -220,7 +220,7 @@
       "prepareFailed": "Failed to prepare the simulation.",
       "saved": "Configuration saved.",
       "saveFailed": "Could not save configuration.",
-      "startPending": "Config saved. The simulation runner (Step 3) is coming soon.",
+      "startFailed": "Could not start the simulation.",
       "starting": "Starting simulation…"
     },
     "eyebrow": "Environment Setup",
