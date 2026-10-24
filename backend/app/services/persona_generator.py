@@ -191,7 +191,7 @@ PROFILE_SCHEMA: Dict[str, Any] = {
         "name", "bio", "persona", "profession", "goals",
     ],
     "properties": {
-        "name": {"type": "string", "description": "A realistic full name for this person."},
+        "name": {"type": "string", "description": "A common English given name and family name, e.g. 'James Carter' or 'Emily Turner'. No titles, honorifics, degrees or credentials (not Dr., Mr., MD, PhD or MBA), and not the role name."},
         "bio": {"type": "string", "description": "Two to four sentences: who they are and their stake in this project."},
         "persona": {
             "type": "string",
@@ -215,6 +215,24 @@ def _text(value: Any) -> str:
     if value is None or isinstance(value, dict):
         return ""
     return str(value).strip()
+
+
+# Honorific prefixes and degree/credential suffixes an LLM may bolt onto a name.
+_NAME_PREFIXES = {"dr", "prof", "mr", "ms", "mrs", "mx", "sir", "madam"}
+_NAME_SUFFIXES = {"md", "phd", "mba", "msc", "do", "dds", "dvm", "rn", "esq", "pmp", "cfa"}
+# A plain fallback name per role when the LLM gives none, so the role name is never shown as a person.
+_FALLBACK_NAMES = {"Customer": "James Carter", "BA": "Emily Turner", "Domain Expert": "Robert Hayes"}
+
+
+def _clean_name(raw: Any) -> str:
+    """A plain given + family name: drop a trailing credential clause and any honorific/degree tokens."""
+    name = _text(raw).split(",", 1)[0].strip()  # cut ", MD" / ", PhD" / ", MBA" clauses
+    words = [w for w in name.split() if w]
+    while words and words[0].lower().strip(".") in _NAME_PREFIXES:
+        words.pop(0)
+    while words and words[-1].lower().strip(".") in _NAME_SUFFIXES:
+        words.pop()
+    return " ".join(words)
 
 
 def _text_list(value: Any) -> List[str]:
@@ -414,7 +432,7 @@ def generate_role_profile(
 
 def build_profile(persona: BasePersona, data: Dict[str, Any], source: str = "llm") -> Dict[str, Any]:
     """Meeting profile of one role: who the person is plus the role framework the engine needs."""
-    name = _text(data.get("name")) or persona.display_name
+    name = _clean_name(data.get("name")) or _FALLBACK_NAMES.get(persona.role, "Alex Morgan")
     bio = _text(data.get("bio")) or f"{persona.display_name} in the requirements workshop."
     persona_text = _text(data.get("persona")) or persona.system_prompt
     user_char = bio if persona_text == bio else f"{bio} {persona_text}"
