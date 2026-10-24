@@ -48,9 +48,7 @@ import type { Project } from "@/lib/types";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Separator } from "@/components/ui/separator";
 import { Progress } from "@/components/ui/progress";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -253,6 +251,9 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
 
   const isReady = phase === "ready";
   const rounds = draft?.maxRounds ?? config?.round_config?.max_rounds ?? 0;
+  const topics = draft
+    ? draft.hotTopics.split(",").map((s) => s.trim()).filter(Boolean)
+    : [];
 
   const saveDraft = useCallback(async () => {
     if (!simId || !draft) return null;
@@ -419,38 +420,6 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
                   <SkeletonLines />
                 ) : (
                   <>
-                    {draft.posts.length === 0 && (
-                      <p className="text-sm text-muted-foreground">
-                        {t("step2.seed.empty")}
-                      </p>
-                    )}
-                    {draft.posts.map((post, i) => (
-                      <div key={post.post_id} className="space-y-1">
-                        <label className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
-                          {t("step2.seed.post", { n: i + 1 })}
-                        </label>
-                        <Textarea
-                          value={post.content}
-                          disabled={!isReady}
-                          onChange={(e) =>
-                            setDraft((d) =>
-                              d
-                                ? {
-                                    ...d,
-                                    posts: d.posts.map((x) =>
-                                      x.post_id === post.post_id
-                                        ? { ...x, content: e.target.value }
-                                        : x,
-                                    ),
-                                  }
-                                : d,
-                            )
-                          }
-                          className="min-h-20 resize-y bg-muted/40 font-mono text-sm"
-                        />
-                      </div>
-                    ))}
-                    <Separator />
                     <div className="space-y-1">
                       <label className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
                         {t("step2.seed.narrative")}
@@ -466,21 +435,26 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
                         className="min-h-16 resize-y bg-muted/40 text-sm"
                       />
                     </div>
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       <label className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
                         {t("step2.seed.topics")}
                       </label>
-                      <Input
-                        value={draft.hotTopics}
-                        disabled={!isReady}
-                        placeholder="a, b, c"
-                        onChange={(e) =>
-                          setDraft((d) =>
-                            d ? { ...d, hotTopics: e.target.value } : d,
-                          )
-                        }
-                        className="bg-muted/40 text-sm"
-                      />
+                      {topics.length ? (
+                        <div className="flex flex-wrap gap-1.5">
+                          {topics.map((topic) => (
+                            <span
+                              key={topic}
+                              className="inline-flex items-center rounded-full bg-brand-secondary/10 px-2.5 py-0.5 text-xs font-medium text-brand-secondary"
+                            >
+                              #{topic}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-sm text-muted-foreground">
+                          {t("step2.seed.noTopics")}
+                        </p>
+                      )}
                     </div>
                   </>
                 )}
