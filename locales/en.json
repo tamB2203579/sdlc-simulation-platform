@@ -221,6 +221,7 @@
       "saveFailed": "Could not save configuration.",
       "startPending": "Config saved. The simulation runner (Step 3) is coming soon."
     },
-    "eyebrow": "Environment Setup"
+    "eyebrow": "Environment Setup",
+    "graphHint": "Prior knowledge graph (from Step 1)."
   }
 }

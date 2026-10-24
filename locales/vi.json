@@ -221,6 +221,7 @@
       "saveFailed": "Không lưu được cấu hình.",
       "startPending": "Đã lưu cấu hình. Bộ chạy mô phỏng (Bước 3) sắp có."
     },
-    "eyebrow": "Thiết lập môi trường"
+    "eyebrow": "Thiết lập môi trường",
+    "graphHint": "Đồ thị tri thức tiền nghiệm (từ Bước 1)."
   }
 }

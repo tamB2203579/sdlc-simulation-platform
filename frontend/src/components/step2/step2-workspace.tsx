@@ -3,18 +3,13 @@
 /**
  * Step 2 workspace — Setup & Review (S2-05).
  *
- * On mount it creates a simulation for the project, kicks off async preparation
- * (persona personalization + config generation), and polls realtime endpoints
- * until the session is `ready`. It then renders five zones:
- *   1. Instance   — session id / status
- *   2. Personas   — the 3 agent cards (+ detail modal)
- *   3. Seed script— editable round-0 requirement posts + narrative/topics
- *   4. Estimate   — editable max rounds + estimated duration
- *   5. Proceed    — save edits and advance to Step 3 (runner lands in S2-09)
+ * Split layout (like Step 1): the prior knowledge graph on the left, the step
+ * content on the right. On mount it loads the project graph, creates a
+ * simulation, kicks off async preparation (persona personalization + config),
+ * and polls realtime endpoints until the session is `ready`.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   UsersIcon,
@@ -39,7 +34,15 @@ import {
   type SimulationConfig,
   type SimulationStatus,
 } from "@/api/simulation";
-import { SiteHeader } from "@/components/common/site-header";
+import { getProject } from "@/api/projects";
+import { getGraphData } from "@/api/graph";
+import { GraphPanel, colorForType, type GraphData } from "@/components/graph";
+import {
+  WorkspaceTopbar,
+  type WorkspaceView,
+} from "@/components/common/workspace-topbar";
+import { entityTypeNames, mapGraphData } from "@/lib/step1-data";
+import type { Project } from "@/lib/types";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -50,6 +53,7 @@ import { Progress } from "@/components/ui/progress";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
+const EMPTY_GRAPH: GraphData = { nodes: [], links: [] };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const MIN_PER_ROUND = 5;
 const MAX_PER_ROUND = 10;
@@ -77,7 +81,6 @@ function statusToPhase(status: SimulationStatus): Phase {
 }
 
 export function Step2Workspace({ projectId }: { projectId: string }) {
-  const router = useRouter();
   const { t } = useT();
 
   const [simId, setSimId] = useState<string | null>(null);
@@ -90,6 +93,11 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
   const [saving, setSaving] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
 
+  // Graph (left panel) state.
+  const [project, setProject] = useState<Project | null>(null);
+  const [graphData, setGraphData] = useState<GraphData | null>(null);
+  const [view, setView] = useState<WorkspaceView>("split");
+
   const initRef = useRef(false);
   const mountedRef = useRef(true);
   const draftInitRef = useRef(false);
@@ -100,6 +108,40 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
       mountedRef.current = false;
     };
   }, []);
+
+  // Load the project + its prior knowledge graph for the left panel.
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const p = await getProject(projectId);
+        if (active) setProject(p);
+      } catch {
+        /* ignore — graph panel shows an empty hint */
+      }
+      try {
+        const g = await getGraphData(projectId);
+        if (active) setGraphData(mapGraphData(g));
+      } catch {
+        if (active) setGraphData(EMPTY_GRAPH);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [projectId]);
+
+  const entityTypes = useMemo(() => entityTypeNames(project), [project]);
+  const colorFn = useMemo(() => colorForType(entityTypes), [entityTypes]);
+
+  const refreshGraph = useCallback(async () => {
+    try {
+      const g = await getGraphData(projectId);
+      if (mountedRef.current) setGraphData(mapGraphData(g));
+    } catch {
+      /* ignore */
+    }
+  }, [projectId]);
 
   // Seed the editable draft from the generated config, once.
   useEffect(() => {
@@ -222,220 +264,269 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
   }, [saveDraft, t]);
 
   const rounds = draft?.maxRounds ?? config?.round_config?.max_rounds ?? 0;
-  const complexity = config?.round_config?.complexity ?? null;
-  const reasoning = config?.round_config?.reasoning ?? null;
 
   return (
-    <div className="bg-app-surface flex min-h-dvh flex-col">
-      <SiteHeader />
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6">
-        {/* Header */}
-        <div className="mb-8 flex flex-wrap items-end justify-between gap-3">
-          <div className="space-y-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card/70 px-3 py-1 font-mono text-xs text-muted-foreground backdrop-blur">
-              <SparklesIcon className="size-3.5 text-brand-secondary" />
-              {t("step2.eyebrow")}
-            </span>
-            <h1 className="font-heading text-3xl font-extrabold tracking-tight">
-              <span className="text-gradient-brand">{t("step2.title")}</span>
-            </h1>
-            <p className="text-sm text-muted-foreground">{t("step2.subtitle")}</p>
-          </div>
-          <PhaseBadge phase={phase} stage={stage} t={t} />
-        </div>
+    <div className="flex min-h-dvh flex-col overflow-x-hidden bg-background">
+      <WorkspaceTopbar view={view} onViewChange={setView} />
 
-        {phase === "failed" && (
-          <Card className="mb-6 border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
-            {errorText || t("step2.toast.prepareFailed")}
-          </Card>
-        )}
-
-        {/* Zone 1 — Instance (compact: session + project; status lives in the header badge) */}
-        <p className="mb-8 font-mono text-xs text-muted-foreground">
-          {t("step2.instance.session")}:{" "}
-          <span className="text-foreground">{simId ?? "…"}</span>
-          <span className="mx-2 opacity-40">·</span>
-          {t("step2.instance.project")}:{" "}
-          <span className="text-foreground">{projectId}</span>
-        </p>
-
-        {/* Zone 2 — Personas */}
-        <SectionTitle icon={<UsersIcon className="size-4 text-brand-secondary" />}>
-          {t("step2.personas.title")}
-        </SectionTitle>
-        <div className="mb-6 grid gap-4 sm:grid-cols-3">
-          {(profiles.length ? profiles : placeholders()).map((p) => (
-            <PersonaCard
-              key={p.agent_id}
-              profile={p}
-              loading={!profiles.length}
-              onOpen={() => profiles.length && setSelected(p)}
-              detailLabel={t("step2.personas.viewDetail")}
-            />
-          ))}
-        </div>
-
-        {/* Zone 3 — Seed script */}
-        <SectionTitle icon={<FileTextIcon className="size-4 text-brand-secondary" />}>
-          {t("step2.seed.title")}
-        </SectionTitle>
-        <Card className="mb-6 flex flex-col gap-4 p-5">
-          {!draft ? (
-            <SkeletonLines />
-          ) : (
-            <>
-              {draft.posts.length === 0 && (
-                <p className="text-sm text-muted-foreground">
-                  {t("step2.seed.empty")}
-                </p>
-              )}
-              {draft.posts.map((post, i) => (
-                <div key={post.post_id} className="space-y-1">
-                  <label className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
-                    {t("step2.seed.post", { n: i + 1 })}
-                  </label>
-                  <Textarea
-                    value={post.content}
-                    disabled={!isReady}
-                    onChange={(e) =>
-                      setDraft((d) =>
-                        d
-                          ? {
-                              ...d,
-                              posts: d.posts.map((x) =>
-                                x.post_id === post.post_id
-                                  ? { ...x, content: e.target.value }
-                                  : x,
-                              ),
-                            }
-                          : d,
-                      )
-                    }
-                    className="min-h-20 resize-y bg-muted/40 font-mono text-sm"
-                  />
-                </div>
-              ))}
-              <Separator />
-              <div className="space-y-1">
-                <label className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
-                  {t("step2.seed.narrative")}
-                </label>
-                <Textarea
-                  value={draft.narrative}
-                  disabled={!isReady}
-                  onChange={(e) =>
-                    setDraft((d) => (d ? { ...d, narrative: e.target.value } : d))
-                  }
-                  className="min-h-16 resize-y bg-muted/40 text-sm"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
-                  {t("step2.seed.topics")}
-                </label>
-                <Input
-                  value={draft.hotTopics}
-                  disabled={!isReady}
-                  placeholder="a, b, c"
-                  onChange={(e) =>
-                    setDraft((d) => (d ? { ...d, hotTopics: e.target.value } : d))
-                  }
-                  className="bg-muted/40 text-sm"
-                />
-              </div>
-            </>
+      <main className="mx-auto w-full max-w-[1440px] flex-1 overflow-x-hidden p-5">
+        <div
+          className={cn(
+            "flex w-full flex-col transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-transform lg:flex-row lg:items-stretch",
+            view === "workbench"
+              ? "workspace-track-workbench"
+              : "lg:translate-x-0",
           )}
-        </Card>
-
-        {/* Zone 4 — Estimate */}
-        <SectionTitle
-          icon={<SlidersHorizontalIcon className="size-4 text-brand-secondary" />}
         >
-          {t("step2.estimate.title")}
-        </SectionTitle>
-        <Card className="mb-8 p-5">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-4">
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-brand-secondary/10 text-brand-secondary">
-                <SlidersHorizontalIcon className="size-5" />
-              </span>
-              <div className="space-y-1">
-                <label className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
-                  {t("step2.estimate.rounds")}
-                </label>
-                <div className="flex items-center gap-2">
-                  <Input
-                    type="number"
-                    min={ALLOWED_MIN_ROUNDS}
-                    max={ALLOWED_MAX_ROUNDS}
-                    value={rounds || ""}
-                    disabled={!isReady || !draft}
-                    onChange={(e) =>
-                      setDraft((d) =>
-                        d ? { ...d, maxRounds: Number(e.target.value) || 0 } : d,
-                      )
-                    }
-                    className="w-24 bg-muted/40 font-mono text-sm"
-                  />
-                  <span className="text-xs text-muted-foreground">
-                    {t("step2.estimate.allowed", {
-                      min: ALLOWED_MIN_ROUNDS,
-                      max: ALLOWED_MAX_ROUNDS,
-                    })}
+          {/* Left — prior knowledge graph */}
+          <div
+            aria-hidden={view === "workbench"}
+            className={cn(
+              "flex w-full shrink-0 flex-col transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-[width,opacity]",
+              view === "graph" && "opacity-100 lg:w-full",
+              view === "split" && "opacity-100 lg:w-[calc(60%-0.625rem)]",
+              view === "workbench" &&
+                "pointer-events-none hidden opacity-0 lg:block lg:w-[calc(60%-0.625rem)] lg:opacity-100",
+            )}
+          >
+            <GraphPanel
+              graph={graphData ?? EMPTY_GRAPH}
+              legendTypes={entityTypes}
+              colorForType={colorFn}
+              onRefresh={refreshGraph}
+              emptyHint={t("step2.graphHint")}
+              loading={graphData === null}
+              className="min-h-[640px] flex-1"
+            />
+          </div>
+
+          {/* Right — Step 2 content */}
+          <div
+            aria-hidden={view === "graph"}
+            className={cn(
+              "flex w-full shrink-0 flex-col transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-[width,opacity,margin]",
+              view === "graph" &&
+                "pointer-events-none hidden opacity-0 lg:ml-5 lg:block lg:w-[calc(40%-0.625rem)] lg:opacity-100",
+              view === "split" &&
+                "mt-5 opacity-100 lg:mt-0 lg:ml-5 lg:w-[calc(40%-0.625rem)]",
+              view === "workbench" && "mt-0 opacity-100 lg:ml-5 lg:w-full",
+            )}
+          >
+            <div className="flex w-full flex-col">
+              {/* Header */}
+              <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+                <div className="space-y-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card/70 px-3 py-1 font-mono text-xs text-muted-foreground backdrop-blur">
+                    <SparklesIcon className="size-3.5 text-brand-secondary" />
+                    {t("step2.eyebrow")}
                   </span>
+                  <h1 className="font-heading text-2xl font-extrabold tracking-tight">
+                    <span className="text-gradient-brand">{t("step2.title")}</span>
+                  </h1>
+                  <p className="text-sm text-muted-foreground">
+                    {t("step2.subtitle")}
+                  </p>
                 </div>
+                <PhaseBadge phase={phase} stage={stage} t={t} />
               </div>
-            </div>
-            <div className="flex items-center gap-3 rounded-xl border border-brand-secondary/20 bg-brand-secondary/5 px-4 py-3">
-              <ClockIcon className="size-5 text-brand-secondary" />
-              <div>
-                <p className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
-                  {t("step2.estimate.durationLabel")}
-                </p>
-                <p className="font-heading text-lg font-bold text-foreground">
-                  {t("step2.estimate.duration", {
-                    min: rounds * MIN_PER_ROUND,
-                    max: rounds * MAX_PER_ROUND,
-                  })}
-                </p>
+
+              {phase === "failed" && (
+                <Card className="mb-6 border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
+                  {errorText || t("step2.toast.prepareFailed")}
+                </Card>
+              )}
+
+              {/* Instance (compact) */}
+              <p className="mb-6 font-mono text-xs text-muted-foreground">
+                {t("step2.instance.session")}:{" "}
+                <span className="text-foreground">{simId ?? "…"}</span>
+                <span className="mx-2 opacity-40">·</span>
+                {t("step2.instance.project")}:{" "}
+                <span className="text-foreground">{projectId}</span>
+              </p>
+
+              {/* Personas */}
+              <SectionTitle icon={<UsersIcon className="size-4 text-brand-secondary" />}>
+                {t("step2.personas.title")}
+              </SectionTitle>
+              <div className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                {(profiles.length ? profiles : placeholders()).map((p) => (
+                  <PersonaCard
+                    key={p.agent_id}
+                    profile={p}
+                    loading={!profiles.length}
+                    onOpen={() => profiles.length && setSelected(p)}
+                    detailLabel={t("step2.personas.viewDetail")}
+                  />
+                ))}
+              </div>
+
+              {/* Seed script */}
+              <SectionTitle icon={<FileTextIcon className="size-4 text-brand-secondary" />}>
+                {t("step2.seed.title")}
+              </SectionTitle>
+              <Card className="mb-6 flex flex-col gap-4 p-5">
+                {!draft ? (
+                  <SkeletonLines />
+                ) : (
+                  <>
+                    {draft.posts.length === 0 && (
+                      <p className="text-sm text-muted-foreground">
+                        {t("step2.seed.empty")}
+                      </p>
+                    )}
+                    {draft.posts.map((post, i) => (
+                      <div key={post.post_id} className="space-y-1">
+                        <label className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
+                          {t("step2.seed.post", { n: i + 1 })}
+                        </label>
+                        <Textarea
+                          value={post.content}
+                          disabled={!isReady}
+                          onChange={(e) =>
+                            setDraft((d) =>
+                              d
+                                ? {
+                                    ...d,
+                                    posts: d.posts.map((x) =>
+                                      x.post_id === post.post_id
+                                        ? { ...x, content: e.target.value }
+                                        : x,
+                                    ),
+                                  }
+                                : d,
+                            )
+                          }
+                          className="min-h-20 resize-y bg-muted/40 font-mono text-sm"
+                        />
+                      </div>
+                    ))}
+                    <Separator />
+                    <div className="space-y-1">
+                      <label className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
+                        {t("step2.seed.narrative")}
+                      </label>
+                      <Textarea
+                        value={draft.narrative}
+                        disabled={!isReady}
+                        onChange={(e) =>
+                          setDraft((d) =>
+                            d ? { ...d, narrative: e.target.value } : d,
+                          )
+                        }
+                        className="min-h-16 resize-y bg-muted/40 text-sm"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
+                        {t("step2.seed.topics")}
+                      </label>
+                      <Input
+                        value={draft.hotTopics}
+                        disabled={!isReady}
+                        placeholder="a, b, c"
+                        onChange={(e) =>
+                          setDraft((d) =>
+                            d ? { ...d, hotTopics: e.target.value } : d,
+                          )
+                        }
+                        className="bg-muted/40 text-sm"
+                      />
+                    </div>
+                  </>
+                )}
+              </Card>
+
+              {/* Estimate */}
+              <SectionTitle
+                icon={<SlidersHorizontalIcon className="size-4 text-brand-secondary" />}
+              >
+                {t("step2.estimate.title")}
+              </SectionTitle>
+              <Card className="mb-6 p-5">
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-center gap-4">
+                    <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-brand-secondary/10 text-brand-secondary">
+                      <SlidersHorizontalIcon className="size-5" />
+                    </span>
+                    <div className="space-y-1">
+                      <label className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
+                        {t("step2.estimate.rounds")}
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <Input
+                          type="number"
+                          min={ALLOWED_MIN_ROUNDS}
+                          max={ALLOWED_MAX_ROUNDS}
+                          value={rounds || ""}
+                          disabled={!isReady || !draft}
+                          onChange={(e) =>
+                            setDraft((d) =>
+                              d
+                                ? { ...d, maxRounds: Number(e.target.value) || 0 }
+                                : d,
+                            )
+                          }
+                          className="w-24 bg-muted/40 font-mono text-sm"
+                        />
+                        <span className="text-xs text-muted-foreground">
+                          {t("step2.estimate.allowed", {
+                            min: ALLOWED_MIN_ROUNDS,
+                            max: ALLOWED_MAX_ROUNDS,
+                          })}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3 rounded-xl border border-brand-secondary/20 bg-brand-secondary/5 px-4 py-3">
+                    <ClockIcon className="size-5 text-brand-secondary" />
+                    <div>
+                      <p className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
+                        {t("step2.estimate.durationLabel")}
+                      </p>
+                      <p className="font-heading text-lg font-bold text-foreground">
+                        {t("step2.estimate.duration", {
+                          min: rounds * MIN_PER_ROUND,
+                          max: rounds * MAX_PER_ROUND,
+                        })}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </Card>
+
+              {/* Actions */}
+              <div className="flex flex-wrap justify-end gap-3">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={!isReady || saving || !draft}
+                  onClick={handleSave}
+                >
+                  <SaveIcon className="size-4" />
+                  {t("step2.actions.save")}
+                </Button>
+                <Button
+                  type="button"
+                  disabled={!isReady || saving}
+                  onClick={handleStart}
+                  className="bg-gradient-brand text-white"
+                >
+                  {saving ? (
+                    <Loader2Icon className="size-4 animate-spin" />
+                  ) : (
+                    <PlayIcon className="size-4" />
+                  )}
+                  {t("step2.actions.start")}
+                </Button>
               </div>
             </div>
           </div>
-        </Card>
-
-        {/* Zone 5 — Actions */}
-        <div className="flex flex-wrap justify-end gap-3">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={!isReady || saving || !draft}
-            onClick={handleSave}
-          >
-            <SaveIcon className="size-4" />
-            {t("step2.actions.save")}
-          </Button>
-          <Button
-            type="button"
-            disabled={!isReady || saving}
-            onClick={handleStart}
-            className="bg-gradient-brand text-white"
-          >
-            {saving ? (
-              <Loader2Icon className="size-4 animate-spin" />
-            ) : (
-              <PlayIcon className="size-4" />
-            )}
-            {t("step2.actions.start")}
-          </Button>
         </div>
       </main>
 
       {selected && (
-        <PersonaModal
-          profile={selected}
-          onClose={() => setSelected(null)}
-          t={t}
-        />
+        <PersonaModal profile={selected} onClose={() => setSelected(null)} t={t} />
       )}
     </div>
   );
