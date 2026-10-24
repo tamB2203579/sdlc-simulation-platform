@@ -7,15 +7,18 @@
  * phase can relabel the same panel (ontology topology, temporal memory, …).
  */
 
-import { useMemo, useState } from "react";
-import { Loader2, Maximize2, RefreshCw, Share2 } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { Loader2, RefreshCw, Scan, Share2 } from "lucide-react";
 import {
   ConnectionPill,
   DetailLabel,
   KindBadge,
   PopupCloseButton,
 } from "@/components/common/detail-popup";
-import { ForceGraph } from "@/components/graph/force-graph";
+import {
+  ForceGraph,
+  type ForceGraphHandle,
+} from "@/components/graph/force-graph";
 import type {
   GraphColorFn,
   GraphData,
@@ -60,6 +63,7 @@ export function GraphPanel({
 }: GraphPanelProps) {
   const { t } = useT();
   const isEmpty = graph.nodes.length === 0;
+  const graphRef = useRef<ForceGraphHandle>(null);
   const [showEdgeLabels, setShowEdgeLabels] = useState(true);
   const [selectedItem, setSelectedItem] = useState<SelectedGraphItem | null>(
     null,
@@ -117,10 +121,12 @@ export function GraphPanel({
           )}
           <button
             type="button"
-            aria-label={t("graphPanel.fullscreenAria")}
-            className="inline-flex size-8 items-center justify-center rounded-lg border border-border bg-background text-foreground/80 transition-colors hover:bg-muted"
+            onClick={() => graphRef.current?.fitView()}
+            disabled={isEmpty}
+            aria-label={t("graphPanel.fitViewAria")}
+            className="inline-flex size-8 items-center justify-center rounded-lg border border-border bg-background text-foreground/80 transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
           >
-            <Maximize2 className="size-3.5" aria-hidden />
+            <Scan className="size-3.5" aria-hidden />
           </button>
         </div>
       </div>
@@ -128,6 +134,7 @@ export function GraphPanel({
       {/* Canvas */}
       <div className="graph-dotgrid relative min-h-0 flex-1 overflow-hidden">
         <ForceGraph
+          ref={graphRef}
           nodes={graph.nodes}
           links={graph.links}
           colorForType={colorForType}
@@ -173,7 +180,7 @@ export function GraphPanel({
         {/* Legend: only displayed once the prior knowledge graph has been built (top 5 entity types) */}
         {!isEmpty && topLegendTypes.length > 0 && (
           <div className="absolute bottom-5 left-5 max-w-[calc(100%-2.5rem)] rounded-xl border border-border/80 bg-card/95 px-4 py-3 shadow-md ring-1 ring-foreground/5 backdrop-blur-md">
-            <p className="mb-2.5 border-b border-border/60 pb-1.5 font-mono text-xs font-semibold tracking-wider text-primary">
+            <p className="mb-2 font-mono text-[10px] font-semibold tracking-wider text-primary">
               {(legendLabel ?? t("graphPanel.legendLabel")).toUpperCase()}
             </p>
             <ul className="grid grid-cols-2 gap-x-5 gap-y-2 sm:grid-cols-3">
@@ -181,10 +188,10 @@ export function GraphPanel({
                 <li
                   key={type}
                   title={type}
-                  className="flex items-center gap-2.5 text-xs"
+                  className="flex items-center gap-2 text-[11px]"
                 >
                   <span
-                    className="size-2.5 shrink-0 rounded-full shadow-2xs"
+                    className="size-2 shrink-0 rounded-full shadow-2xs"
                     style={{ backgroundColor: colorForType(type) }}
                     aria-hidden
                   />

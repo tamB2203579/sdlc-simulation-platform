@@ -11,7 +11,15 @@
  * the meaning for assistive tech).
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   forceCenter,
   forceCollide,
@@ -23,7 +31,12 @@ import {
   type Simulation,
 } from "d3-force";
 import { select } from "d3-selection";
-import { zoom, zoomIdentity, type ZoomTransform } from "d3-zoom";
+import {
+  zoom,
+  zoomIdentity,
+  type ZoomBehavior,
+  type ZoomTransform,
+} from "d3-zoom";
 import type { GraphColorFn, GraphLink, GraphNode } from "@/components/graph/types";
 
 const NODE_RADIUS = 13;
@@ -52,20 +65,33 @@ function endpoint(value: string | GraphNode): GraphNode {
   return typeof value === "string" ? ({ id: value } as GraphNode) : value;
 }
 
-export function ForceGraph({
-  nodes,
-  links,
-  colorForType,
-  showEdgeLabels = true,
-  selectedNodeId,
-  selectedLinkId,
-  onSelectNode,
-  onSelectLink,
-  onClearSelection,
-  className,
-}: ForceGraphProps) {
+/** Imperative API exposed to parents (e.g. a "fit to view" button). */
+export interface ForceGraphHandle {
+  /** Pan/zoom so every node and edge fits within the viewport. */
+  fitView: () => void;
+}
+
+export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
+  function ForceGraph(
+    {
+      nodes,
+      links,
+      colorForType,
+      showEdgeLabels = true,
+      selectedNodeId,
+      selectedLinkId,
+      onSelectNode,
+      onSelectLink,
+      onClearSelection,
+      className,
+    },
+    ref,
+  ) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const simRef = useRef<Simulation<GraphNode, ProcessedLink> | null>(null);
+  const zoomRef = useRef<ZoomBehavior<SVGSVGElement, unknown> | null>(null);
+  const transformRef = useRef<ZoomTransform>(zoomIdentity);
+  const fitAnimRef = useRef<number | null>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [, forceTick] = useState(0);
   const [transform, setTransform] = useState<ZoomTransform>(zoomIdentity);
@@ -153,12 +179,87 @@ export function ForceGraph({
     const behavior = zoom<SVGSVGElement, unknown>()
       .scaleExtent([0.2, 3.5])
       .filter((event) => !(event.target as Element).closest("[data-node]"))
-      .on("zoom", (event) => setTransform(event.transform));
+      .on("zoom", (event) => {
+        transformRef.current = event.transform;
+        setTransform(event.transform);
+      });
+    zoomRef.current = behavior;
     select(svg).call(behavior);
     return () => {
       select(svg).on(".zoom", null);
+      zoomRef.current = null;
     };
   }, []);
+
+  // Cancel any in-flight fit animation when the component unmounts.
+  useEffect(() => {
+    return () => {
+      if (fitAnimRef.current !== null) cancelAnimationFrame(fitAnimRef.current);
+    };
+  }, []);
+
+  // Pan/zoom so the whole graph (every node and edge) fits in the viewport,
+  // gliding there over ~0.6s instead of snapping.
+  const fitView = useCallback(() => {
+    const svg = svgRef.current;
+    const behavior = zoomRef.current;
+    if (!svg || !behavior || !size.width || !size.height) return;
+
+    const xs: number[] = [];
+    const ys: number[] = [];
+    for (const n of data.nodes) {
+      if (n.x == null || n.y == null) continue;
+      xs.push(n.x);
+      ys.push(n.y);
+    }
+    if (xs.length === 0) return;
+
+    const minX = Math.min(...xs);
+    const maxX = Math.max(...xs);
+    const minY = Math.min(...ys);
+    const maxY = Math.max(...ys);
+    const graphW = Math.max(maxX - minX, 1);
+    const graphH = Math.max(maxY - minY, 1);
+
+    const pad = NODE_RADIUS + 60;
+    const k = Math.max(
+      0.2,
+      Math.min(
+        3.5,
+        (size.width - pad * 2) / graphW,
+        (size.height - pad * 2) / graphH,
+      ),
+    );
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2;
+    const target = {
+      k,
+      x: size.width / 2 - k * cx,
+      y: size.height / 2 - k * cy,
+    };
+
+    const start = transformRef.current;
+    const duration = 600;
+    const t0 = performance.now();
+    const easeOutCubic = (p: number) => 1 - Math.pow(1 - p, 3);
+    if (fitAnimRef.current !== null) cancelAnimationFrame(fitAnimRef.current);
+
+    const step = (now: number) => {
+      const p = Math.min(1, (now - t0) / duration);
+      const e = easeOutCubic(p);
+      const next = zoomIdentity
+        .translate(
+          start.x + (target.x - start.x) * e,
+          start.y + (target.y - start.y) * e,
+        )
+        .scale(start.k + (target.k - start.k) * e);
+      select(svg).call(behavior.transform, next);
+      fitAnimRef.current = p < 1 ? requestAnimationFrame(step) : null;
+    };
+    fitAnimRef.current = requestAnimationFrame(step);
+  }, [data.nodes, size.width, size.height]);
+
+  useImperativeHandle(ref, () => ({ fitView }), [fitView]);
 
   // Convert a pointer event into graph-space coordinates (undo zoom + pan).
   function toGraphPoint(clientX: number, clientY: number) {
@@ -377,4 +478,5 @@ export function ForceGraph({
       </g>
     </svg>
   );
-}
+  },
+);
