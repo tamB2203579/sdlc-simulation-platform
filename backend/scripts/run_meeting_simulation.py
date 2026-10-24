@@ -16,7 +16,6 @@ sys.path.insert(0, BACKEND_DIR)
 
 from app.models.simulation_model import SimulationManager
 from app.services.meeting.engine import run_meeting
-from app.services.meeting.oasis_logs import use_simulation_log_dir
 from app.services.meeting.run_state import RunStatus, RunStore
 
 
@@ -33,7 +32,6 @@ def main() -> int:
     args = parser.parse_args()
 
     store = RunStore(SimulationManager.sim_dir(args.simulation_id))
-    use_simulation_log_dir(store.oasis_log_dir)
 
     def request_stop(signum, frame):
         store.request_stop()

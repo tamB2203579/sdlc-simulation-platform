@@ -9,7 +9,7 @@ import os
 import random
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.services.meeting import oasis_logs  # noqa: F401  must precede the oasis imports
+from app.services.meeting.oasis_logs import use_simulation_log_dir
 import oasis
 from oasis import AgentGraph, LLMAction, ManualAction
 
@@ -189,6 +189,7 @@ class MeetingRun:
         if config is None:
             raise ValueError(f"Simulation config not found: {self.simulation_id}")
         profiles = SimulationManager.get_agents(self.simulation_id)
+        use_simulation_log_dir(self.store.oasis_log_dir)
 
         if os.path.exists(self.store.db_path):
             os.remove(self.store.db_path)
