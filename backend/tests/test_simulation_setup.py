@@ -1042,3 +1042,51 @@ def test_prepare_is_idempotent_when_ready(prepare_client):
 def test_profiles_404_before_generation(prepare_client):
     sim_id = SimulationManager.create_simulation(project_id="proj_demo").simulation_id
     assert prepare_client.get(f"/api/simulation/{sim_id}/profiles").status_code == 404
+
+
+# ---- Meeting control & monitoring API ----
+
+def test_run_status_404_before_any_run(session_client):
+    """A simulation that has never run has no run state to report."""
+    sim_id = SimulationManager.create_simulation(project_id="proj_abcdef123456").simulation_id
+    assert session_client.get(f"/api/simulation/{sim_id}/run-status").status_code == 404
+    assert session_client.get("/api/simulation/not-a-valid-id/run-status").status_code == 404
+
+
+def test_run_status_reports_saved_progress(session_client):
+    """run-status reflects the persisted RunState and whether a process is alive here."""
+    sim_id = SimulationManager.create_simulation(project_id="proj_abcdef123456").simulation_id
+    RunStore(SimulationManager.sim_dir(sim_id)).save_state(
+        RunState(sim_id, status=RunStatus.RUNNING, total_rounds=7, current_round=3, utterance_count=12)
+    )
+
+    data = session_client.get(f"/api/simulation/{sim_id}/run-status").get_json()["data"]
+    assert data["status"] == "running"
+    assert data["current_round"] == 3 and data["total_rounds"] == 7
+    assert data["utterance_count"] == 12 and data["process_alive"] is False
+
+
+def test_events_stream_with_cursor(session_client):
+    """Events are returned oldest-first and the cursor advances past what was seen."""
+    sim_id = SimulationManager.create_simulation(project_id="proj_abcdef123456").simulation_id
+    store = RunStore(SimulationManager.sim_dir(sim_id))
+    store.append_event("round_started", round=1)
+    store.append_event("utterance", speaker="Lan")
+
+    first = session_client.get(f"/api/simulation/{sim_id}/events").get_json()["data"]
+    assert [e["event"] for e in first["events"]] == ["round_started", "utterance"]
+    assert first["next_after"] == 2
+
+    store.append_event("round_started", round=2)
+    more = session_client.get(f"/api/simulation/{sim_id}/events?after=2").get_json()["data"]
+    assert [e["event"] for e in more["events"]] == ["round_started"]
+    assert more["next_after"] == 3
+
+
+def test_stop_invalid_and_not_running(session_client):
+    """Stopping needs a valid, existing simulation and only works while one is running."""
+    assert session_client.post("/api/simulation/not-a-valid-id/stop").status_code == 404
+    assert session_client.post("/api/simulation/sim_000000000000/stop").status_code == 404
+
+    sim_id = SimulationManager.create_simulation(project_id="proj_abcdef123456").simulation_id
+    assert session_client.post(f"/api/simulation/{sim_id}/stop").status_code == 409
