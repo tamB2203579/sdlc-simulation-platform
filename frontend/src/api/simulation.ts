@@ -40,6 +40,8 @@ export interface SimulationState {
   error: string | null;
   has_config?: boolean;
   has_profiles?: boolean;
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface AgentProfile {
@@ -112,6 +114,11 @@ export interface PrepareResponse {
   task_id: string | null;
   already_prepared: boolean;
   status: string;
+}
+
+/** All persisted sessions, newest first — used to resume one instead of creating duplicates. */
+export function listSimulations(): Promise<SimulationState[]> {
+  return apiData<SimulationState[]>("/api/simulation/list");
 }
 
 export function createSimulation(
