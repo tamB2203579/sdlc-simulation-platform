@@ -250,7 +250,6 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
 
   const isReady = phase === "ready";
   const rounds = draft?.maxRounds ?? config?.round_config?.max_rounds ?? 0;
-  const complexity = config?.round_config?.complexity ?? null;
 
   const saveDraft = useCallback(async () => {
     if (!simId || !draft) return null;
@@ -495,13 +494,24 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
               >
                 {t("step2.estimate.title")}
               </SectionTitle>
-              <Card className="mb-6 space-y-3 p-5">
+              <Card className="mb-6 space-y-2.5 p-4">
                 <div className="flex items-end justify-between">
-                  <label className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
-                    {t("step2.estimate.rounds")}
-                  </label>
+                  <div className="space-y-1">
+                    <label className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
+                      {t("step2.estimate.rounds")}
+                    </label>
+                    <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <ClockIcon className="size-3.5" />
+                      <span className="font-medium text-foreground">
+                        {t("step2.estimate.duration", {
+                          min: rounds * MIN_PER_ROUND,
+                          max: rounds * MAX_PER_ROUND,
+                        })}
+                      </span>
+                    </p>
+                  </div>
                   <span className="flex items-baseline gap-1">
-                    <span className="font-heading text-2xl font-bold text-foreground">
+                    <span className="font-heading text-xl font-bold text-foreground">
                       {rounds || "–"}
                     </span>
                     <span className="text-xs text-muted-foreground">
@@ -523,34 +533,10 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
                   style={{ accentColor: "var(--brand-secondary)" }}
                   className="w-full cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                 />
-                <div className="flex items-center justify-between font-mono text-[11px] text-muted-foreground">
+                <div className="flex items-center justify-between font-mono text-sm text-muted-foreground">
                   <span>{ALLOWED_MIN_ROUNDS}</span>
-                  {complexity && (
-                    <span
-                      className={cn(
-                        "rounded-full px-2 py-0.5",
-                        complexityStyle(complexity),
-                      )}
-                    >
-                      {t("step2.estimate.complexity")}: {complexity}
-                    </span>
-                  )}
                   <span>{ALLOWED_MAX_ROUNDS}</span>
                 </div>
-                <p className="text-xs text-muted-foreground">
-                  {t("step2.estimate.suggestHint")}
-                </p>
-                <Separator />
-                <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <ClockIcon className="size-3.5" />
-                  {t("step2.estimate.durationLabel")}:{" "}
-                  <span className="font-medium text-foreground">
-                    {t("step2.estimate.duration", {
-                      min: rounds * MIN_PER_ROUND,
-                      max: rounds * MAX_PER_ROUND,
-                    })}
-                  </span>
-                </p>
               </Card>
 
               {/* Action */}
@@ -608,18 +594,6 @@ function roleStyle(role: string): { chip: string; strip: string; avatar: string 
         strip: "bg-muted-foreground",
         avatar: "bg-muted text-muted-foreground",
       };
-  }
-}
-
-/** Complexity badge colors: low=green, medium=cyan, high=amber. */
-function complexityStyle(c: string): string {
-  switch (c.toLowerCase()) {
-    case "low":
-      return "bg-brand-tertiary/15 text-brand-tertiary";
-    case "high":
-      return "bg-amber-500/15 text-amber-600 dark:text-amber-400";
-    default:
-      return "bg-brand-secondary/15 text-brand-secondary";
   }
 }
 
