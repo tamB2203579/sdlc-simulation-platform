@@ -204,14 +204,14 @@
     },
     "estimate": {
       "title": "Ước tính số vòng & thời lượng",
-      "rounds": "Số vòng ước tính",
+      "rounds": "Cấu hình số vòng mô phỏng",
       "duration": "~{minutes} phút",
       "allowed": "trong {min}–{max} cho phép",
       "durationLabel": "Thời lượng ước tính",
       "roundsUnit": "vòng",
       "why": "Lý do",
       "complexity": "Độ phức tạp",
-      "suggested": "Hệ thống đề xuất",
+      "recommended": "(khuyến nghị)",
       "suggestNote": "Số vòng này do hệ thống đề xuất từ đề bài của bạn — kéo thanh trượt để điều chỉnh."
     },
     "actions": {

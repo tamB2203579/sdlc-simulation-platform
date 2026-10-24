@@ -204,14 +204,14 @@
     },
     "estimate": {
       "title": "Estimated Rounds & Time",
-      "rounds": "Estimated rounds",
+      "rounds": "Simulation Rounds Config",
       "duration": "~{minutes} min",
       "allowed": "of {min}–{max} allowed",
       "durationLabel": "Estimated duration",
       "roundsUnit": "rounds",
       "why": "Why",
       "complexity": "Complexity",
-      "suggested": "System suggested",
+      "recommended": "(recommended)",
       "suggestNote": "The system suggested this from your brief - drag the slider to adjust."
     },
     "actions": {
