@@ -24,16 +24,13 @@ import {
 } from "@/api/graph";
 import { createProject, getProject } from "@/api/projects";
 import { useProjectStore } from "@/stores/project-store";
-import { GraphPanel, colorForType, type GraphData } from "@/components/graph";
+import { colorForType, type GraphData } from "@/components/graph";
+import { type LogLine } from "@/components/common/system-dashboard";
+import { WorkspaceLayout } from "@/components/common/workspace-layout";
 import {
-  SystemDashboard,
-  type LogLine,
-} from "@/components/common/system-dashboard";
-import { PhaseStepper, type BuildState } from "@/components/step1/phase-stepper";
-import {
-  WorkspaceTopbar,
-  type WorkspaceView,
-} from "@/components/common/workspace-topbar";
+  KnowledgeBasePanel,
+  type BuildState,
+} from "@/components/step1/knowledge-base-panel";
 import {
   entityTypeNames,
   graphStats,
@@ -41,9 +38,9 @@ import {
   phaseSteps,
   relationTypeNames,
 } from "@/lib/step1-data";
+import { openSimulation } from "@/lib/open-simulation";
 import type { Project } from "@/lib/types";
 import { useT } from "@/lib/i18n";
-import { cn } from "@/lib/utils";
 
 const EMPTY_GRAPH: GraphData = { nodes: [], links: [] };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -72,7 +69,6 @@ export function Step1Workspace({
   const [currentId, setCurrentId] = useState(initialProjectId);
   const [project, setProject] = useState<Project | null>(null);
   const [graphData, setGraphData] = useState<GraphData | null>(null);
-  const [view, setView] = useState<WorkspaceView>("split");
   const [logs, setLogs] = useState<LogLine[]>([]);
 
   const [isGeneratingOntology, setIsGeneratingOntology] = useState(
@@ -81,6 +77,7 @@ export function Step1Workspace({
   const [buildState, setBuildState] = useState<BuildState>("idle");
   const [buildProgress, setBuildProgress] = useState(0);
   const [buildMessage, setBuildMessage] = useState("");
+  const [proceeding, setProceeding] = useState(false);
   const buildingRef = useRef(false);
   const initTriggeredRef = useRef(false);
   const mountedRef = useRef(true);
@@ -363,11 +360,21 @@ export function Step1Workspace({
     await loadGraph(activeProjectId);
   }, [currentId, loadGraph, project?.project_id]);
 
-  function handleProceed() {
+  async function handleProceed() {
     const id = project?.project_id || currentId;
-    if (!id || id === "new") return;
+    if (!id || id === "new" || proceeding) return;
+    setProceeding(true);
     appendLog("info", t("workspace.log.proceeding"));
-    router.push(`/project/${id}/step-2`);
+    try {
+      // Resume the project's usable session; create one only when none is left.
+      const sim = await openSimulation(id, project?.graph_id ?? null);
+      router.push(`/simulation/${sim.simulation_id}`);
+    } catch (error) {
+      const msg = errorMessage(error, t("workspace.toast.proceedFailed"));
+      toast.error(msg);
+      appendLog("warn", msg);
+      setProceeding(false);
+    }
   }
 
   const emptyHint = canBuild
@@ -375,74 +382,32 @@ export function Step1Workspace({
     : t("workspace.emptyHintCannot");
 
   return (
-    <div className="flex min-h-dvh flex-col bg-background overflow-x-hidden">
-      <WorkspaceTopbar view={view} onViewChange={setView} />
-
-      <main className="mx-auto w-full max-w-[1440px] flex-1 p-5 overflow-x-hidden">
-        {/* Sliding layout track: handles push transitions across Graph / Split / Workbench */}
-        <div
-          className={cn(
-            "flex w-full flex-col lg:flex-row lg:items-stretch transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-transform",
-            view === "workbench"
-              ? "workspace-track-workbench"
-              : "lg:translate-x-0",
-          )}
-        >
-          {/* Left Column: Graph Panel (pushes in from the left, pushes out to the left) */}
-          <div
-            aria-hidden={view === "workbench"}
-            className={cn(
-              "w-full shrink-0 flex flex-col transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-[width,opacity]",
-              view === "graph" && "lg:w-full opacity-100",
-              view === "split" && "lg:w-[calc(60%-0.625rem)] opacity-100",
-              view === "workbench" &&
-                "pointer-events-none opacity-0 lg:opacity-100 lg:w-[calc(60%-0.625rem)] hidden lg:block",
-            )}
-          >
-            <GraphPanel
-              graph={graphData ?? EMPTY_GRAPH}
-              legendTypes={entityTypes}
-              colorForType={colorFn}
-              onRefresh={refreshGraph}
-              emptyHint={emptyHint}
-              loading={isGeneratingOntology || buildState === "building"}
-              className="flex-1 min-h-[640px]"
-            />
-          </div>
-
-          {/* Right Column: Workbench (pushes in from the right edge, pushes out to the right) */}
-          <div
-            aria-hidden={view === "graph"}
-            className={cn(
-              "w-full shrink-0 flex flex-col transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-[width,opacity,margin]",
-              view === "graph" &&
-                "pointer-events-none opacity-0 lg:opacity-100 lg:ml-5 lg:w-[calc(40%-0.625rem)] hidden lg:block",
-              view === "split" &&
-                "mt-5 opacity-100 lg:mt-0 lg:ml-5 lg:w-[calc(40%-0.625rem)]",
-              view === "workbench" &&
-                "mt-0 opacity-100 lg:ml-5 lg:w-full",
-            )}
-          >
-            <div className="flex w-full flex-col gap-5">
-              <PhaseStepper
-                steps={steps}
-                ontology={project?.ontology}
-                entityTypes={entityTypes}
-                relationTypes={relationTypes}
-                stats={stats}
-                isGeneratingOntology={isGeneratingOntology}
-                buildState={buildState}
-                buildProgress={buildProgress}
-                buildMessage={buildMessage}
-                canBuild={canBuild}
-                onBuild={() => handleBuild()}
-                onProceed={handleProceed}
-              />
-              <SystemDashboard logs={logs} onClear={() => setLogs([])} />
-            </div>
-          </div>
-        </div>
-      </main>
-    </div>
+    <WorkspaceLayout
+      graph={graphData ?? EMPTY_GRAPH}
+      legendTypes={entityTypes}
+      colorForType={colorFn}
+      onRefreshGraph={refreshGraph}
+      graphEmptyHint={emptyHint}
+      graphLoading={isGeneratingOntology || buildState === "building"}
+      logs={logs}
+      onClearLogs={() => setLogs([])}
+      rightPanel={
+        <KnowledgeBasePanel
+          steps={steps}
+          ontology={project?.ontology}
+          entityTypes={entityTypes}
+          relationTypes={relationTypes}
+          stats={stats}
+          isGeneratingOntology={isGeneratingOntology}
+          buildState={buildState}
+          buildProgress={buildProgress}
+          buildMessage={buildMessage}
+          canBuild={canBuild}
+          onBuild={() => handleBuild()}
+          onProceed={handleProceed}
+          proceeding={proceeding}
+        />
+      }
+    />
   );
 }
