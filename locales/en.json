@@ -211,7 +211,7 @@
       "roundsUnit": "rounds",
       "why": "Why",
       "complexity": "Complexity",
-      "recommended": "(recommended)",
+      "recommended": "Recommended",
       "suggestNote": "The system suggested this from your brief - drag the slider to adjust."
     },
     "actions": {
