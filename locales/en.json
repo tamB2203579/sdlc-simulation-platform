@@ -199,7 +199,8 @@
       "empty": "No seed posts generated.",
       "post": "Seed post {n}",
       "narrative": "Narrative direction",
-      "topics": "Hot topics"
+      "topics": "Hot topics",
+      "noTopics": "No hot topics."
     },
     "estimate": {
       "title": "Estimated Rounds & Time",
@@ -211,7 +212,7 @@
       "why": "Why",
       "complexity": "Complexity",
       "suggested": "System suggested",
-      "suggestNote": "The system suggested this from your brief — drag the slider to adjust."
+      "suggestNote": "The system suggested this from your brief - drag the slider to adjust."
     },
     "actions": {
       "save": "Save changes",

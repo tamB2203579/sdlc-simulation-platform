@@ -199,7 +199,8 @@
       "empty": "Chưa có bài mồi nào.",
       "post": "Bài mồi {n}",
       "narrative": "Định hướng nội dung",
-      "topics": "Chủ đề nóng"
+      "topics": "Chủ đề nóng",
+      "noTopics": "Không có chủ đề nóng."
     },
     "estimate": {
       "title": "Ước tính số vòng & thời lượng",
