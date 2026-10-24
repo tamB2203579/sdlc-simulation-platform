@@ -607,6 +607,11 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
 
 /* ----------------------------- small helpers ----------------------------- */
 
+/** Full display name for a role; the backend uses the short "BA" code. */
+function roleLabel(role: string): string {
+  return role === "BA" ? "Business Analyst" : role;
+}
+
 /** Per-role accent classes (full class names so Tailwind JIT keeps them). */
 function roleStyle(role: string): { chip: string; strip: string; avatar: string } {
   switch (role) {
@@ -741,7 +746,7 @@ function PersonaCard({
               style.chip,
             )}
           >
-            {profile.role}
+            {roleLabel(profile.role)}
           </span>
         </div>
       </div>
@@ -778,7 +783,7 @@ function PersonaModal({
         <div className="mb-3 flex items-start justify-between gap-4">
           <div>
             <Badge variant="secondary" className="mb-1 font-mono text-xs">
-              {profile.role}
+              {roleLabel(profile.role)}
             </Badge>
             <h3 className="font-heading text-lg font-bold">{profile.name}</h3>
           </div>
