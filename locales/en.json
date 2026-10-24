@@ -209,7 +209,9 @@
       "durationLabel": "Estimated duration",
       "roundsUnit": "rounds",
       "why": "Why",
-      "complexity": "Complexity"
+      "complexity": "Complexity",
+      "suggested": "System suggested",
+      "suggestNote": "The system suggested this from your brief — drag the slider to adjust."
     },
     "actions": {
       "save": "Save changes",
