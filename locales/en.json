@@ -195,12 +195,12 @@
       "actions": "Preferred actions"
     },
     "seed": {
-      "title": "Seed Script",
+      "title": "Initial Discussion Points",
       "empty": "No seed posts generated.",
       "post": "Seed post {n}",
-      "narrative": "Narrative direction",
-      "topics": "Hot topics",
-      "noTopics": "No hot topics."
+      "narrative": "Agenda / Objectives",
+      "topics": "Meeting Topic",
+      "noTopics": "No meeting topics."
     },
     "estimate": {
       "title": "Estimated Rounds & Time",

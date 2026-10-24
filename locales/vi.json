@@ -195,12 +195,12 @@
       "actions": "Hành động ưu tiên"
     },
     "seed": {
-      "title": "Kịch bản mồi",
+      "title": "Câu hỏi mở đầu",
       "empty": "Chưa có bài mồi nào.",
       "post": "Bài mồi {n}",
-      "narrative": "Định hướng nội dung",
-      "topics": "Chủ đề nóng",
-      "noTopics": "Không có chủ đề nóng."
+      "narrative": "Mục tiêu cuộc họp",
+      "topics": "Chủ đề thảo luận",
+      "noTopics": "Chưa có chủ đề thảo luận."
     },
     "estimate": {
       "title": "Ước tính số vòng & thời lượng",
