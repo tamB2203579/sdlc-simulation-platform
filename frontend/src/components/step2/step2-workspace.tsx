@@ -10,6 +10,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
   UsersIcon,
@@ -17,6 +18,7 @@ import {
   SlidersHorizontalIcon,
   ClockIcon,
   PlayIcon,
+  ArrowLeftIcon,
   XIcon,
   Loader2Icon,
   SparklesIcon,
@@ -55,8 +57,8 @@ import { cn } from "@/lib/utils";
 
 const EMPTY_GRAPH: GraphData = { nodes: [], links: [] };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const MIN_PER_ROUND = 5;
-const MAX_PER_ROUND = 10;
+// Rough wall-clock estimate: one meeting round takes about this many minutes.
+const MINUTES_PER_ROUND = 5;
 // Allowed round bounds — mirrors backend SIMULATION_MIN/MAX_ROUNDS.
 const ALLOWED_MIN_ROUNDS = 5;
 const ALLOWED_MAX_ROUNDS = 20;
@@ -82,6 +84,7 @@ function statusToPhase(status: SimulationStatus): Phase {
 
 export function Step2Workspace({ projectId }: { projectId: string }) {
   const { t } = useT();
+  const router = useRouter();
 
   const [simId, setSimId] = useState<string | null>(null);
   const [phase, setPhase] = useState<Phase>("creating");
@@ -499,8 +502,7 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
                       <ClockIcon className="size-3.5" />
                       <span className="font-medium text-foreground">
                         {t("step2.estimate.duration", {
-                          min: rounds * MIN_PER_ROUND,
-                          max: rounds * MAX_PER_ROUND,
+                          minutes: rounds * MINUTES_PER_ROUND,
                         })}
                       </span>
                     </p>
@@ -534,20 +536,31 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
                 </div>
               </Card>
 
-              {/* Action */}
-              <Button
-                type="button"
-                disabled={!isReady || saving}
-                onClick={handleStart}
-                className="h-11 w-full justify-center bg-gradient-brand text-white"
-              >
-                {saving ? (
-                  <Loader2Icon className="size-4 animate-spin" />
-                ) : (
-                  <PlayIcon className="size-4" />
-                )}
-                {t("step2.actions.start")}
-              </Button>
+              {/* Navigation: back to Step 1 · start / proceed */}
+              <div className="flex items-center gap-3">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => router.push(`/project/${projectId}`)}
+                  className="h-11 flex-1 justify-center"
+                >
+                  <ArrowLeftIcon className="size-4" />
+                  {t("step2.actions.back")}
+                </Button>
+                <Button
+                  type="button"
+                  disabled={!isReady || saving}
+                  onClick={handleStart}
+                  className="h-11 flex-1 justify-center bg-gradient-brand text-white"
+                >
+                  {saving ? (
+                    <Loader2Icon className="size-4 animate-spin" />
+                  ) : (
+                    <PlayIcon className="size-4" />
+                  )}
+                  {t("step2.actions.start")}
+                </Button>
+              </div>
             </div>
           </div>
         </div>

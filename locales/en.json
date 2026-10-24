@@ -202,18 +202,18 @@
       "topics": "Hot topics"
     },
     "estimate": {
-      "title": "Rounds & Duration",
-      "rounds": "Max rounds",
-      "duration": "~{min}–{max} min",
+      "title": "Estimated Rounds & Time",
+      "rounds": "Estimated rounds",
+      "duration": "~{minutes} min",
       "allowed": "of {min}–{max} allowed",
       "durationLabel": "Estimated duration",
       "roundsUnit": "rounds",
       "why": "Why",
-      "complexity": "Complexity",
-      "suggestHint": "Suggested from the brief — adjust if needed. Passed to Start."
+      "complexity": "Complexity"
     },
     "actions": {
       "save": "Save changes",
+      "back": "Back to Step 1",
       "start": "Start Simulation"
     },
     "toast": {
