@@ -148,3 +148,24 @@ export function updateConfig(
     json: patch,
   });
 }
+
+export interface StartResponse {
+  task_id?: string;
+  status?: string;
+  message?: string;
+}
+
+/**
+ * Start the simulation run, optionally overriding the round count (S2-09).
+ * The chosen max_rounds — the estimate or the user's edit — is passed here.
+ * Not implemented on the backend yet; callers handle a 404 gracefully.
+ */
+export function startSimulation(
+  simId: string,
+  maxRounds?: number,
+): Promise<StartResponse> {
+  return apiData<StartResponse>(`/api/simulation/${simId}/start`, {
+    method: "POST",
+    json: maxRounds ? { max_rounds: maxRounds } : {},
+  });
+}
