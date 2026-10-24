@@ -1,14 +1,10 @@
-"""Import OASIS with its log files written to logs/oasis instead of a log folder in the working directory."""
+"""Import OASIS with its log files written to a simulation directory instead of ./log in the working directory."""
 
 import logging
 import os
 import shutil
 import tempfile
 from typing import Callable
-
-from app.utils.logger import LOG_DIR
-
-OASIS_LOG_DIR = os.path.join(LOG_DIR, "oasis")
 
 # Loggers that OASIS gives a file handler under ./log when it is first imported.
 _OASIS_LOGGERS = ("oasis.env", "social.twitter", "social.agent", "table")
@@ -39,8 +35,11 @@ def use_simulation_log_dir(log_dir: str) -> None:
 
 
 def _import_oasis() -> None:
-    """Import OASIS from a scratch directory, then point its file handlers at logs/oasis."""
-    os.makedirs(OASIS_LOG_DIR, exist_ok=True)
+    """Import OASIS from a scratch directory, then park its file handlers on this process's null device.
+
+    The handlers stay registered so use_simulation_log_dir can swap them for the run's files. Until a
+    run redirects them nothing is written and no log directory is created anywhere.
+    """
     cwd = os.getcwd()
     scratch = tempfile.mkdtemp(prefix="oasis-import-")
     os.chdir(scratch)
@@ -49,7 +48,7 @@ def _import_oasis() -> None:
     finally:
         os.chdir(cwd)
 
-    _redirect_file_handlers(lambda _, path: os.path.join(OASIS_LOG_DIR, os.path.basename(path)), mode="a")
+    _redirect_file_handlers(lambda _, __: os.devnull, mode="w")
     shutil.rmtree(scratch, ignore_errors=True)
 
 
