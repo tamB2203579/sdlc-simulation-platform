@@ -226,6 +226,17 @@
       "startFailed": "Could not start the simulation.",
       "starting": "Starting simulation…"
     },
+    "log": {
+      "creating": "Creating simulation session…",
+      "created": "Session created: {id}",
+      "preparing": "Preparing personas & configuration…",
+      "personas": "Generated {n} persona(s).",
+      "config": "Generating simulation configuration…",
+      "ready": "Setup ready — review and start.",
+      "failed": "Preparation failed.",
+      "starting": "Starting simulation…",
+      "started": "Simulation started."
+    },
     "eyebrow": "Environment Setup",
     "graphHint": "Prior knowledge graph (from Step 1)."
   }
