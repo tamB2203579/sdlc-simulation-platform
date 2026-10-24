@@ -98,6 +98,12 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
   const [graphData, setGraphData] = useState<GraphData | null>(null);
   const [view, setView] = useState<WorkspaceView>("split");
 
+  // Draggable split: graph width as a % of the track (split view only).
+  const [splitPct, setSplitPct] = useState(60);
+  const [dragging, setDragging] = useState(false);
+  const trackRef = useRef<HTMLDivElement>(null);
+  const draggingRef = useRef(false);
+
   const initRef = useRef(false);
   const mountedRef = useRef(true);
   const draftInitRef = useRef(false);
@@ -142,6 +148,33 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
       /* ignore */
     }
   }, [projectId]);
+
+  // Drag the divider to resize the graph vs. content split.
+  const startResize = useCallback((e: React.PointerEvent) => {
+    e.preventDefault();
+    draggingRef.current = true;
+    setDragging(true);
+  }, []);
+
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      if (!draggingRef.current || !trackRef.current) return;
+      const rect = trackRef.current.getBoundingClientRect();
+      const pct = ((e.clientX - rect.left) / rect.width) * 100;
+      setSplitPct(Math.min(72, Math.max(32, pct)));
+    };
+    const onUp = () => {
+      if (!draggingRef.current) return;
+      draggingRef.current = false;
+      setDragging(false);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+  }, []);
 
   // Seed the editable draft from the generated config, once.
   useEffect(() => {
@@ -267,6 +300,8 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
 
       <main className="mx-auto w-full max-w-[1440px] flex-1 overflow-x-hidden p-5">
         <div
+          ref={trackRef}
+          style={{ ["--split" as string]: `${splitPct}%` } as React.CSSProperties}
           className={cn(
             "flex w-full flex-col transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-transform lg:flex-row lg:items-stretch",
             view === "workbench"
@@ -278,9 +313,10 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
           <div
             aria-hidden={view === "workbench"}
             className={cn(
-              "flex w-full shrink-0 flex-col transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-[width,opacity]",
+              "relative flex w-full shrink-0 flex-col ease-[cubic-bezier(0.16,1,0.3,1)] will-change-[width,opacity]",
+              !dragging && "transition-all duration-500",
               view === "graph" && "opacity-100 lg:w-full",
-              view === "split" && "opacity-100 lg:w-[calc(60%-0.625rem)]",
+              view === "split" && "opacity-100 lg:w-[calc(var(--split)_-_0.625rem)]",
               view === "workbench" &&
                 "pointer-events-none hidden opacity-0 lg:block lg:w-[calc(60%-0.625rem)] lg:opacity-100",
             )}
@@ -294,17 +330,37 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
               loading={graphData === null}
               className="min-h-[640px] flex-1"
             />
+
+            {/* Resize handle — sits in the gap, split view only */}
+            {view === "split" && (
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                onPointerDown={startResize}
+                className="group/resize absolute -right-5 top-0 z-20 hidden h-full w-5 cursor-col-resize touch-none items-center justify-center lg:flex"
+              >
+                <span
+                  className={cn(
+                    "h-16 w-1 rounded-full transition-colors",
+                    dragging
+                      ? "bg-brand-secondary"
+                      : "bg-border group-hover/resize:bg-brand-secondary",
+                  )}
+                />
+              </div>
+            )}
           </div>
 
           {/* Right — Step 2 content */}
           <div
             aria-hidden={view === "graph"}
             className={cn(
-              "flex w-full shrink-0 flex-col transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-[width,opacity,margin]",
+              "flex w-full shrink-0 flex-col ease-[cubic-bezier(0.16,1,0.3,1)] will-change-[width,opacity,margin]",
+              !dragging && "transition-all duration-500",
               view === "graph" &&
                 "pointer-events-none hidden opacity-0 lg:ml-5 lg:block lg:w-[calc(40%-0.625rem)] lg:opacity-100",
               view === "split" &&
-                "mt-5 opacity-100 lg:mt-0 lg:ml-5 lg:w-[calc(40%-0.625rem)]",
+                "mt-5 opacity-100 lg:mt-0 lg:ml-5 lg:w-[calc(100%_-_var(--split)_-_0.625rem)]",
               view === "workbench" && "mt-0 opacity-100 lg:ml-5 lg:w-full",
             )}
           >
