@@ -220,7 +220,7 @@
       "prepareFailed": "Chuẩn bị phiên mô phỏng thất bại.",
       "saved": "Đã lưu cấu hình.",
       "saveFailed": "Không lưu được cấu hình.",
-      "startPending": "Đã lưu cấu hình. Bộ chạy mô phỏng (Bước 3) sắp có.",
+      "startFailed": "Không khởi chạy được mô phỏng.",
       "starting": "Đang khởi chạy mô phỏng…"
     },
     "eyebrow": "Thiết lập môi trường",

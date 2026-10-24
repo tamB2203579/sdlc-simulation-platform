@@ -278,16 +278,11 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
     try {
       // Persist edited seed script; the round count travels as the /start param.
       await saveDraft();
-      try {
-        await startSimulation(simId, rounds || undefined);
-        toast.success(t("step2.toast.starting"));
-        // router.push(`/project/${projectId}/step-3`) once Step 3 lands (S2-09)
-      } catch {
-        // /start is not implemented yet (S2-09 pending) — fail soft.
-        toast.info(t("step2.toast.startPending"));
-      }
+      await startSimulation(simId, rounds || undefined);
+      toast.success(t("step2.toast.starting"));
+      // TODO(S2-10): router.push(`/project/${projectId}/step-3`) to watch the run.
     } catch (error) {
-      toast.error(errorMessage(error, t("step2.toast.saveFailed")));
+      toast.error(errorMessage(error, t("step2.toast.startFailed")));
     } finally {
       setSaving(false);
     }

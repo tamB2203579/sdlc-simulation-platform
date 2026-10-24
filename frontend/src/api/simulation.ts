@@ -8,6 +8,11 @@
  *   GET  /api/simulation/:id/profiles[/realtime]     → generated personas
  *   GET  /api/simulation/:id/config[/realtime]       → generated config
  *   PUT  /api/simulation/:id/config                  → save config edits
+ *   POST /api/simulation/start                        → start the meeting run
+ *   POST /api/simulation/:id/stop                     → stop after the current turn
+ *   GET  /api/simulation/:id/run-status               → run progress (polling)
+ *   GET  /api/simulation/:id/transcript               → meeting utterances
+ *   GET  /api/simulation/:id/events                   → meeting timeline events
  * All wrap the backend's { success, data } envelope.
  */
 
@@ -149,23 +154,109 @@ export function updateConfig(
   });
 }
 
-export interface StartResponse {
-  task_id?: string;
-  status?: string;
-  message?: string;
+export type RunStatus =
+  | "starting"
+  | "running"
+  | "completed"
+  | "stopped"
+  | "failed";
+
+/** Progress of one meeting run (mirrors backend RunState + process_alive). */
+export interface RunState {
+  simulation_id: string;
+  status: RunStatus;
+  total_rounds: number;
+  current_round: number;
+  phase: string | null;
+  speaker: string | null;
+  utterance_count: number;
+  requirements: number;
+  specified: number;
+  end_reason: string | null;
+  error: string | null;
+  started_at: string | null;
+  updated_at: string | null;
+  completed_at: string | null;
+  process_alive?: boolean;
+}
+
+/** One meeting action read from the OASIS transcript. */
+export interface Utterance {
+  rowid: number;
+  agent_id: number;
+  speaker: string;
+  role: string;
+  action: string;
+  content: string;
+  post_id: number | null;
+  comment_id: number | null;
+  post_content: string;
+  evidence: string;
+  evidence_verified: boolean | null;
+}
+
+export interface TranscriptPage {
+  simulation_id: string;
+  utterances: Utterance[];
+  next_rowid: number;
+}
+
+export interface RunEvent {
+  event: string;
+  timestamp: string;
+  [key: string]: unknown;
+}
+
+export interface EventsPage {
+  simulation_id: string;
+  events: RunEvent[];
+  next_after: number;
 }
 
 /**
- * Start the simulation run, optionally overriding the round count (S2-09).
- * The chosen max_rounds — the estimate or the user's edit — is passed here.
- * Not implemented on the backend yet; callers handle a 404 gracefully.
+ * Start the meeting run (S2-09). The chosen max_rounds — the estimate or the
+ * user's edit — overrides the config's value; graph memory update defaults on.
  */
 export function startSimulation(
   simId: string,
   maxRounds?: number,
-): Promise<StartResponse> {
-  return apiData<StartResponse>(`/api/simulation/${simId}/start`, {
+  enableGraphMemory?: boolean,
+): Promise<RunState> {
+  return apiData<RunState>("/api/simulation/start", {
     method: "POST",
-    json: maxRounds ? { max_rounds: maxRounds } : {},
+    json: {
+      simulation_id: simId,
+      ...(maxRounds ? { max_rounds: maxRounds } : {}),
+      ...(enableGraphMemory !== undefined
+        ? { enable_graph_memory_update: enableGraphMemory }
+        : {}),
+    },
   });
+}
+
+/** Ask a running meeting to stop after the current turn. */
+export function stopSimulation(
+  simId: string,
+): Promise<{ simulation_id: string; stopping: boolean }> {
+  return apiData(`/api/simulation/${simId}/stop`, { method: "POST" });
+}
+
+/** Latest run progress for polling while a meeting runs. */
+export function getRunStatus(simId: string): Promise<RunState> {
+  return apiData<RunState>(`/api/simulation/${simId}/run-status`);
+}
+
+/** Meeting utterances after a rowid cursor, oldest first. */
+export function getTranscript(
+  simId: string,
+  afterRowid = 0,
+): Promise<TranscriptPage> {
+  return apiData<TranscriptPage>(
+    `/api/simulation/${simId}/transcript?after_rowid=${afterRowid}`,
+  );
+}
+
+/** Meeting timeline events after a line cursor, oldest first. */
+export function getRunEvents(simId: string, after = 0): Promise<EventsPage> {
+  return apiData<EventsPage>(`/api/simulation/${simId}/events?after=${after}`);
 }
