@@ -174,8 +174,26 @@
     }
   },
   "step2": {
-    "title": "Thiết lập & Kiểm duyệt",
+    "title": "Thiết lập môi trường",
+    "phaseLabel": "GIAI ĐOẠN 02 / 05",
     "subtitle": "Xem lại các bên liên quan mô phỏng và kịch bản mồi trước khi chạy.",
+    "steps": {
+      "1": {
+        "title": "Hồ sơ các bên liên quan",
+        "description": "Ba tác tử các bên liên quan, bám theo đồ thị tri thức.",
+        "loading": "Đang sinh hồ sơ các bên liên quan…"
+      },
+      "2": {
+        "title": "Thiết lập cuộc họp",
+        "description": "Chủ đề, mục tiêu và câu hỏi mở đầu cho cuộc họp.",
+        "loading": "Đang sinh cấu hình cuộc họp…"
+      },
+      "3": {
+        "title": "Số vòng & Khởi chạy",
+        "description": "Xác nhận số vòng ước tính và bắt đầu mô phỏng.",
+        "loading": "Đang chuẩn bị…"
+      }
+    },
     "phase": {
       "ready": "Sẵn sàng",
       "failed": "Thất bại",

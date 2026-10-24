@@ -13,9 +13,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
-  UsersIcon,
-  FileTextIcon,
-  SlidersHorizontalIcon,
   ClockIcon,
   PlayIcon,
   ArrowLeftIcon,
@@ -68,6 +65,7 @@ const ALLOWED_MIN_ROUNDS = 5;
 const ALLOWED_MAX_ROUNDS = 20;
 
 type Phase = "creating" | "preparing" | "ready" | "failed";
+type StepStatus = "completed" | "in_progress" | "ready" | "pending" | "failed";
 
 interface Draft {
   maxRounds: number;
@@ -294,6 +292,26 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
     ? draft.hotTopics.split(",").map((s) => s.trim()).filter(Boolean)
     : [];
 
+  // Per-step status for the numbered step cards (mirrors Step 1's pipeline).
+  const profilesDone = phase === "ready" || stage === "generating_config" || profiles.length >= 3;
+  const personaStatus: StepStatus =
+    phase === "failed" && !profilesDone
+      ? "failed"
+      : profilesDone
+        ? "completed"
+        : phase === "preparing"
+          ? "in_progress"
+          : "pending";
+  const setupStatus: StepStatus =
+    phase === "failed" && profilesDone
+      ? "failed"
+      : phase === "ready"
+        ? "completed"
+        : stage === "generating_config"
+          ? "in_progress"
+          : "pending";
+  const launchStatus: StepStatus = isReady ? "ready" : "pending";
+
   const saveDraft = useCallback(async () => {
     if (!simId || !draft) return null;
     const topics = draft.hotTopics
@@ -407,188 +425,180 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
           >
             <div className="flex w-full flex-col gap-5 lg:h-full lg:min-h-0">
               <div className="flex flex-col lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">
-              {/* Header */}
-              <div className="mb-5 flex items-start justify-between gap-3">
-                <div>
-                  <p className="flex items-center gap-2 font-mono text-[11px] font-semibold tracking-widest text-primary">
-                    <span className="size-2 rounded-full bg-primary" aria-hidden />
-                    {t("step2.eyebrow")}
-                  </p>
-                  <h1 className="mt-1 font-heading text-xl font-bold tracking-tight">
-                    {t("step2.title")}
-                  </h1>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    {t("step2.subtitle")}
-                  </p>
-                </div>
-                <PhaseBadge phase={phase} stage={stage} t={t} />
-              </div>
+              {/* Phase section — mirrors Step 1's pipeline */}
+              <section className="rounded-xl bg-card p-5 ring-1 ring-foreground/10">
+                <header className="mb-5 flex items-start justify-between gap-3">
+                  <div>
+                    <p className="flex items-center gap-2 font-mono text-[11px] font-semibold tracking-widest text-primary">
+                      <span className="size-2 rounded-full bg-primary" aria-hidden />
+                      {t("step2.phaseLabel")}
+                    </p>
+                    <h1 className="mt-1 font-heading text-xl font-bold tracking-tight">
+                      {t("step2.title")}
+                    </h1>
+                  </div>
+                  <PhaseBadge phase={phase} stage={stage} t={t} />
+                </header>
 
-              {phase === "failed" && (
-                <Card className="mb-6 border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
-                  {errorText || t("step2.toast.prepareFailed")}
-                </Card>
-              )}
+                {phase === "failed" && (
+                  <div className="mb-4 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
+                    {errorText || t("step2.toast.prepareFailed")}
+                  </div>
+                )}
 
-              {/* Instance (compact) */}
-              <p className="mb-6 font-mono text-xs text-muted-foreground">
-                {t("step2.instance.session")}:{" "}
-                <span className="text-foreground">{simId ?? "…"}</span>
-                <span className="mx-2 opacity-40">·</span>
-                {t("step2.instance.project")}:{" "}
-                <span className="text-foreground">{projectId}</span>
-              </p>
+                <div className="space-y-4">
+                  {/* Step 01 — Stakeholder Personas */}
+                  <StepCard index="01" stepKey="1" status={personaStatus} t={t}>
+                    {profiles.length === 0 && phase !== "ready" ? (
+                      <LoadingRow label={t("step2.steps.1.loading")} />
+                    ) : (
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        {(profiles.length ? profiles : placeholders()).map((p) => (
+                          <PersonaCard
+                            key={p.agent_id}
+                            profile={p}
+                            loading={!profiles.length}
+                            onOpen={() => profiles.length && setSelected(p)}
+                            detailLabel={t("step2.personas.viewDetail")}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </StepCard>
 
-              {/* Personas */}
-              <SectionTitle icon={<UsersIcon className="size-4 text-primary" />}>
-                {t("step2.personas.title")}
-              </SectionTitle>
-              <div className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                {(profiles.length ? profiles : placeholders()).map((p) => (
-                  <PersonaCard
-                    key={p.agent_id}
-                    profile={p}
-                    loading={!profiles.length}
-                    onOpen={() => profiles.length && setSelected(p)}
-                    detailLabel={t("step2.personas.viewDetail")}
-                  />
-                ))}
-              </div>
+                  {/* Step 02 — Meeting Setup */}
+                  <StepCard index="02" stepKey="2" status={setupStatus} t={t}>
+                    {!draft ? (
+                      setupStatus === "in_progress" ? (
+                        <LoadingRow label={t("step2.steps.2.loading")} />
+                      ) : (
+                        <SkeletonLines />
+                      )
+                    ) : (
+                      <>
+                        <div className="space-y-1">
+                          <label className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
+                            {t("step2.seed.narrative")}
+                          </label>
+                          <Textarea
+                            value={draft.narrative}
+                            disabled={!isReady}
+                            onChange={(e) =>
+                              setDraft((d) =>
+                                d ? { ...d, narrative: e.target.value } : d,
+                              )
+                            }
+                            className="min-h-16 resize-y bg-muted/40 text-sm"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <label className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
+                            {t("step2.seed.topics")}
+                          </label>
+                          {topics.length ? (
+                            <div className="flex flex-wrap gap-1.5">
+                              {topics.map((topic) => (
+                                <span
+                                  key={topic}
+                                  className="inline-flex items-center rounded-full border border-primary/25 bg-primary/5 px-2.5 py-0.5 font-mono text-[11px] font-medium tracking-wide text-primary"
+                                >
+                                  #{topic}
+                                </span>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="text-sm text-muted-foreground">
+                              {t("step2.seed.noTopics")}
+                            </p>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </StepCard>
 
-              {/* Seed script */}
-              <SectionTitle icon={<FileTextIcon className="size-4 text-primary" />}>
-                {t("step2.seed.title")}
-              </SectionTitle>
-              <Card className="mb-6 flex flex-col gap-4 p-5">
-                {!draft ? (
-                  <SkeletonLines />
-                ) : (
-                  <>
-                    <div className="space-y-1">
-                      <label className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
-                        {t("step2.seed.narrative")}
-                      </label>
-                      <Textarea
-                        value={draft.narrative}
-                        disabled={!isReady}
+                  {/* Step 03 — Rounds & Launch */}
+                  <StepCard index="03" stepKey="3" status={launchStatus} t={t}>
+                    <div className="space-y-2.5 rounded-lg border border-border/70 bg-muted/40 p-3.5">
+                      <div className="flex items-end justify-between">
+                        <div className="space-y-1">
+                          <label className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
+                            {t("step2.estimate.rounds")}
+                          </label>
+                          <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                            <ClockIcon className="size-3.5" />
+                            <span className="font-medium text-foreground">
+                              {t("step2.estimate.duration", {
+                                minutes: rounds * MINUTES_PER_ROUND,
+                              })}
+                            </span>
+                          </p>
+                        </div>
+                        <div className="flex flex-col items-end gap-1">
+                          <span className="flex items-baseline gap-1">
+                            <span className="font-heading text-xl font-bold text-foreground">
+                              {rounds || "–"}
+                            </span>
+                            <span className="text-xs text-muted-foreground">
+                              {t("step2.estimate.roundsUnit")}
+                            </span>
+                          </span>
+                          {recommended !== null && rounds === recommended && (
+                            <span className="inline-flex items-center rounded-md border border-primary/40 bg-primary/10 px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wide uppercase text-primary">
+                              {t("step2.estimate.recommended")}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <input
+                        type="range"
+                        min={ALLOWED_MIN_ROUNDS}
+                        max={ALLOWED_MAX_ROUNDS}
+                        value={rounds || ALLOWED_MIN_ROUNDS}
+                        disabled={!isReady || !draft}
                         onChange={(e) =>
                           setDraft((d) =>
-                            d ? { ...d, narrative: e.target.value } : d,
+                            d ? { ...d, maxRounds: Number(e.target.value) } : d,
                           )
                         }
-                        className="min-h-16 resize-y bg-muted/40 text-sm"
+                        style={{ accentColor: "var(--primary)" }}
+                        className="w-full cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                       />
+                      <div className="flex items-center justify-between font-mono text-sm text-muted-foreground">
+                        <span>{ALLOWED_MIN_ROUNDS}</span>
+                        <span>{ALLOWED_MAX_ROUNDS}</span>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {t("step2.estimate.suggestNote")}
+                      </p>
                     </div>
-                    <div className="space-y-1.5">
-                      <label className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
-                        {t("step2.seed.topics")}
-                      </label>
-                      {topics.length ? (
-                        <div className="flex flex-wrap gap-1.5">
-                          {topics.map((topic) => (
-                            <span
-                              key={topic}
-                              className="inline-flex items-center rounded-full border border-primary/25 bg-primary/5 px-2.5 py-0.5 font-mono text-[11px] font-medium tracking-wide text-primary"
-                            >
-                              #{topic}
-                            </span>
-                          ))}
-                        </div>
-                      ) : (
-                        <p className="text-sm text-muted-foreground">
-                          {t("step2.seed.noTopics")}
-                        </p>
-                      )}
+
+                    <div className="flex items-center gap-3">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => router.push(`/project/${projectId}`)}
+                        className="h-11 flex-1 justify-center"
+                      >
+                        <ArrowLeftIcon className="size-4" />
+                        {t("step2.actions.back")}
+                      </Button>
+                      <Button
+                        type="button"
+                        disabled={!isReady || saving}
+                        onClick={handleStart}
+                        className="h-11 flex-1 justify-center bg-gradient-brand font-semibold text-primary-foreground"
+                      >
+                        {saving ? (
+                          <Loader2Icon className="size-4 animate-spin" />
+                        ) : (
+                          <PlayIcon className="size-4" />
+                        )}
+                        {t("step2.actions.start")}
+                      </Button>
                     </div>
-                  </>
-                )}
-              </Card>
-
-              {/* Estimate */}
-              <SectionTitle
-                icon={<SlidersHorizontalIcon className="size-4 text-primary" />}
-              >
-                {t("step2.estimate.title")}
-              </SectionTitle>
-              <Card className="mb-6 space-y-2.5 p-4">
-                <div className="flex items-end justify-between">
-                  <div className="space-y-1">
-                    <label className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
-                      {t("step2.estimate.rounds")}
-                    </label>
-                    <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                      <ClockIcon className="size-3.5" />
-                      <span className="font-medium text-foreground">
-                        {t("step2.estimate.duration", {
-                          minutes: rounds * MINUTES_PER_ROUND,
-                        })}
-                      </span>
-                    </p>
-                  </div>
-                  <div className="flex flex-col items-end gap-1">
-                    <span className="flex items-baseline gap-1">
-                      <span className="font-heading text-xl font-bold text-foreground">
-                        {rounds || "–"}
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        {t("step2.estimate.roundsUnit")}
-                      </span>
-                    </span>
-                    {recommended !== null && rounds === recommended && (
-                      <span className="inline-flex items-center rounded-md border border-primary/40 bg-primary/10 px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wide uppercase text-primary">
-                        {t("step2.estimate.recommended")}
-                      </span>
-                    )}
-                  </div>
+                  </StepCard>
                 </div>
-                <input
-                  type="range"
-                  min={ALLOWED_MIN_ROUNDS}
-                  max={ALLOWED_MAX_ROUNDS}
-                  value={rounds || ALLOWED_MIN_ROUNDS}
-                  disabled={!isReady || !draft}
-                  onChange={(e) =>
-                    setDraft((d) =>
-                      d ? { ...d, maxRounds: Number(e.target.value) } : d,
-                    )
-                  }
-                  style={{ accentColor: "var(--primary)" }}
-                  className="w-full cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
-                />
-                <div className="flex items-center justify-between font-mono text-sm text-muted-foreground">
-                  <span>{ALLOWED_MIN_ROUNDS}</span>
-                  <span>{ALLOWED_MAX_ROUNDS}</span>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  {t("step2.estimate.suggestNote")}
-                </p>
-              </Card>
-
-              {/* Navigation: back to Step 1 · start / proceed */}
-              <div className="flex items-center gap-3">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => router.push(`/project/${projectId}`)}
-                  className="h-11 flex-1 justify-center"
-                >
-                  <ArrowLeftIcon className="size-4" />
-                  {t("step2.actions.back")}
-                </Button>
-                <Button
-                  type="button"
-                  disabled={!isReady || saving}
-                  onClick={handleStart}
-                  className="h-11 flex-1 justify-center bg-gradient-brand font-semibold text-primary-foreground"
-                >
-                  {saving ? (
-                    <Loader2Icon className="size-4 animate-spin" />
-                  ) : (
-                    <PlayIcon className="size-4" />
-                  )}
-                  {t("step2.actions.start")}
-                </Button>
-              </div>
+              </section>
               </div>
 
               <SystemDashboard
@@ -645,19 +655,70 @@ function roleStyle(role: string): { chip: string; strip: string; avatar: string 
   }
 }
 
-function SectionTitle({
-  icon,
+type StepT = (k: string, v?: Record<string, string | number>) => string;
+
+/** Numbered step card: index + title + status badge, then content (Step 1 pattern). */
+function StepCard({
+  index,
+  stepKey,
+  status,
+  t,
   children,
 }: {
-  icon: React.ReactNode;
+  index: string;
+  stepKey: string;
+  status: StepStatus;
+  t: StepT;
   children: React.ReactNode;
 }) {
   return (
-    <div className="mb-3 flex items-center gap-2">
-      {icon}
-      <h2 className="font-heading text-base font-semibold text-foreground">
-        {children}
-      </h2>
+    <article className="rounded-xl border border-border/80 bg-card p-4 ring-1 ring-foreground/5">
+      <div className="flex items-center gap-3">
+        <span className="font-heading text-lg font-bold text-foreground/80">
+          {index}
+        </span>
+        <h3 className="flex-1 font-heading text-base font-semibold">
+          {t(`step2.steps.${stepKey}.title`)}
+        </h3>
+        <StepStatusBadge status={status} t={t} />
+      </div>
+      <p className="mt-1.5 text-sm text-muted-foreground">
+        {t(`step2.steps.${stepKey}.description`)}
+      </p>
+      <div className="mt-3.5 space-y-3">{children}</div>
+    </article>
+  );
+}
+
+/** Color-coded step status pill; label and color are paired (not color-only). */
+function StepStatusBadge({ status, t }: { status: StepStatus; t: StepT }) {
+  const styles: Record<StepStatus, string> = {
+    completed: "border-chart-3/40 bg-chart-3/10 text-chart-3",
+    in_progress: "border-amber-400/50 bg-amber-400/10 text-amber-600 dark:text-amber-400",
+    ready: "border-primary/40 bg-primary/10 text-primary",
+    pending: "border-border bg-muted text-muted-foreground",
+    failed: "border-destructive/40 bg-destructive/10 text-destructive",
+  };
+  const label =
+    status === "failed" ? t("step2.phase.failed") : t(`phase.status.${status}`);
+  return (
+    <span
+      className={cn(
+        "inline-flex shrink-0 items-center rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wide uppercase",
+        styles[status],
+      )}
+    >
+      {label}
+    </span>
+  );
+}
+
+/** A muted "in progress" row with a spinner, like Step 1's generating state. */
+function LoadingRow({ label }: { label: string }) {
+  return (
+    <div className="flex items-center gap-2.5 rounded-lg border border-border/70 bg-muted/40 px-3.5 py-4 text-muted-foreground">
+      <Loader2Icon className="size-4 shrink-0 animate-spin text-primary" aria-hidden />
+      <span className="font-mono text-xs">{label}</span>
     </div>
   );
 }
