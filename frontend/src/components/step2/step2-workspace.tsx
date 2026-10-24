@@ -17,7 +17,6 @@ import {
   SlidersHorizontalIcon,
   ClockIcon,
   PlayIcon,
-  SaveIcon,
   XIcon,
   Loader2Icon,
   SparklesIcon,
@@ -30,6 +29,7 @@ import {
   getProfilesRealtime,
   getConfigRealtime,
   updateConfig,
+  startSimulation,
   type AgentProfile,
   type SimulationConfig,
   type SimulationStatus,
@@ -216,6 +216,8 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
   }, [poll, projectId, t]);
 
   const isReady = phase === "ready";
+  const rounds = draft?.maxRounds ?? config?.round_config?.max_rounds ?? 0;
+  const complexity = config?.round_config?.complexity ?? null;
 
   const saveDraft = useCallback(async () => {
     if (!simId || !draft) return null;
@@ -238,32 +240,26 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
     return updated;
   }, [config, draft, simId]);
 
-  const handleSave = useCallback(async () => {
-    setSaving(true);
-    try {
-      await saveDraft();
-      toast.success(t("step2.toast.saved"));
-    } catch (error) {
-      toast.error(errorMessage(error, t("step2.toast.saveFailed")));
-    } finally {
-      setSaving(false);
-    }
-  }, [saveDraft, t]);
-
   const handleStart = useCallback(async () => {
+    if (!simId) return;
     setSaving(true);
     try {
+      // Persist edited seed script; the round count travels as the /start param.
       await saveDraft();
-      // Step 3 runner + POST /api/simulation/start land in S2-09 (pending).
-      toast.info(t("step2.toast.startPending"));
+      try {
+        await startSimulation(simId, rounds || undefined);
+        toast.success(t("step2.toast.starting"));
+        // router.push(`/project/${projectId}/step-3`) once Step 3 lands (S2-09)
+      } catch {
+        // /start is not implemented yet (S2-09 pending) — fail soft.
+        toast.info(t("step2.toast.startPending"));
+      }
     } catch (error) {
       toast.error(errorMessage(error, t("step2.toast.saveFailed")));
     } finally {
       setSaving(false);
     }
-  }, [saveDraft, t]);
-
-  const rounds = draft?.maxRounds ?? config?.round_config?.max_rounds ?? 0;
+  }, [saveDraft, simId, rounds, t]);
 
   return (
     <div className="flex min-h-dvh flex-col overflow-x-hidden bg-background">
@@ -443,83 +439,78 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
               >
                 {t("step2.estimate.title")}
               </SectionTitle>
-              <Card className="mb-6 p-5">
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="flex items-center gap-4">
-                    <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-brand-secondary/10 text-brand-secondary">
-                      <SlidersHorizontalIcon className="size-5" />
+              <Card className="mb-6 space-y-3 p-5">
+                <div className="flex items-end justify-between">
+                  <label className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
+                    {t("step2.estimate.rounds")}
+                  </label>
+                  <span className="flex items-baseline gap-1">
+                    <span className="font-heading text-2xl font-bold text-foreground">
+                      {rounds || "–"}
                     </span>
-                    <div className="space-y-1">
-                      <label className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
-                        {t("step2.estimate.rounds")}
-                      </label>
-                      <div className="flex items-center gap-2">
-                        <Input
-                          type="number"
-                          min={ALLOWED_MIN_ROUNDS}
-                          max={ALLOWED_MAX_ROUNDS}
-                          value={rounds || ""}
-                          disabled={!isReady || !draft}
-                          onChange={(e) =>
-                            setDraft((d) =>
-                              d
-                                ? { ...d, maxRounds: Number(e.target.value) || 0 }
-                                : d,
-                            )
-                          }
-                          className="w-24 bg-muted/40 font-mono text-sm"
-                        />
-                        <span className="text-xs text-muted-foreground">
-                          {t("step2.estimate.allowed", {
-                            min: ALLOWED_MIN_ROUNDS,
-                            max: ALLOWED_MAX_ROUNDS,
-                          })}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-3 rounded-xl border border-brand-secondary/20 bg-brand-secondary/5 px-4 py-3">
-                    <ClockIcon className="size-5 text-brand-secondary" />
-                    <div>
-                      <p className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
-                        {t("step2.estimate.durationLabel")}
-                      </p>
-                      <p className="font-heading text-lg font-bold text-foreground">
-                        {t("step2.estimate.duration", {
-                          min: rounds * MIN_PER_ROUND,
-                          max: rounds * MAX_PER_ROUND,
-                        })}
-                      </p>
-                    </div>
-                  </div>
+                    <span className="text-xs text-muted-foreground">
+                      {t("step2.estimate.roundsUnit")}
+                    </span>
+                  </span>
                 </div>
+                <input
+                  type="range"
+                  min={ALLOWED_MIN_ROUNDS}
+                  max={ALLOWED_MAX_ROUNDS}
+                  value={rounds || ALLOWED_MIN_ROUNDS}
+                  disabled={!isReady || !draft}
+                  onChange={(e) =>
+                    setDraft((d) =>
+                      d ? { ...d, maxRounds: Number(e.target.value) } : d,
+                    )
+                  }
+                  style={{ accentColor: "var(--brand-secondary)" }}
+                  className="w-full cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                />
+                <div className="flex items-center justify-between font-mono text-[11px] text-muted-foreground">
+                  <span>{ALLOWED_MIN_ROUNDS}</span>
+                  {complexity && (
+                    <span
+                      className={cn(
+                        "rounded-full px-2 py-0.5",
+                        complexityStyle(complexity),
+                      )}
+                    >
+                      {t("step2.estimate.complexity")}: {complexity}
+                    </span>
+                  )}
+                  <span>{ALLOWED_MAX_ROUNDS}</span>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {t("step2.estimate.suggestHint")}
+                </p>
+                <Separator />
+                <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <ClockIcon className="size-3.5" />
+                  {t("step2.estimate.durationLabel")}:{" "}
+                  <span className="font-medium text-foreground">
+                    {t("step2.estimate.duration", {
+                      min: rounds * MIN_PER_ROUND,
+                      max: rounds * MAX_PER_ROUND,
+                    })}
+                  </span>
+                </p>
               </Card>
 
-              {/* Actions */}
-              <div className="flex flex-wrap justify-end gap-3">
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={!isReady || saving || !draft}
-                  onClick={handleSave}
-                >
-                  <SaveIcon className="size-4" />
-                  {t("step2.actions.save")}
-                </Button>
-                <Button
-                  type="button"
-                  disabled={!isReady || saving}
-                  onClick={handleStart}
-                  className="bg-gradient-brand text-white"
-                >
-                  {saving ? (
-                    <Loader2Icon className="size-4 animate-spin" />
-                  ) : (
-                    <PlayIcon className="size-4" />
-                  )}
-                  {t("step2.actions.start")}
-                </Button>
-              </div>
+              {/* Action */}
+              <Button
+                type="button"
+                disabled={!isReady || saving}
+                onClick={handleStart}
+                className="h-11 w-full justify-center bg-gradient-brand text-white"
+              >
+                {saving ? (
+                  <Loader2Icon className="size-4 animate-spin" />
+                ) : (
+                  <PlayIcon className="size-4" />
+                )}
+                {t("step2.actions.start")}
+              </Button>
             </div>
           </div>
         </div>
@@ -561,6 +552,18 @@ function roleStyle(role: string): { chip: string; strip: string; avatar: string 
         strip: "bg-muted-foreground",
         avatar: "bg-muted text-muted-foreground",
       };
+  }
+}
+
+/** Complexity badge colors: low=green, medium=cyan, high=amber. */
+function complexityStyle(c: string): string {
+  switch (c.toLowerCase()) {
+    case "low":
+      return "bg-brand-tertiary/15 text-brand-tertiary";
+    case "high":
+      return "bg-amber-500/15 text-amber-600 dark:text-amber-400";
+    default:
+      return "bg-brand-secondary/15 text-brand-secondary";
   }
 }
 

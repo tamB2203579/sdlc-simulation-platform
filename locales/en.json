@@ -209,7 +209,8 @@
       "durationLabel": "Estimated duration",
       "roundsUnit": "rounds",
       "why": "Why",
-      "complexity": "Complexity"
+      "complexity": "Complexity",
+      "suggestHint": "Suggested from the brief — adjust if needed. Passed to Start."
     },
     "actions": {
       "save": "Save changes",
@@ -219,7 +220,8 @@
       "prepareFailed": "Failed to prepare the simulation.",
       "saved": "Configuration saved.",
       "saveFailed": "Could not save configuration.",
-      "startPending": "Config saved. The simulation runner (Step 3) is coming soon."
+      "startPending": "Config saved. The simulation runner (Step 3) is coming soon.",
+      "starting": "Starting simulation…"
     },
     "eyebrow": "Environment Setup",
     "graphHint": "Prior knowledge graph (from Step 1)."
