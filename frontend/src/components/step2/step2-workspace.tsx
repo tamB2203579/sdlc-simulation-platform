@@ -21,7 +21,6 @@ import {
   ArrowLeftIcon,
   XIcon,
   Loader2Icon,
-  SparklesIcon,
 } from "lucide-react";
 
 import { ApiError } from "@/api/client";
@@ -343,8 +342,8 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
                   className={cn(
                     "h-16 w-1 rounded-full transition-colors",
                     dragging
-                      ? "bg-brand-secondary"
-                      : "bg-border group-hover/resize:bg-brand-secondary",
+                      ? "bg-primary"
+                      : "bg-border group-hover/resize:bg-primary",
                   )}
                 />
               </div>
@@ -366,16 +365,16 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
           >
             <div className="flex w-full flex-col">
               {/* Header */}
-              <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-                <div className="space-y-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card/70 px-3 py-1 font-mono text-xs text-muted-foreground backdrop-blur">
-                    <SparklesIcon className="size-3.5 text-brand-secondary" />
+              <div className="mb-5 flex items-start justify-between gap-3">
+                <div>
+                  <p className="flex items-center gap-2 font-mono text-[11px] font-semibold tracking-widest text-primary">
+                    <span className="size-2 rounded-full bg-primary" aria-hidden />
                     {t("step2.eyebrow")}
-                  </span>
-                  <h1 className="font-heading text-2xl font-extrabold tracking-tight">
-                    <span className="text-gradient-brand">{t("step2.title")}</span>
+                  </p>
+                  <h1 className="mt-1 font-heading text-xl font-bold tracking-tight">
+                    {t("step2.title")}
                   </h1>
-                  <p className="text-sm text-muted-foreground">
+                  <p className="mt-1 text-sm text-muted-foreground">
                     {t("step2.subtitle")}
                   </p>
                 </div>
@@ -398,7 +397,7 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
               </p>
 
               {/* Personas */}
-              <SectionTitle icon={<UsersIcon className="size-4 text-brand-secondary" />}>
+              <SectionTitle icon={<UsersIcon className="size-4 text-primary" />}>
                 {t("step2.personas.title")}
               </SectionTitle>
               <div className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -414,7 +413,7 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
               </div>
 
               {/* Seed script */}
-              <SectionTitle icon={<FileTextIcon className="size-4 text-brand-secondary" />}>
+              <SectionTitle icon={<FileTextIcon className="size-4 text-primary" />}>
                 {t("step2.seed.title")}
               </SectionTitle>
               <Card className="mb-6 flex flex-col gap-4 p-5">
@@ -446,7 +445,7 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
                           {topics.map((topic) => (
                             <span
                               key={topic}
-                              className="inline-flex items-center rounded-full bg-brand-secondary/10 px-2.5 py-0.5 text-xs font-medium text-brand-secondary"
+                              className="inline-flex items-center rounded-full border border-primary/25 bg-primary/5 px-2.5 py-0.5 font-mono text-[11px] font-medium tracking-wide text-primary"
                             >
                               #{topic}
                             </span>
@@ -464,7 +463,7 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
 
               {/* Estimate */}
               <SectionTitle
-                icon={<SlidersHorizontalIcon className="size-4 text-brand-secondary" />}
+                icon={<SlidersHorizontalIcon className="size-4 text-primary" />}
               >
                 {t("step2.estimate.title")}
               </SectionTitle>
@@ -493,8 +492,7 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
                       </span>
                     </span>
                     {recommended !== null && rounds === recommended && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-brand-secondary/10 px-2 py-0.5 text-[10px] font-medium text-brand-secondary">
-                        <SparklesIcon className="size-3" />
+                      <span className="inline-flex items-center rounded-md border border-primary/40 bg-primary/10 px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wide uppercase text-primary">
                         {t("step2.estimate.recommended")}
                       </span>
                     )}
@@ -511,7 +509,7 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
                       d ? { ...d, maxRounds: Number(e.target.value) } : d,
                     )
                   }
-                  style={{ accentColor: "var(--brand-secondary)" }}
+                  style={{ accentColor: "var(--primary)" }}
                   className="w-full cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                 />
                 <div className="flex items-center justify-between font-mono text-sm text-muted-foreground">
@@ -538,7 +536,7 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
                   type="button"
                   disabled={!isReady || saving}
                   onClick={handleStart}
-                  className="h-11 flex-1 justify-center bg-gradient-brand text-white"
+                  className="h-11 flex-1 justify-center bg-gradient-brand font-semibold text-primary-foreground"
                 >
                   {saving ? (
                     <Loader2Icon className="size-4 animate-spin" />
@@ -602,7 +600,7 @@ function SectionTitle({
   return (
     <div className="mb-3 flex items-center gap-2">
       {icon}
-      <h2 className="font-heading text-base font-bold text-foreground">
+      <h2 className="font-heading text-base font-semibold text-foreground">
         {children}
       </h2>
     </div>
@@ -618,19 +616,23 @@ function PhaseBadge({
   stage: string | null;
   t: (k: string, v?: Record<string, string | number>) => string;
 }) {
+  const base =
+    "inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wide uppercase";
   if (phase === "ready") {
     return (
-      <Badge className="gap-1.5 bg-brand-tertiary/15 text-brand-tertiary">
-        <span className="size-1.5 rounded-full bg-brand-tertiary" />
-        <span className="font-mono text-xs">{t("step2.phase.ready")}</span>
-      </Badge>
+      <span className={cn(base, "border-chart-3/40 bg-chart-3/10 text-chart-3")}>
+        <span className="size-1.5 rounded-full bg-chart-3" aria-hidden />
+        {t("step2.phase.ready")}
+      </span>
     );
   }
   if (phase === "failed") {
     return (
-      <Badge className="gap-1.5 bg-destructive/15 text-destructive">
-        <span className="font-mono text-xs">{t("step2.phase.failed")}</span>
-      </Badge>
+      <span
+        className={cn(base, "border-destructive/40 bg-destructive/10 text-destructive")}
+      >
+        {t("step2.phase.failed")}
+      </span>
     );
   }
   const label =
@@ -638,10 +640,15 @@ function PhaseBadge({
       ? t("step2.phase.generatingConfig")
       : t("step2.phase.generatingProfiles");
   return (
-    <Badge className="gap-1.5 bg-brand-secondary/15 text-brand-secondary">
+    <span
+      className={cn(
+        base,
+        "border-amber-400/50 bg-amber-400/10 text-amber-600 dark:text-amber-400",
+      )}
+    >
       <Loader2Icon className="size-3 animate-spin" />
-      <span className="font-mono text-xs">{label}</span>
-    </Badge>
+      {label}
+    </span>
   );
 }
 
