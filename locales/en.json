@@ -260,5 +260,65 @@
     },
     "eyebrow": "Environment Setup",
     "graphHint": "Prior knowledge graph (from Step 1)."
+  },
+  "step3": {
+    "title": "Autonomous Multi-Agent Negotiation",
+    "subtitle": "Watch stakeholders debate, challenge assumptions, and synthesize software requirements in the OASIS environment.",
+    "eyebrow": "SDLC Meeting Simulation",
+    "status": {
+      "running": "RUNNING",
+      "completed": "COMPLETED",
+      "paused": "PAUSED"
+    },
+    "phase": {
+      "discovery": "Discovery Phase",
+      "elaboration": "Elaboration Phase",
+      "synthesis": "Synthesis Phase",
+      "closing": "Closing Phase"
+    },
+    "actions": {
+      "proposeRequirement": "Propose Req",
+      "clarifyQuestion": "Clarify Question",
+      "elaborateDetail": "Elaborate Detail",
+      "assertConstraint": "Assert Constraint",
+      "challengeAssumption": "Challenge Assumption",
+      "synthesizeSpec": "Synthesize Spec"
+    },
+    "stats": {
+      "acts": "ACTS",
+      "reqs": "REQS",
+      "specs": "SPECS",
+      "speakers": "SPEAKERS"
+    },
+    "controls": {
+      "synthesizeSrs": "Synthesize SRS",
+      "filterByRole": "Role:",
+      "searchPlaceholder": "Filter by keyword or #Req...",
+      "autoScroll": "Auto-scroll",
+      "pauseDemo": "Pause Demo",
+      "resumeDemo": "Resume Demo",
+      "replayDemo": "Replay Demo"
+    },
+    "timeline": {
+      "verifiedInGraph": "Verified in Graph",
+      "citedEvidence": "Cited Evidence",
+      "noMatching": "No matching utterances found.",
+      "resetFilters": "Reset Filters",
+      "round": "Round {n}",
+      "roundStat": "Round",
+      "roundsOf": "rounds",
+      "turn": "Turn {n}",
+      "progressLabel": "Meeting progress",
+      "feedLabel": "Meeting timeline",
+      "emptyTitle": "No utterances yet",
+      "emptyHint": "New statements will appear here once the agents start deliberating.",
+      "now": "Now",
+      "nowHint": "Waiting for the next statement in round {n}"
+    },
+    "logs": {
+      "connected": "Connected to the OASIS meeting engine (session {id}).",
+      "demo": "Showing the demo transcript until a meeting run starts."
+    },
+    "phaseLabel": "PHASE 03 OF 05"
   }
 }

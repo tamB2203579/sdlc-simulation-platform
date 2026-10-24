@@ -260,5 +260,65 @@
     },
     "eyebrow": "Thiết lập môi trường",
     "graphHint": "Đồ thị tri thức tiền nghiệm (từ Bước 1)."
+  },
+  "step3": {
+    "title": "Đàm phán Đa tác nhân Tự trị",
+    "subtitle": "Theo dõi các bên liên quan tranh luận, phản biện giả định và đúc kết đặc tả yêu cầu phần mềm trong môi trường OASIS.",
+    "eyebrow": "Mô phỏng Cuộc họp SDLC",
+    "status": {
+      "running": "ĐANG DIỄN RA",
+      "completed": "HOÀN TẤT",
+      "paused": "TẠM DỪNG"
+    },
+    "phase": {
+      "discovery": "Giai đoạn Khám phá",
+      "elaboration": "Giai đoạn Làm rõ",
+      "synthesis": "Giai đoạn Tổng hợp",
+      "closing": "Giai đoạn Đóng phiên"
+    },
+    "actions": {
+      "proposeRequirement": "Đề xuất Yêu cầu",
+      "clarifyQuestion": "Đặt câu hỏi Làm rõ",
+      "elaborateDetail": "Bổ sung Chi tiết",
+      "assertConstraint": "Khẳng định Ràng buộc",
+      "challengeAssumption": "Phản biện Giả định",
+      "synthesizeSpec": "Tổng hợp Đặc tả"
+    },
+    "stats": {
+      "acts": "LƯỢT PHÁT BIỂU",
+      "reqs": "YÊU CẦU",
+      "specs": "ĐẶC TẢ",
+      "speakers": "NGƯỜI THAM GIA"
+    },
+    "controls": {
+      "synthesizeSrs": "Tổng hợp SRS",
+      "filterByRole": "Vai trò:",
+      "searchPlaceholder": "Lọc theo từ khóa hoặc #Req...",
+      "autoScroll": "Tự động cuộn",
+      "pauseDemo": "Tạm dừng Demo",
+      "resumeDemo": "Tiếp tục Demo",
+      "replayDemo": "Phát lại Demo"
+    },
+    "timeline": {
+      "verifiedInGraph": "Đã kiểm chứng trong Đồ thị",
+      "citedEvidence": "Bằng chứng trích dẫn",
+      "noMatching": "Không tìm thấy phát biểu phù hợp.",
+      "resetFilters": "Đặt lại bộ lọc",
+      "round": "Vòng {n}",
+      "roundStat": "Vòng",
+      "roundsOf": "vòng",
+      "turn": "Lượt {n}",
+      "progressLabel": "Tiến độ cuộc họp",
+      "feedLabel": "Dòng thời gian cuộc họp",
+      "emptyTitle": "Chưa có phát biểu nào",
+      "emptyHint": "Các phát biểu sẽ xuất hiện ở đây khi các tác nhân bắt đầu tranh luận.",
+      "now": "Hiện tại",
+      "nowHint": "Đang chờ phát biểu tiếp theo ở vòng {n}"
+    },
+    "logs": {
+      "connected": "Đã kết nối OASIS Meeting Engine (phiên {id}).",
+      "demo": "Đang hiển thị dữ liệu demo cho tới khi cuộc họp bắt đầu."
+    },
+    "phaseLabel": "GIAI ĐOẠN 03 / 05"
   }
 }
