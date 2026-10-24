@@ -174,8 +174,26 @@
     }
   },
   "step2": {
-    "title": "Setup & Review",
+    "title": "Environment Setup",
+    "phaseLabel": "PHASE 02 OF 05",
     "subtitle": "Review the simulated stakeholders and seed script before running.",
+    "steps": {
+      "1": {
+        "title": "Stakeholder Personas",
+        "description": "Three stakeholder agents grounded in the knowledge graph.",
+        "loading": "Generating stakeholder personas…"
+      },
+      "2": {
+        "title": "Meeting Setup",
+        "description": "Discussion topic, objectives and opening points for the meeting.",
+        "loading": "Generating the meeting configuration…"
+      },
+      "3": {
+        "title": "Rounds & Launch",
+        "description": "Confirm the estimated rounds and start the simulation.",
+        "loading": "Preparing…"
+      }
+    },
     "phase": {
       "ready": "Ready",
       "failed": "Failed",
