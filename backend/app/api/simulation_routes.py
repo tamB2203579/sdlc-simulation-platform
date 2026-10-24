@@ -465,3 +465,42 @@ def get_transcript(sim_id: str):
         "utterances": [u.to_dict() for u in utterances],
         "next_rowid": utterances[-1].rowid if utterances else after_rowid,
     }})
+
+
+@simulation_bp.post("/<sim_id>/stop")
+def stop_simulation(sim_id: str):
+    """Ask a running meeting to stop after the current turn; it is killed if the grace period passes."""
+    if not SimulationManager.is_valid_simulation_id(sim_id):
+        return jsonify({"success": False, "error": "Invalid simulation ID"}), 404
+    if SimulationManager.get_simulation(sim_id) is None:
+        return jsonify({"success": False, "error": "Simulation not found"}), 404
+    if not SimulationRunner.stop(sim_id):
+        return jsonify({"success": False, "error": "Simulation is not running"}), 409
+    return jsonify({"success": True, "data": {"simulation_id": sim_id, "stopping": True}}), 202
+
+
+@simulation_bp.get("/<sim_id>/run-status")
+def get_run_status(sim_id: str):
+    """Latest run progress — status, current round, speaker and counts — for monitoring a run."""
+    if not SimulationManager.is_valid_simulation_id(sim_id):
+        return jsonify({"success": False, "error": "Invalid simulation ID"}), 404
+    status = SimulationRunner.get_run_status(sim_id)
+    if status is None:
+        return jsonify({"success": False, "error": "No run found for this simulation"}), 404
+    return jsonify({"success": True, "data": status})
+
+
+@simulation_bp.get("/<sim_id>/events")
+def get_run_events(sim_id: str):
+    """Meeting timeline events after the `after` cursor (number of lines already seen), oldest first."""
+    if not SimulationManager.is_valid_simulation_id(sim_id):
+        return jsonify({"success": False, "error": "Invalid simulation ID"}), 404
+    after = max(request.args.get("after", default=0, type=int), 0)
+    limit = min(max(request.args.get("limit", default=200, type=int), 1), 1000)
+    store = RunStore(SimulationManager.sim_dir(sim_id))
+    events = store.read_events(after=after, limit=limit)
+    return jsonify({"success": True, "data": {
+        "simulation_id": sim_id,
+        "events": events,
+        "next_after": after + len(events),
+    }})
