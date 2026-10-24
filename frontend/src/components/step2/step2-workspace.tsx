@@ -507,14 +507,20 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
                       </span>
                     </p>
                   </div>
-                  <span className="flex items-baseline gap-1">
-                    <span className="font-heading text-xl font-bold text-foreground">
-                      {rounds || "–"}
+                  <div className="flex flex-col items-end gap-1">
+                    <span className="flex items-baseline gap-1">
+                      <span className="font-heading text-xl font-bold text-foreground">
+                        {rounds || "–"}
+                      </span>
+                      <span className="text-xs text-muted-foreground">
+                        {t("step2.estimate.roundsUnit")}
+                      </span>
                     </span>
-                    <span className="text-xs text-muted-foreground">
-                      {t("step2.estimate.roundsUnit")}
+                    <span className="inline-flex items-center gap-1 rounded-full bg-brand-secondary/10 px-2 py-0.5 text-[10px] font-medium text-brand-secondary">
+                      <SparklesIcon className="size-3" />
+                      {t("step2.estimate.suggested")}
                     </span>
-                  </span>
+                  </div>
                 </div>
                 <input
                   type="range"
@@ -534,6 +540,9 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
                   <span>{ALLOWED_MIN_ROUNDS}</span>
                   <span>{ALLOWED_MAX_ROUNDS}</span>
                 </div>
+                <p className="text-xs text-muted-foreground">
+                  {t("step2.estimate.suggestNote")}
+                </p>
               </Card>
 
               {/* Navigation: back to Step 1 · start / proceed */}
