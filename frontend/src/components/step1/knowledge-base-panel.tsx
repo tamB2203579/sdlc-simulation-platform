@@ -20,13 +20,19 @@ import {
   PhaseHeaderCard,
   PhaseStatusBadge,
   PhaseStepCard,
+  type PhaseStepStatus,
 } from "@/components/common/phase-stepper";
-import { type PhaseStep } from "@/lib/step1-data";
 import type { Ontology, OntologyType } from "@/lib/types";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 export type BuildState = "idle" | "building" | "done" | "error";
+
+/** One Phase 1 step card: its ordinal (also the i18n key) and status. */
+export interface PhaseStep {
+  index: string;
+  status: PhaseStepStatus;
+}
 
 interface SelectedOntologyItem extends OntologyType {
   itemType: "entity" | "relation";

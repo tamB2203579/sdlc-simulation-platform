@@ -30,19 +30,54 @@ import { WorkspaceLayout } from "@/components/common/workspace-layout";
 import {
   KnowledgeBasePanel,
   type BuildState,
+  type PhaseStep,
 } from "@/components/step1/knowledge-base-panel";
 import {
   entityTypeNames,
-  graphStats,
   mapGraphData,
-  phaseSteps,
   relationTypeNames,
-} from "@/lib/step1-data";
+} from "@/lib/graph-data";
 import { openSimulation } from "@/lib/open-simulation";
 import type { Project } from "@/lib/types";
 import { useT } from "@/lib/i18n";
 
 const EMPTY_GRAPH: GraphData = { nodes: [], links: [] };
+
+/** GraphRAG build counts: real graph counts (0 before build) + schema types. */
+function graphStats(project: Project | null) {
+  const entityCount = project?.ontology?.entity_types?.length ?? 0;
+  const edgeTypeCount = project?.ontology?.edge_types?.length ?? 0;
+  return {
+    nodes: project?.graph_node_count ?? 0,
+    edges: project?.graph_edge_count ?? 0,
+    schemaTypes: entityCount + edgeTypeCount,
+  };
+}
+
+/** Derive the three Phase 1 step statuses from the project's lifecycle status. */
+function phaseSteps(project: Project | null): PhaseStep[] {
+  const status = project?.status;
+  const ontologyDone =
+    Boolean(project?.ontology?.entity_types?.length) ||
+    status === "ontology_generated" ||
+    status === "graph_building" ||
+    status === "graph_completed";
+  const graphDone = status === "graph_completed";
+  return [
+    { index: "01", status: ontologyDone ? "completed" : "in_progress" },
+    {
+      index: "02",
+      status: graphDone
+        ? "completed"
+        : status === "graph_building"
+          ? "in_progress"
+          : ontologyDone
+            ? "ready"
+            : "pending",
+    },
+    { index: "03", status: graphDone ? "ready" : "pending" },
+  ];
+}
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const LOG_LEVEL: Record<BuildStatus, LogLine["level"]> = {
   pending: "info",
