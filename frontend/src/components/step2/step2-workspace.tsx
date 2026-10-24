@@ -251,6 +251,8 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
 
   const isReady = phase === "ready";
   const rounds = draft?.maxRounds ?? config?.round_config?.max_rounds ?? 0;
+  // The system's original estimate; the slider shows "(recommended)" while on it.
+  const recommended = config?.round_config?.max_rounds ?? null;
   const topics = draft
     ? draft.hotTopics.split(",").map((s) => s.trim()).filter(Boolean)
     : [];
@@ -481,20 +483,19 @@ export function Step2Workspace({ projectId }: { projectId: string }) {
                       </span>
                     </p>
                   </div>
-                  <div className="flex flex-col items-end gap-1">
-                    <span className="flex items-baseline gap-1">
-                      <span className="font-heading text-xl font-bold text-foreground">
-                        {rounds || "–"}
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        {t("step2.estimate.roundsUnit")}
-                      </span>
+                  <span className="flex items-baseline gap-1">
+                    <span className="font-heading text-xl font-bold text-foreground">
+                      {rounds || "–"}
                     </span>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-brand-secondary/10 px-2 py-0.5 text-[10px] font-medium text-brand-secondary">
-                      <SparklesIcon className="size-3" />
-                      {t("step2.estimate.suggested")}
+                    <span className="text-xs text-muted-foreground">
+                      {t("step2.estimate.roundsUnit")}
                     </span>
-                  </div>
+                    {recommended !== null && rounds === recommended && (
+                      <span className="text-xs font-medium text-brand-secondary">
+                        {t("step2.estimate.recommended")}
+                      </span>
+                    )}
+                  </span>
                 </div>
                 <input
                   type="range"
