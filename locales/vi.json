@@ -202,18 +202,18 @@
       "topics": "Chủ đề nóng"
     },
     "estimate": {
-      "title": "Số vòng & Thời lượng",
-      "rounds": "Số vòng tối đa",
-      "duration": "~{min}–{max} phút",
+      "title": "Ước tính số vòng & thời lượng",
+      "rounds": "Số vòng ước tính",
+      "duration": "~{minutes} phút",
       "allowed": "trong {min}–{max} cho phép",
       "durationLabel": "Thời lượng ước tính",
       "roundsUnit": "vòng",
       "why": "Lý do",
-      "complexity": "Độ phức tạp",
-      "suggestHint": "Gợi ý từ đề bài — chỉnh nếu muốn. Giá trị này được truyền khi Bắt đầu."
+      "complexity": "Độ phức tạp"
     },
     "actions": {
       "save": "Lưu thay đổi",
+      "back": "Về Bước 1",
       "start": "Bắt đầu mô phỏng"
     },
     "toast": {
