@@ -12,7 +12,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-
+import { useRouter } from "next/navigation";
 import { ApiError } from "@/api/client";
 import {
   getSimulation,
@@ -20,7 +20,6 @@ import {
   getProfilesRealtime,
   getConfigRealtime,
   updateConfig,
-  startSimulation,
   type AgentProfile,
   type SimulationConfig,
   type SimulationStatus,
@@ -35,9 +34,10 @@ import {
   type Draft,
   type Phase,
 } from "@/components/step2/setup-panel";
-import { entityTypeNames, mapGraphData } from "@/lib/step1-data";
+import { entityTypeNames, mapGraphData } from "@/lib/graph-data";
 import type { Project } from "@/lib/types";
 import { useT } from "@/lib/i18n";
+
 
 const EMPTY_GRAPH: GraphData = { nodes: [], links: [] };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -47,7 +47,7 @@ const errorMessage = (error: unknown, fallback: string) =>
 
 function statusToPhase(status: SimulationStatus): Phase {
   if (status === "failed") return "failed";
-  if (status === "ready" || status === "running" || status === "completed")
+  if (status === "ready" || status === "running" || status === "paused" || status === "completed" || status === "stopped")
     return "ready";
   return "preparing";
 }
@@ -61,8 +61,8 @@ export function Step2Workspace({
   /** Project that owns the session; resolved from the session when omitted. */
   projectId?: string;
 }) {
+  const router = useRouter();
   const { t } = useT();
-
   // Resolved from the session on mount so the URL can carry only the session id.
   const [projectId, setProjectId] = useState(initialProjectId ?? "");
   const [phase, setPhase] = useState<Phase>("creating");
@@ -73,17 +73,15 @@ export function Step2Workspace({
   const [saving, setSaving] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [logs, setLogs] = useState<LogLine[]>([]);
-
   // Graph (left panel) state.
   const [project, setProject] = useState<Project | null>(null);
   const [graphData, setGraphData] = useState<GraphData | null>(null);
-
   const initRef = useRef(false);
   const mountedRef = useRef(true);
   const draftInitRef = useRef(false);
   const lastStageRef = useRef<string | null>(null);
   const lastCountRef = useRef(0);
-
+  
   const appendLog = useCallback((level: LogLine["level"], message: string) => {
     setLogs((prev) => [
       ...prev,
@@ -128,7 +126,6 @@ export function Step2Workspace({
 
   const entityTypes = useMemo(() => entityTypeNames(project), [project]);
   const colorFn = useMemo(() => colorForType(entityTypes), [entityTypes]);
-
   const refreshGraph = useCallback(async () => {
     if (!projectId) return;
     try {
@@ -163,7 +160,6 @@ export function Step2Workspace({
         getConfigRealtime(id),
       ]);
       if (!mountedRef.current) return;
-
       let status: SimulationStatus | null = null;
       if (pr.status === "fulfilled") {
         setProfiles(pr.value.profiles);
@@ -185,7 +181,6 @@ export function Step2Workspace({
         status = cr.value.status;
         if (cr.value.error) setErrorText(cr.value.error);
       }
-
       if (status === "failed") {
         setPhase("failed");
         appendLog("warn", t("step2.log.failed"));
@@ -204,15 +199,12 @@ export function Step2Workspace({
   useEffect(() => {
     if (initRef.current) return;
     initRef.current = true;
-
     (async () => {
       try {
         const sim = await getSimulation(simId);
         if (!mountedRef.current) return;
-
         setProjectId(sim.project_id);
         appendLog("info", t("step2.log.created", { id: sim.simulation_id }));
-
         if (sim.status === "failed") {
           setPhase("failed");
           const msg = sim.error || t("step2.toast.prepareFailed");
@@ -220,7 +212,6 @@ export function Step2Workspace({
           appendLog("warn", msg);
           return;
         }
-
         // Reopening an already-prepared session resumes at the review stage.
         if (sim.has_config && sim.has_profiles) {
           appendLog("info", t("step2.log.preparing"));
@@ -270,13 +261,12 @@ export function Step2Workspace({
     if (!simId) return;
     setSaving(true);
     try {
-      // Persist edited seed script; the round count travels as the /start param.
+      // Persist edited seed script & round count before entering the meeting room.
       await saveDraft();
       appendLog("info", t("step2.log.starting"));
-      await startSimulation(simId, rounds || undefined);
       toast.success(t("step2.toast.starting"));
-      appendLog("success", t("step2.log.started"));
-      // TODO(S2-10): router.push(`/project/${projectId}/step-3`) to watch the run.
+      // Transition to Step 3 — simulation start will trigger once Step 3 mounts!
+      router.push(`/simulation/${simId}/start`);
     } catch (error) {
       const msg = errorMessage(error, t("step2.toast.startFailed"));
       toast.error(msg);
@@ -284,7 +274,7 @@ export function Step2Workspace({
     } finally {
       setSaving(false);
     }
-  }, [appendLog, saveDraft, simId, rounds, t]);
+  }, [appendLog, router, saveDraft, simId, t]);
 
   return (
     <WorkspaceLayout

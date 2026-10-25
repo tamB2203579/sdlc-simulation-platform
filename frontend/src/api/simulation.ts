@@ -9,10 +9,11 @@
  *   GET  /api/simulation/:id/config[/realtime]       → generated config
  *   PUT  /api/simulation/:id/config                  → save config edits
  *   POST /api/simulation/start                        → start the meeting run
- *   POST /api/simulation/:id/stop                     → stop after the current turn
+ *   POST /api/simulation/stop                         → stop after the current turn
+ *   POST /api/simulation/env-status                   → is the finished meeting's environment open
+ *   POST /api/simulation/close-env                    → close that environment
  *   GET  /api/simulation/:id/run-status               → run progress (polling)
- *   GET  /api/simulation/:id/transcript               → meeting utterances
- *   GET  /api/simulation/:id/events                   → meeting timeline events
+ *   GET  /api/simulation/:id/run-status/detail        → meeting utterances
  * All wrap the backend's { success, data } envelope.
  */
 
@@ -164,6 +165,7 @@ export function updateConfig(
 export type RunStatus =
   | "starting"
   | "running"
+  | "paused"
   | "completed"
   | "stopped"
   | "failed";
@@ -185,6 +187,11 @@ export interface RunState {
   updated_at: string | null;
   completed_at: string | null;
   process_alive?: boolean;
+  consensus_index?: number;
+  /** Meeting episodes Zep had not processed when the run ended. */
+  graph_pending_episodes?: number;
+  /** Meeting batches Zep refused; their content never reached the graph. */
+  graph_failed_batches?: number;
 }
 
 /** One meeting action read from the OASIS transcript. */
@@ -200,6 +207,12 @@ export interface Utterance {
   post_content: string;
   evidence: string;
   evidence_verified: boolean | null;
+  /** Round the utterance was spoken in (0 is the opening seed). */
+  round?: number;
+  /** True for turns spoken in the BA's closing pass. */
+  closing?: boolean;
+  /** When the meeting logged the utterance (ISO 8601, UTC). */
+  timestamp?: string;
 }
 
 export interface TranscriptPage {
@@ -208,26 +221,16 @@ export interface TranscriptPage {
   next_rowid: number;
 }
 
-export interface RunEvent {
-  event: string;
-  timestamp: string;
-  [key: string]: unknown;
-}
-
-export interface EventsPage {
-  simulation_id: string;
-  events: RunEvent[];
-  next_after: number;
-}
-
 /**
  * Start the meeting run (S2-09). The chosen max_rounds — the estimate or the
  * user's edit — overrides the config's value; graph memory update defaults on.
+ * force stops a previous run that is still marked running before starting.
  */
 export function startSimulation(
   simId: string,
   maxRounds?: number,
   enableGraphMemory?: boolean,
+  force?: boolean,
 ): Promise<RunState> {
   return apiData<RunState>("/api/simulation/start", {
     method: "POST",
@@ -237,6 +240,7 @@ export function startSimulation(
       ...(enableGraphMemory !== undefined
         ? { enable_graph_memory_update: enableGraphMemory }
         : {}),
+      ...(force ? { force: true } : {}),
     },
   });
 }
@@ -245,7 +249,10 @@ export function startSimulation(
 export function stopSimulation(
   simId: string,
 ): Promise<{ simulation_id: string; stopping: boolean }> {
-  return apiData(`/api/simulation/${simId}/stop`, { method: "POST" });
+  return apiData("/api/simulation/stop", {
+    method: "POST",
+    json: { simulation_id: simId },
+  });
 }
 
 /** Latest run progress for polling while a meeting runs. */
@@ -259,11 +266,105 @@ export function getTranscript(
   afterRowid = 0,
 ): Promise<TranscriptPage> {
   return apiData<TranscriptPage>(
-    `/api/simulation/${simId}/transcript?after_rowid=${afterRowid}`,
+    `/api/simulation/${simId}/run-status/detail?after_rowid=${afterRowid}`,
   );
 }
 
-/** Meeting timeline events after a line cursor, oldest first. */
-export function getRunEvents(simId: string, after = 0): Promise<EventsPage> {
-  return apiData<EventsPage>(`/api/simulation/${simId}/events?after=${after}`);
+/** State of the OASIS environment a finished meeting keeps open. */
+export interface EnvStatus {
+  simulation_id: string;
+  env_alive: boolean;
+  status: "alive" | "stopped";
+  updated_at: string | null;
+  message: string;
+}
+/** Whether that environment is still open for commands. */
+export function getEnvStatus(simId: string): Promise<EnvStatus> {
+  return apiData<EnvStatus>("/api/simulation/env-status", {
+    method: "POST",
+    json: { simulation_id: simId },
+  });
+}
+/** Close the OASIS environment a finished meeting kept open; never stops a running meeting. */
+export function closeSimulationEnv(
+  simId: string,
+  timeout?: number,
+): Promise<{
+  simulation_id: string;
+  closed: boolean;
+  message: string;
+  timestamp?: string;
+}> {
+  return apiData("/api/simulation/close-env", {
+    method: "POST",
+    json: { simulation_id: simId, ...(timeout !== undefined && { timeout }) },
+  });
+}
+export interface ActionItem {
+  rowid: number;
+  agent_id: number;
+  speaker: string;
+  role: string;
+  action: string;
+  info: Record<string, unknown>;
+  created_at: string;
+}
+export interface ActionsPage {
+  simulation_id: string;
+  actions: ActionItem[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+/** Query OASIS trace action history (S2-09). */
+export function getSimulationActions(
+  simId: string,
+  params?: { role?: string; action?: string; limit?: number; offset?: number },
+): Promise<ActionsPage> {
+  const query = new URLSearchParams();
+  if (params?.role) query.set("role", params.role);
+  if (params?.action) query.set("action", params.action);
+  if (params?.limit) query.set("limit", String(params.limit));
+  if (params?.offset) query.set("offset", String(params.offset));
+  const qs = query.toString();
+  return apiData<ActionsPage>(`/api/simulation/${simId}/actions${qs ? `?${qs}` : ""}`);
+}
+export interface PostItem {
+  post_id: number;
+  user_id: number;
+  content: string;
+  created_at: string;
+  num_likes: number;
+  num_dislikes: number;
+  num_shares: number;
+}
+/** Direct query of SQLite posts (S2-09). */
+export function getSimulationPosts(
+  simId: string,
+  params?: { limit?: number; offset?: number },
+): Promise<{ simulation_id: string; posts: PostItem[]; total: number }> {
+  const query = new URLSearchParams();
+  if (params?.limit) query.set("limit", String(params.limit));
+  if (params?.offset) query.set("offset", String(params.offset));
+  const qs = query.toString();
+  return apiData(`/api/simulation/${simId}/posts${qs ? `?${qs}` : ""}`);
+}
+export interface CommentItem {
+  comment_id: number;
+  post_id: number;
+  user_id: number;
+  content: string;
+  created_at: string;
+}
+/** Direct query of SQLite comments (S2-09). */
+export function getSimulationComments(
+  simId: string,
+  params?: { post_id?: number; limit?: number; offset?: number },
+): Promise<{ simulation_id: string; comments: CommentItem[]; total: number }> {
+  const query = new URLSearchParams();
+  if (params?.post_id) query.set("post_id", String(params.post_id));
+  if (params?.limit) query.set("limit", String(params.limit));
+  if (params?.offset) query.set("offset", String(params.offset));
+  const qs = query.toString();
+  return apiData(`/api/simulation/${simId}/comments${qs ? `?${qs}` : ""}`);
 }

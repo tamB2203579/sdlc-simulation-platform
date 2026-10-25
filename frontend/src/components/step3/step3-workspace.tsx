@@ -1,0 +1,490 @@
+"use client";
+
+/**
+ * Step 3 workspace — Multi-Agent Negotiation & Meeting Timeline.
+ *
+ * Implements the unified split layout via `WorkspaceLayout`:
+ *   - Left Rail: Prior Knowledge Graph Topology (`GraphPanel`), auto-refreshed as
+ *     agents deliberating in OASIS extract and link new entities & relations.
+ *   - Right Rail: `PhaseHeaderCard` above `MeetingTimelineCard` (real-time
+ *     zigzag timeline with Pause/Resume/Stop controls & Consensus metrics),
+ *     stacked above `SystemDashboard`.
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+
+import {
+  closeSimulationEnv,
+  getEnvStatus,
+  getSimulation,
+  startSimulation,
+  stopSimulation,
+  getRunStatus,
+  getTranscript,
+  type RunState,
+  type Utterance,
+} from "@/api/simulation";
+import { getProject } from "@/api/projects";
+import { getGraphData } from "@/api/graph";
+import { colorForType, type GraphData } from "@/components/graph";
+import { WorkspaceLayout } from "@/components/common/workspace-layout";
+import {
+  PhaseHeaderCard,
+  PhaseStatusBadge,
+  type PhaseStepStatus,
+} from "@/components/common/phase-stepper";
+import { type LogLine } from "@/components/common/system-dashboard";
+import { MeetingTimelineCard } from "@/components/step3/meeting-timeline-card";
+import {
+  EMPTY_MEETING_STATS,
+  type MeetingPhase,
+  type MeetingStats,
+  type MeetingUtterance,
+  type SrsActionType,
+} from "@/components/step3/types";
+import { entityTypeNames, mapGraphData } from "@/lib/graph-data";
+import type { Project } from "@/lib/types";
+import { useT } from "@/lib/i18n";
+
+const EMPTY_GRAPH: GraphData = { nodes: [], links: [] };
+
+/** Map a backend run phase onto a timeline phase; unknown values fall back to discovery. */
+function toMeetingPhase(raw: string | null | undefined): MeetingPhase {
+  const phase = raw?.toLowerCase();
+  return phase === "closing" || phase === "synthesis" || phase === "elaboration"
+    ? phase
+    : "discovery";
+}
+
+function mapUtteranceToMeeting(
+  u: Utterance,
+  roundNum: number,
+  phase: MeetingPhase,
+): MeetingUtterance {
+  const roleName = u.role === "BA" ? "Business Analyst" : (u.role || "Participant");
+  const srsAction = (u.action as SrsActionType) || "elaborate_detail";
+
+  return {
+    id: `utt-${u.rowid}`,
+    round_num: roundNum,
+    turn_num: u.rowid,
+    phase,
+    agent_id: u.agent_id,
+    agent_name: u.speaker || `Agent ${u.agent_id}`,
+    agent_role: roleName,
+    action: srsAction,
+    post_id: u.post_id ?? undefined,
+    target_req_label: u.post_id ? `Req-${u.post_id}` : undefined,
+    content: u.content,
+    evidence: u.evidence || undefined,
+    evidence_verified: u.evidence_verified ?? undefined,
+    // ISO time the meeting logged it; left blank when the backend does not send
+    // one, since the load time would pass for when the agent spoke.
+    timestamp: u.timestamp ?? "",
+  };
+}
+
+export function Step3Workspace({
+  simulationId: simId,
+  projectId: initialProjectId,
+}: {
+  simulationId: string;
+  projectId?: string;
+}) {
+  const { t } = useT();
+  const router = useRouter();
+  const [projectId, setProjectId] = useState(initialProjectId ?? "");
+  const [project, setProject] = useState<Project | null>(null);
+  const [graphData, setGraphData] = useState<GraphData | null>(null);
+  const [logs, setLogs] = useState<LogLine[]>([]);
+
+  // Real-time meeting state
+  const [stats, setStats] = useState<MeetingStats>(EMPTY_MEETING_STATS);
+  const [utterances, setUtterances] = useState<MeetingUtterance[]>([]);
+  const [isActionLoading, setIsActionLoading] = useState(false);
+
+  const mountedRef = useRef(true);
+  const startAttemptedRef = useRef(false);
+  // Polling starts once the mount has started or joined a run, so it never reads a previous run's end.
+  const [pollActive, setPollActive] = useState(false);
+  // What the graph memory could not ingest by the end of the run (from run-status).
+  const [graphGap, setGraphGap] = useState<{ pending: number; failed: number } | null>(null);
+  const lastRowidRef = useRef(0);
+  const lastRoundRef = useRef(0);
+  const lastPhaseRef = useRef<string | null>(null);
+  const lastConsensusRef = useRef<number>(-1);
+  const lastStatusRef = useRef<string | null>(null);
+
+  const appendLog = useCallback((level: LogLine["level"], message: string) => {
+    setLogs((prev) => [
+      ...prev,
+      {
+        id: `l${prev.length + 1}`,
+        time: new Date().toLocaleTimeString("en-GB", { hour12: false }),
+        level,
+        message,
+      },
+    ]);
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  // 1. Resolve projectId from simulation session if not provided
+  useEffect(() => {
+    if (projectId || !simId) return;
+    (async () => {
+      try {
+        const state = await getSimulation(simId);
+        if (mountedRef.current && state.project_id) {
+          setProjectId(state.project_id);
+        }
+      } catch {
+        /* fallback handled in mount effect */
+      }
+    })();
+  }, [projectId, simId]);
+
+  // 2. Load Knowledge Graph for the Left Panel
+  useEffect(() => {
+    if (!projectId) return;
+    (async () => {
+      try {
+        const p = await getProject(projectId);
+        if (mountedRef.current) setProject(p);
+      } catch {
+        /* ignore */
+      }
+
+      try {
+        const g = await getGraphData(projectId);
+        if (mountedRef.current) {
+          setGraphData(mapGraphData(g));
+          appendLog(
+            "info",
+            t("workspace.log.graphLoaded", {
+              nodes: g.node_count,
+              edges: g.edge_count,
+            }),
+          );
+        }
+      } catch {
+        // Loaded but unreadable: show the empty state, not an endless spinner.
+        if (mountedRef.current) setGraphData(EMPTY_GRAPH);
+      }
+    })();
+  }, [appendLog, projectId, t]);
+
+  const refreshGraph = useCallback(async () => {
+    if (!projectId) return;
+    try {
+      const g = await getGraphData(projectId);
+      if (!mountedRef.current) return;
+      setGraphData(mapGraphData(g));
+    } catch {
+      /* keep current graph on failure */
+    }
+  }, [projectId]);
+
+  // 3. STEP 3 MOUNT: Trigger /api/simulation/start ONLY when mounted
+  useEffect(() => {
+    if (!simId || startAttemptedRef.current) return;
+    startAttemptedRef.current = true;
+
+    (async () => {
+      try {
+        appendLog("info", t("step3.logs.connected", { id: simId }));
+        const simState = await getSimulation(simId);
+        if (simState.project_id && !projectId) {
+          setProjectId(simState.project_id);
+        }
+
+        const isActive = simState.status === "running" || simState.status === "paused";
+        const run = isActive ? await getRunStatus(simId).catch(() => null) : null;
+        if (isActive && run?.process_alive) {
+          setStats((prev) => ({
+            ...prev,
+            is_running: run.status === "running",
+            is_paused: run.status === "paused",
+          }));
+          appendLog("info", "Attached to live ongoing meeting simulation.");
+        } else if (
+          isActive ||
+          simState.status === "ready" ||
+          simState.status === "stopped" ||
+          simState.status === "failed"
+        ) {
+          appendLog("info", "Step 3 mounted: Starting OASIS multi-agent meeting simulation...");
+          setStats((prev) => ({ ...prev, is_running: true }));
+          try {
+            await startSimulation(simId, undefined, undefined, isActive);
+            appendLog("success", "OASIS negotiation active: Customer, Business Analyst, Domain Expert.");
+          } catch (startErr) {
+            const startMsg = startErr instanceof Error ? startErr.message : String(startErr);
+            setStats((prev) => ({ ...prev, is_running: false }));
+            toast.error("Không thể khởi động phiên họp: " + startMsg);
+            appendLog("warn", "Start simulation failed: " + startMsg);
+          }
+        } else if (simState.status === "completed") {
+          appendLog("success", "Meeting deliberation completed. Ready for SRS synthesis.");
+        } else if (simState.status === "preparing") {
+          appendLog("info", "Cấu hình mô phỏng đang được tạo từ Step 2, vui lòng đợi...");
+        }
+      } catch (err) {
+        const errorMsg = err instanceof Error ? err.message : String(err);
+        toast.error("Không thể kết nối Backend (http://localhost:5000). Vui lòng đảm bảo backend Flask đang chạy.");
+        appendLog("warn", "Backend connection failed: " + errorMsg);
+      } finally {
+        if (mountedRef.current) setPollActive(true);
+      }
+    })();
+  }, [appendLog, projectId, simId, t]);
+
+  // 4. Real-time Polling Loop (S2-10): run-status, transcript, graph updates.
+  // Stops once the run ends, after reading the transcript's final tail.
+  useEffect(() => {
+    if (!simId || !pollActive) return;
+    let timer: NodeJS.Timeout;
+    let finished = false;
+
+    const poll = async () => {
+      if (!mountedRef.current) return;
+      try {
+        // Poll status
+        const run: RunState = await getRunStatus(simId);
+        if (mountedRef.current && run) {
+          const currentPhase = toMeetingPhase(run.phase);
+
+          const currentConsensus = run.consensus_index ?? (
+            run.requirements > 0 ? Number((run.specified / run.requirements).toFixed(2)) : 0
+          );
+
+          setStats((prev) => ({
+            ...prev,
+            total_rounds: run.total_rounds || prev.total_rounds,
+            current_round: run.current_round || prev.current_round,
+            phase: currentPhase,
+            total_acts: run.utterance_count || prev.total_acts,
+            requirements_count: run.requirements ?? prev.requirements_count,
+            specifications_count: run.specified ?? prev.specifications_count,
+            active_speakers_count: 3,
+            is_running: run.status === "running",
+            is_paused: run.status === "paused",
+            consensus_index: currentConsensus,
+          }));
+
+          // Stream logs on key events
+          if (run.status !== lastStatusRef.current) {
+            lastStatusRef.current = run.status;
+            if (run.status === "paused") {
+              appendLog("warn", "Meeting paused by user.");
+            } else if (run.status === "completed") {
+              appendLog("success", "All negotiation rounds completed. SRS specifications finalized.");
+            } else if (run.status === "stopped") {
+              appendLog("warn", "Meeting stopped.");
+            } else if (run.status === "failed") {
+              const reason = (run.error || "unknown error").slice(0, 300);
+              toast.error("Phiên họp thất bại: " + reason.slice(0, 160));
+              appendLog("warn", "Meeting failed: " + reason);
+            }
+          }
+          finished = run.status === "completed" || run.status === "stopped" || run.status === "failed";
+          if (finished) {
+            setGraphGap({ pending: run.graph_pending_episodes ?? 0, failed: run.graph_failed_batches ?? 0 });
+            refreshGraph();
+          }
+
+          if (run.current_round && run.current_round !== lastRoundRef.current) {
+            lastRoundRef.current = run.current_round;
+            appendLog("info", `Round ${run.current_round} deliberation started.`);
+            refreshGraph();
+          }
+
+          if (run.phase && run.phase !== lastPhaseRef.current) {
+            lastPhaseRef.current = run.phase;
+            appendLog("info", `Meeting phase transitioned to: ${run.phase}`);
+          }
+
+          if (currentConsensus !== lastConsensusRef.current && run.requirements > 0) {
+            lastConsensusRef.current = currentConsensus;
+            appendLog(
+              "info",
+              `Consensus Index updated: ${Math.round(currentConsensus * 100)}% (${run.specified}/${run.requirements} specs verified).`,
+            );
+          }
+        }
+
+        // Poll incremental transcript
+        const page = await getTranscript(simId, lastRowidRef.current);
+        if (mountedRef.current && page?.utterances?.length > 0) {
+          lastRowidRef.current = page.next_rowid;
+          // Each utterance carries the round it was spoken in, so a reload of a
+          // finished meeting rebuilds every round instead of piling all turns
+          // into the latest one. Older runs without it fall back to the live round.
+          const newMeetingUtterances = page.utterances.map((u) =>
+            mapUtteranceToMeeting(
+              u,
+              u.round ?? (lastRoundRef.current || 1),
+              u.closing
+                ? "closing"
+                : u.round !== undefined
+                  ? "discovery"
+                  : toMeetingPhase(lastPhaseRef.current),
+            ),
+          );
+
+          setUtterances((prev) => {
+            const existingIds = new Set(prev.map((item) => item.id));
+            const fresh = newMeetingUtterances.filter((item) => !existingIds.has(item.id));
+            return [...prev, ...fresh];
+          });
+
+          // Log latest utterance
+          const latest = page.utterances[page.utterances.length - 1];
+          appendLog(
+            "info",
+            `${latest.speaker} (${latest.role}): ${latest.action} on ${latest.post_id ? `#Req-${latest.post_id}` : "topic"}`,
+          );
+        }
+      } catch {
+        /* silent polling retry */
+      } finally {
+        if (mountedRef.current && !finished) {
+          timer = setTimeout(poll, 2500);
+        }
+      }
+    };
+
+    poll();
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [appendLog, pollActive, refreshGraph, simId]);
+
+  const meetingActive = stats.is_running || stats.is_paused;
+  const refreshGraphRef = useRef(refreshGraph);
+  useEffect(() => {
+    refreshGraphRef.current = refreshGraph;
+  }, [refreshGraph]);
+  useEffect(() => {
+    if (!meetingActive) return;
+    appendLog("info", "Real-time graph refresh enabled (every 30s).");
+    const graphTimer = setInterval(() => {
+      if (mountedRef.current) refreshGraphRef.current();
+    }, 30000);
+    return () => {
+      clearInterval(graphTimer);
+      if (mountedRef.current) appendLog("info", "Real-time graph refresh stopped.");
+    };
+  }, [appendLog, meetingActive]);
+
+  // Meeting Controls (S2-10)
+  const handleStop = useCallback(async () => {
+    if (!simId) return;
+    setIsActionLoading(true);
+    try {
+      await stopSimulation(simId);
+      toast.warning("Stopping meeting simulation...");
+      appendLog("warn", "Emergency stop triggered. Meeting is terminating.");
+    } catch {
+      toast.error("Failed to stop simulation.");
+    } finally {
+      setIsActionLoading(false);
+    }
+  }, [appendLog, simId]);
+
+  // Leaving Step 3 closes the environment a finished meeting kept open
+  const closeOpenEnv = useCallback(async () => {
+    if (!simId) return;
+    try {
+      const env = await getEnvStatus(simId);
+      if (!env.env_alive) return;
+      appendLog("info", "Closing the OASIS meeting environment...");
+      try {
+        await closeSimulationEnv(simId, 10);
+        appendLog("success", "OASIS meeting environment closed.");
+      } catch {
+        appendLog("warn", "Could not close the environment; stopping its process instead.");
+        try {
+          await stopSimulation(simId);
+          appendLog("warn", "Meeting process stopped.");
+        } catch (err) {
+          appendLog("warn", "Force stop failed: " + (err instanceof Error ? err.message : String(err)));
+        }
+      }
+    } catch (err) {
+      appendLog("warn", "Could not check the environment status: " + (err instanceof Error ? err.message : String(err)));
+    }
+  }, [appendLog, simId]);
+
+  const handleBack = useCallback(async () => {
+    setIsActionLoading(true);
+    await closeOpenEnv();
+    router.push(`/simulation/${simId}`);
+  }, [closeOpenEnv, router, simId]);
+
+  const handleNextStep = useCallback(async () => {
+    setIsActionLoading(true);
+    await closeOpenEnv();
+    if (mountedRef.current) setIsActionLoading(false);
+    toast.info("Step 4 (Report & Artifacts Synthesis) is coming soon!");
+  }, [closeOpenEnv]);
+
+  const entityTypes = useMemo(() => entityTypeNames(project), [project]);
+  const colorFn = useMemo(() => colorForType(entityTypes), [entityTypes]);
+
+  // Strictly render real utterances - zero mock data fallback
+  const displayUtterances = utterances;
+  const currentStatusBadge: PhaseStepStatus =
+    stats.is_running || stats.is_paused
+      ? "in_progress"
+      : stats.total_rounds > 0 && stats.current_round >= stats.total_rounds
+        ? "completed"
+        : "in_progress";
+
+  return (
+    <WorkspaceLayout
+      graph={graphData ?? EMPTY_GRAPH}
+      legendTypes={entityTypes}
+      colorForType={colorFn}
+      onRefreshGraph={refreshGraph}
+      graphLiveHint={stats.is_running || stats.is_paused ? t("graphPanel.liveMeeting") : undefined}
+      graphLiveDoneHint={
+        graphGap?.pending
+          ? t("graphPanel.liveDone")
+          : graphGap?.failed
+            ? t("graphPanel.liveFailed", { n: graphGap.failed })
+            : undefined
+      }
+      graphLoading={graphData === null}
+      graphEmptyHint={graphData === null ? t("step3.graphLoading") : t("graphPanel.emptyDefault")}
+      rightPanel={
+        <div className="space-y-4">
+          <PhaseHeaderCard
+            label={t("step3.phaseLabel")}
+            title={t("step3.title")}
+            badge={<PhaseStatusBadge status={currentStatusBadge} />}
+          />
+          <MeetingTimelineCard
+            simulationId={simId}
+            initialStats={stats}
+            initialUtterances={displayUtterances}
+            onBack={handleBack}
+            onNextStep={handleNextStep}
+            onStop={handleStop}
+            isActionLoading={isActionLoading}
+          />
+        </div>
+      }
+      logs={logs}
+      onClearLogs={() => setLogs([])}
+      initialView="split"
+    />
+  );
+}

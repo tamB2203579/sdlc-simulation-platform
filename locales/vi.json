@@ -1,324 +1,338 @@
 {
-  "languageToggle": {
-    "en": "English",
-    "vi": "Tiếng Việt",
-    "switchAria": "Chuyển đổi ngôn ngữ"
+ "languageToggle": {
+  "en": "English",
+  "vi": "Tiếng Việt",
+  "switchAria": "Chuyển đổi ngôn ngữ"
+ },
+ "header": {
+  "githubAria": "Mã nguồn trên GitHub",
+  "logoAlt": "Logo {app}"
+ },
+ "hero": {
+  "badge": "Kỹ thuật phân tích yêu cầu Đa tác tử thế hệ mới",
+  "titleLine1": "Từ Ý Tưởng Đơn Giản đến",
+  "titleLine2": "Phần Mềm Thực Tế",
+  "subtitle": "Công cụ đặc tả yêu cầu phần mềm đa tác tử tự hành",
+  "description": "Mô phỏng mọi góc nhìn từ các bên liên quan qua mạng lưới AI đa tác tử, giải quyết triệt để mọi xung đột yêu cầu và kết xuất bản đặc tả phần mềm trong phân tích yêu cầu.",
+  "imageAlt": "Mô phỏng vòng đời phát triển phần mềm đa tác tử"
+ },
+ "scrollHint": {
+  "label": "Cuộn xuống để khám phá",
+  "aria": "Cuộn đến không gian làm việc"
+ },
+ "workflow": {
+  "title": "Quy Trình Kiến Tạo",
+  "steps": {
+   "01": {
+    "title": "Khởi Tạo Cơ Sở Tri thức Tiền Nghiệm",
+    "description": "Trích xuất dữ liệu nền, dựng ontology và đồ thị GraphRAG"
+   },
+   "02": {
+    "title": "Thiết Lập Không Gian Mô Phỏng",
+    "description": "Tạo persona các bên liên quan và cấu hình mô phỏng"
+   },
+   "03": {
+    "title": "Đàm Phán Đa Tác Tử Chuyên Sâu",
+    "description": "Các tác tử tranh luận với nhau thông qua bộ nhớ dài hạn"
+   },
+   "04": {
+    "title": "Xuất Tài Liệu Đặc Tả & Artifacts Liên Quan",
+    "description": "Tổng hợp tài liệu SRS và các artifact đi kèm"
+   },
+   "05": {
+    "title": "Tương tác Trực Diện",
+    "description": "Trò chuyện với agent mô phỏng và ReportAgent"
+   }
+  }
+ },
+ "specInput": {
+  "title": "Nhập đặc tả",
+  "readyBadge": "Sẵn sàng xử lý",
+  "promptAi": "Gợi ý AI",
+  "promptAiToast": "Trợ lý AI tinh chỉnh ý tưởng siêu việt sẽ sớm ra mắt!",
+  "placeholder": "Mô tả ý tưởng ban đầu về sản phẩm của bạn...",
+  "attachLabel": "Đính kèm tài liệu nguồn",
+  "filesAttached": "Đã đính kèm {count} tệp",
+  "start": "Bắt đầu mô phỏng",
+  "starting": "Đang bắt đầu…"
+ },
+ "dropzone": {
+  "drop": "Kéo thả tệp vào đây hoặc ",
+  "browse": "nhấn để chọn từ máy",
+  "release": "Thả tay để nạp tài liệu ngay",
+  "supports": "Hỗ trợ định dạng {formats}"
+ },
+ "attachedFile": {
+  "removeAria": "Gỡ bỏ {name}"
+ },
+ "systemDashboard": {
+  "title": "BẢNG ĐIỀU KHIỂN HỆ THỐNG",
+  "clearAria": "Xoá nhật ký",
+  "noEvents": "— chưa có sự kiện —"
+ },
+ "workspaceTopbar": {
+  "viewAria": "Chế độ xem",
+  "views": {
+   "graph": "Đồ Thị",
+   "split": "Song Song",
+   "workbench": "Bàn Làm Việc"
+  }
+ },
+ "phase": {
+  "label": "GIAI ĐOẠN 01 / 05",
+  "title": "Khởi Tạo Cơ Sở Tri thức Tiền Nghiệm",
+  "status": {
+   "completed": "Hoàn thành",
+   "in_progress": "Đang chạy",
+   "ready": "Sẵn sàng",
+   "pending": "Chờ xử lý",
+   "failed": "Thất bại"
   },
-  "header": {
-    "githubAria": "Mã nguồn trên GitHub",
-    "logoAlt": "Logo {app}"
+  "steps": {
+   "01": {
+    "title": "Sinh Ontology",
+    "description": "LLM trích xuất tri thức tiền nghiệm và cấu trúc hóa Ontology."
+   },
+   "02": {
+    "title": "Dựng GraphRAG",
+    "description": "Tài liệu được phân tách thông minh để trích xuất đồ thị thực thể - quan hệ."
+   },
+   "03": {
+    "title": "Kiểm Chứng & Xác Nhận Đồ Thị",
+    "description": "Đồ thị đã lập chỉ mục hoàn chỉnh, sẵn sàng kích hoạt mô phỏng."
+   }
   },
-  "hero": {
-    "badge": "Kỹ thuật phân tích yêu cầu Đa tác tử thế hệ mới",
-    "titleLine1": "Từ Ý Tưởng Đơn Giản đến",
-    "titleLine2": "Phần Mềm Thực Tế",
-    "subtitle": "Công cụ đặc tả yêu cầu phần mềm đa tác tử tự hành",
-    "description": "Mô phỏng mọi góc nhìn từ các bên liên quan qua mạng lưới AI đa tác tử, giải quyết triệt để mọi xung đột yêu cầu và kết xuất bản đặc tả phần mềm trong phân tích yêu cầu.",
-    "imageAlt": "Mô phỏng vòng đời phát triển phần mềm đa tác tử"
+  "ontology": {
+   "generating": "Đang sinh Ontology & phân tích yêu cầu…",
+   "ready": "Ontology đã sẵn sàng.",
+   "entityGroup": "Loại thực thể đã sinh",
+   "relationGroup": "Loại quan hệ đã sinh",
+   "entityBadge": "THỰC THỂ",
+   "relationBadge": "QUAN HỆ",
+   "attributes": "THUỘC TÍNH",
+   "examples": "VÍ DỤ",
+   "connections": "KẾT NỐI",
+   "defaultType": "văn bản",
+   "closeAria": "Đóng chi tiết",
+   "entityTypeDesc": "Loại thực thể {name}",
+   "relationTypeDesc": "Loại quan hệ {name}"
   },
-  "scrollHint": {
-    "label": "Cuộn xuống để khám phá",
-    "aria": "Cuộn đến không gian làm việc"
+  "build": {
+   "extracting": "Đang trích xuất thực thể & quan hệ…",
+   "entityNodes": "Nút thực thể",
+   "relationEdges": "Cạnh quan hệ",
+   "schemaTypes": "Loại lược đồ",
+   "done": "Đồ thị tri thức đã trích xuất và lập chỉ mục.",
+   "waiting": "Đang chờ sinh Ontology hoàn tất…",
+   "build": "Dựng đồ thị",
+   "retry": "Thử dựng lại đồ thị"
   },
-  "workflow": {
-    "title": "Quy Trình Kiến Tạo",
-    "steps": {
-      "01": {
-        "title": "Khởi Tạo Cơ Sở Tri thức Tiền Nghiệm",
-        "description": "Trích xuất dữ liệu nền, dựng ontology và đồ thị GraphRAG"
-      },
-      "02": {
-        "title": "Thiết Lập Không Gian Mô Phỏng",
-        "description": "Tạo persona các bên liên quan và cấu hình mô phỏng"
-      },
-      "03": {
-        "title": "Đàm Phán Đa Tác Tử Chuyên Sâu",
-        "description": "Các tác tử tranh luận với nhau thông qua bộ nhớ dài hạn"
-      },
-      "04": {
-        "title": "Xuất Tài Liệu Đặc Tả & Artifacts Liên Quan",
-        "description": "Tổng hợp tài liệu SRS và các artifact đi kèm"
-      },
-      "05": {
-        "title": "Tương tác Trực Diện",
-        "description": "Trò chuyện với agent mô phỏng và ReportAgent"
-      }
-    }
+  "proceed": "Hoàn tất & tiếp tục thiết lập môi trường"
+ },
+ "graphPanel": {
+  "title": "Trực quan hoá quan hệ đồ thị",
+  "subtitle": "Cấu trúc tri thức thực thể-quan hệ",
+  "legendLabel": "Loại thực thể",
+  "emptyDefault": "Chưa có đồ thị để hiển thị.",
+  "refresh": "Làm mới",
+  "fitViewAria": "Thu nhỏ để xem toàn bộ đồ thị",
+  "showEdgeLabels": "Hiện nhãn cạnh",
+  "nodeBadge": "NÚT",
+  "relationBadge": "QUAN HỆ",
+  "entityName": "TÊN THỰC THỂ",
+  "summary": "TÓM TẮT",
+  "connection": "KẾT NỐI",
+  "fact": "SỰ KIỆN",
+  "attributes": "THUỘC TÍNH",
+  "source": "Nguồn",
+  "target": "Đích",
+  "closeAria": "Đóng chi tiết",
+  "liveBuilding": "Đang dựng đồ thị tri thức — thực thể hiện dần khi Zep trích xuất",
+  "liveMeeting": "Bộ nhớ ngắn/dài hạn GraphRAG đang cập nhật theo thời gian thực",
+  "liveDone": "Một số nội dung vẫn đang được xử lý — hãy làm mới đồ thị sau ít phút",
+  "liveFailed": "{n} lô nội dung cuộc họp không ghi được lên đồ thị"
+ },
+ "workspace": {
+  "emptyHintCanBuild": "Chưa có đồ thị — bấm “Dựng đồ thị” để trích xuất cấu trúc.",
+  "emptyHintCannot": "Sinh Ontology trước, rồi dựng đồ thị.",
+  "toast": {
+   "noPending": "Không tìm thấy dữ liệu dự án đang chờ. Đang chuyển về trang chủ…",
+   "promptAiSoon": "Tính năng gợi ý AI sắp ra mắt.",
+   "proceedFailed": "Không thể mở phiên mô phỏng."
   },
-  "specInput": {
-    "title": "Nhập đặc tả",
-    "readyBadge": "Sẵn sàng xử lý",
-    "promptAi": "Gợi ý AI",
-    "promptAiToast": "Trợ lý AI tinh chỉnh ý tưởng siêu việt sẽ sớm ra mắt!",
-    "placeholder": "Mô tả ý tưởng ban đầu về sản phẩm của bạn...",
-    "attachLabel": "Đính kèm tài liệu nguồn",
-    "filesAttached": "Đã đính kèm {count} tệp",
-    "start": "Bắt đầu mô phỏng",
-    "starting": "Đang bắt đầu…"
-  },
-  "dropzone": {
-    "drop": "Kéo thả tệp vào đây hoặc ",
-    "browse": "nhấn để chọn từ máy",
-    "release": "Thả tay để nạp tài liệu ngay",
-    "supports": "Hỗ trợ định dạng {formats}"
-  },
-  "attachedFile": {
-    "removeAria": "Gỡ bỏ {name}"
-  },
-  "systemDashboard": {
-    "title": "BẢNG ĐIỀU KHIỂN HỆ THỐNG",
-    "clearAria": "Xoá nhật ký",
-    "noEvents": "— chưa có sự kiện —"
-  },
-  "workspaceTopbar": {
-    "viewAria": "Chế độ xem",
-    "views": {
-      "graph": "Đồ Thị",
-      "split": "Song Song",
-      "workbench": "Bàn Làm Việc"
-    }
+  "log": {
+   "graphLoaded": "Đã tải dữ liệu đồ thị: {nodes} thực thể, {edges} quan hệ.",
+   "startOntology": "Bắt đầu sinh Ontology: Đang tải tệp và phân tích tài liệu…",
+   "ontologyGenerated": "Đã sinh Ontology cho {id} ({entities} loại thực thể, {relations} loại quan hệ).",
+   "ontologyFailed": "Sinh Ontology thất bại.",
+   "loadingProject": "Đang tải dự án {id}…",
+   "projectLoaded": "Đã tải dự án. Trạng thái: {status}",
+   "loadFailed": "Tải dự án thất bại.",
+   "initBuild": "Đang khởi tạo dựng đồ thị tri thức…",
+   "buildStarted": "Đã bắt đầu tác vụ dựng đồ thị ({taskId}).",
+   "buildComplete": "Dựng đồ thị tri thức hoàn tất.",
+   "buildFailed": "Dựng thất bại.",
+   "pollFailed": "Không thể theo dõi tác vụ dựng.",
+   "buildRequestFailed": "Yêu cầu dựng thất bại.",
+   "projectBuildFailed": "Dựng dự án thất bại.",
+   "proceeding": "Đang chuyển sang thiết lập môi trường mô phỏng…",
+   "startingBuild": "Đang bắt đầu dựng đồ thị tri thức…"
+  }
+ },
+ "step2": {
+  "title": "Thiết lập môi trường",
+  "phaseLabel": "GIAI ĐOẠN 02 / 05",
+  "subtitle": "Xem lại các bên liên quan mô phỏng và kịch bản mồi trước khi chạy.",
+  "steps": {
+   "1": {
+    "title": "Hồ sơ các bên liên quan",
+    "description": "Ba tác tử các bên liên quan, bám theo đồ thị tri thức.",
+    "loading": "Đang sinh hồ sơ các bên liên quan…"
+   },
+   "2": {
+    "title": "Thiết lập cuộc họp",
+    "description": "Chủ đề, mục tiêu và câu hỏi mở đầu cho cuộc họp.",
+    "loading": "Đang sinh cấu hình cuộc họp…"
+   },
+   "3": {
+    "title": "Số vòng & Khởi chạy",
+    "description": "Xác nhận số vòng ước tính và bắt đầu mô phỏng.",
+    "loading": "Đang chuẩn bị…"
+   }
   },
   "phase": {
-    "label": "GIAI ĐOẠN 01 / 05",
-    "title": "Khởi Tạo Cơ Sở Tri thức Tiền Nghiệm",
-    "status": {
-      "completed": "Hoàn thành",
-      "in_progress": "Đang chạy",
-      "ready": "Sẵn sàng",
-      "pending": "Chờ xử lý",
-      "failed": "Thất bại"
-    },
-    "steps": {
-      "01": {
-        "title": "Sinh Ontology",
-        "description": "LLM trích xuất tri thức tiền nghiệm và cấu trúc hóa Ontology."
-      },
-      "02": {
-        "title": "Dựng GraphRAG",
-        "description": "Tài liệu được phân tách thông minh để trích xuất đồ thị thực thể - quan hệ."
-      },
-      "03": {
-        "title": "Kiểm Chứng & Xác Nhận Đồ Thị",
-        "description": "Đồ thị đã lập chỉ mục hoàn chỉnh, sẵn sàng kích hoạt mô phỏng."
-      }
-    },
-    "ontology": {
-      "generating": "Đang sinh Ontology & phân tích yêu cầu…",
-      "ready": "Ontology đã sẵn sàng.",
-      "entityGroup": "Loại thực thể đã sinh",
-      "relationGroup": "Loại quan hệ đã sinh",
-      "entityBadge": "THỰC THỂ",
-      "relationBadge": "QUAN HỆ",
-      "attributes": "THUỘC TÍNH",
-      "examples": "VÍ DỤ",
-      "connections": "KẾT NỐI",
-      "defaultType": "văn bản",
-      "closeAria": "Đóng chi tiết",
-      "entityTypeDesc": "Loại thực thể {name}",
-      "relationTypeDesc": "Loại quan hệ {name}"
-    },
-    "build": {
-      "extracting": "Đang trích xuất thực thể & quan hệ…",
-      "entityNodes": "Nút thực thể",
-      "relationEdges": "Cạnh quan hệ",
-      "schemaTypes": "Loại lược đồ",
-      "done": "Đồ thị tri thức đã trích xuất và lập chỉ mục.",
-      "waiting": "Đang chờ sinh Ontology hoàn tất…",
-      "build": "Dựng đồ thị",
-      "retry": "Thử dựng lại đồ thị"
-    },
-    "proceed": "Hoàn tất & tiếp tục thiết lập môi trường"
+   "ready": "Sẵn sàng",
+   "failed": "Thất bại",
+   "generatingProfiles": "Đang tạo hồ sơ…",
+   "generatingConfig": "Đang tạo cấu hình…"
   },
-  "graphPanel": {
-    "title": "Trực quan hoá quan hệ đồ thị",
-    "subtitle": "Cấu trúc tri thức thực thể-quan hệ",
-    "legendLabel": "Loại thực thể",
-    "emptyDefault": "Chưa có đồ thị để hiển thị.",
-    "refresh": "Làm mới",
-    "fitViewAria": "Thu nhỏ để xem toàn bộ đồ thị",
-    "showEdgeLabels": "Hiện nhãn cạnh",
-    "nodeBadge": "NÚT",
-    "relationBadge": "QUAN HỆ",
-    "entityName": "TÊN THỰC THỂ",
-    "summary": "TÓM TẮT",
-    "connection": "KẾT NỐI",
-    "fact": "SỰ KIỆN",
-    "attributes": "THUỘC TÍNH",
-    "source": "Nguồn",
-    "target": "Đích",
-    "closeAria": "Đóng chi tiết"
+  "instance": {
+   "session": "Phiên",
+   "project": "Dự án",
+   "status": "Trạng thái"
   },
-  "workspace": {
-    "emptyHintCanBuild": "Chưa có đồ thị — bấm “Dựng đồ thị” để trích xuất cấu trúc.",
-    "emptyHintCannot": "Sinh Ontology trước, rồi dựng đồ thị.",
-    "toast": {
-      "noPending": "Không tìm thấy dữ liệu dự án đang chờ. Đang chuyển về trang chủ…",
-      "promptAiSoon": "Tính năng gợi ý AI sắp ra mắt.",
-      "proceedFailed": "Không thể mở phiên mô phỏng."
-    },
-    "log": {
-      "graphLoaded": "Đã tải dữ liệu đồ thị: {nodes} thực thể, {edges} quan hệ.",
-      "startOntology": "Bắt đầu sinh Ontology: Đang tải tệp và phân tích tài liệu…",
-      "ontologyGenerated": "Đã sinh Ontology cho {id} ({entities} loại thực thể, {relations} loại quan hệ).",
-      "ontologyFailed": "Sinh Ontology thất bại.",
-      "loadingProject": "Đang tải dự án {id}…",
-      "projectLoaded": "Đã tải dự án. Trạng thái: {status}",
-      "loadFailed": "Tải dự án thất bại.",
-      "initBuild": "Đang khởi tạo dựng đồ thị tri thức…",
-      "buildStarted": "Đã bắt đầu tác vụ dựng đồ thị ({taskId}).",
-      "buildComplete": "Dựng đồ thị tri thức hoàn tất.",
-      "buildFailed": "Dựng thất bại.",
-      "pollFailed": "Không thể theo dõi tác vụ dựng.",
-      "buildRequestFailed": "Yêu cầu dựng thất bại.",
-      "projectBuildFailed": "Dựng dự án thất bại.",
-      "proceeding": "Đang chuyển sang thiết lập môi trường mô phỏng…",
-      "startingBuild": "Đang bắt đầu dựng đồ thị tri thức…"
-    }
+  "personas": {
+   "title": "Hồ sơ các bên liên quan",
+   "viewDetail": "Xem chi tiết",
+   "persona": "Hồ sơ",
+   "goals": "Mục tiêu",
+   "actions": "Hành động ưu tiên",
+   "close": "Đóng chi tiết"
   },
-  "step2": {
-    "title": "Thiết lập môi trường",
-    "phaseLabel": "GIAI ĐOẠN 02 / 05",
-    "subtitle": "Xem lại các bên liên quan mô phỏng và kịch bản mồi trước khi chạy.",
-    "steps": {
-      "1": {
-        "title": "Hồ sơ các bên liên quan",
-        "description": "Ba tác tử các bên liên quan, bám theo đồ thị tri thức.",
-        "loading": "Đang sinh hồ sơ các bên liên quan…"
-      },
-      "2": {
-        "title": "Thiết lập cuộc họp",
-        "description": "Chủ đề, mục tiêu và câu hỏi mở đầu cho cuộc họp.",
-        "loading": "Đang sinh cấu hình cuộc họp…"
-      },
-      "3": {
-        "title": "Số vòng & Khởi chạy",
-        "description": "Xác nhận số vòng ước tính và bắt đầu mô phỏng.",
-        "loading": "Đang chuẩn bị…"
-      }
-    },
-    "phase": {
-      "ready": "Sẵn sàng",
-      "failed": "Thất bại",
-      "generatingProfiles": "Đang tạo hồ sơ…",
-      "generatingConfig": "Đang tạo cấu hình…"
-    },
-    "instance": {
-      "session": "Phiên",
-      "project": "Dự án",
-      "status": "Trạng thái"
-    },
-    "personas": {
-      "title": "Hồ sơ các bên liên quan",
-      "viewDetail": "Xem chi tiết",
-      "persona": "Hồ sơ",
-      "goals": "Mục tiêu",
-      "actions": "Hành động ưu tiên",
-      "close": "Đóng chi tiết"
-    },
-    "seed": {
-      "title": "Câu hỏi mở đầu",
-      "empty": "Chưa có bài mồi nào.",
-      "post": "Bài mồi {n}",
-      "narrative": "Mục tiêu cuộc họp",
-      "topics": "Chủ đề thảo luận",
-      "noTopics": "Chưa có chủ đề thảo luận."
-    },
-    "estimate": {
-      "title": "Ước tính số vòng & thời lượng",
-      "rounds": "Cấu hình số vòng mô phỏng",
-      "duration": "~{minutes} phút",
-      "allowed": "trong {min}–{max} cho phép",
-      "durationLabel": "Thời lượng ước tính",
-      "roundsUnit": "vòng",
-      "why": "Lý do",
-      "complexity": "Độ phức tạp",
-      "recommended": "Khuyến nghị",
-      "suggestNote": "Số vòng này do hệ thống đề xuất từ đề bài của bạn — kéo thanh trượt để điều chỉnh."
-    },
-    "actions": {
-      "save": "Lưu thay đổi",
-      "back": "Về Bước 1",
-      "start": "Bắt đầu mô phỏng"
-    },
-    "toast": {
-      "prepareFailed": "Chuẩn bị phiên mô phỏng thất bại.",
-      "saved": "Đã lưu cấu hình.",
-      "saveFailed": "Không lưu được cấu hình.",
-      "startFailed": "Không khởi chạy được mô phỏng.",
-      "starting": "Đang khởi chạy mô phỏng…"
-    },
-    "log": {
-      "creating": "Đang tạo phiên mô phỏng…",
-      "created": "Đã tạo phiên: {id}",
-      "preparing": "Đang chuẩn bị persona & cấu hình…",
-      "personas": "Đã tạo {n} persona.",
-      "config": "Đang sinh cấu hình mô phỏng…",
-      "ready": "Sẵn sàng — kiểm tra rồi bắt đầu.",
-      "failed": "Chuẩn bị thất bại.",
-      "starting": "Đang khởi chạy mô phỏng…",
-      "started": "Đã khởi chạy mô phỏng."
-    },
-    "eyebrow": "Thiết lập môi trường",
-    "graphHint": "Đồ thị tri thức tiền nghiệm (từ Bước 1)."
+  "seed": {
+   "title": "Câu hỏi mở đầu",
+   "empty": "Chưa có bài mồi nào.",
+   "post": "Bài mồi {n}",
+   "narrative": "Mục tiêu cuộc họp",
+   "topics": "Chủ đề thảo luận",
+   "noTopics": "Chưa có chủ đề thảo luận."
   },
-  "step3": {
-    "title": "Đàm phán Đa tác nhân Tự trị",
-    "subtitle": "Theo dõi các bên liên quan tranh luận, phản biện giả định và đúc kết đặc tả yêu cầu phần mềm trong môi trường OASIS.",
-    "eyebrow": "Mô phỏng Cuộc họp SDLC",
-    "status": {
-      "running": "ĐANG DIỄN RA",
-      "completed": "HOÀN TẤT",
-      "paused": "TẠM DỪNG"
-    },
-    "phase": {
-      "discovery": "Giai đoạn Khám phá",
-      "elaboration": "Giai đoạn Làm rõ",
-      "synthesis": "Giai đoạn Tổng hợp",
-      "closing": "Giai đoạn Đóng phiên"
-    },
-    "actions": {
-      "proposeRequirement": "Đề xuất Yêu cầu",
-      "clarifyQuestion": "Đặt câu hỏi Làm rõ",
-      "elaborateDetail": "Bổ sung Chi tiết",
-      "assertConstraint": "Khẳng định Ràng buộc",
-      "challengeAssumption": "Phản biện Giả định",
-      "synthesizeSpec": "Tổng hợp Đặc tả"
-    },
-    "stats": {
-      "acts": "LƯỢT PHÁT BIỂU",
-      "reqs": "YÊU CẦU",
-      "specs": "ĐẶC TẢ",
-      "speakers": "NGƯỜI THAM GIA"
-    },
-    "controls": {
-      "synthesizeSrs": "Tổng hợp SRS",
-      "filterByRole": "Vai trò:",
-      "searchPlaceholder": "Lọc theo từ khóa hoặc #Req...",
-      "autoScroll": "Tự động cuộn",
-      "pauseDemo": "Tạm dừng Demo",
-      "resumeDemo": "Tiếp tục Demo",
-      "replayDemo": "Phát lại Demo"
-    },
-    "timeline": {
-      "verifiedInGraph": "Đã kiểm chứng trong Đồ thị",
-      "citedEvidence": "Bằng chứng trích dẫn",
-      "noMatching": "Không tìm thấy phát biểu phù hợp.",
-      "resetFilters": "Đặt lại bộ lọc",
-      "round": "Vòng {n}",
-      "roundStat": "Vòng",
-      "roundsOf": "vòng",
-      "turn": "Lượt {n}",
-      "progressLabel": "Tiến độ cuộc họp",
-      "feedLabel": "Dòng thời gian cuộc họp",
-      "emptyTitle": "Chưa có phát biểu nào",
-      "emptyHint": "Các phát biểu sẽ xuất hiện ở đây khi các tác nhân bắt đầu tranh luận.",
-      "now": "Hiện tại",
-      "nowHint": "Đang chờ phát biểu tiếp theo ở vòng {n}"
-    },
-    "logs": {
-      "connected": "Đã kết nối OASIS Meeting Engine (phiên {id}).",
-      "demo": "Đang hiển thị dữ liệu demo cho tới khi cuộc họp bắt đầu."
-    },
-    "phaseLabel": "GIAI ĐOẠN 03 / 05"
-  }
+  "estimate": {
+   "title": "Ước tính số vòng & thời lượng",
+   "rounds": "Cấu hình số vòng mô phỏng",
+   "duration": "~{minutes} phút",
+   "allowed": "trong {min}–{max} cho phép",
+   "durationLabel": "Thời lượng ước tính",
+   "roundsUnit": "vòng",
+   "why": "Lý do",
+   "complexity": "Độ phức tạp",
+   "recommended": "Khuyến nghị",
+   "suggestNote": "Số vòng này do hệ thống đề xuất từ đề bài của bạn — kéo thanh trượt để điều chỉnh."
+  },
+  "actions": {
+   "save": "Lưu thay đổi",
+   "back": "Về Bước 1",
+   "start": "Bắt đầu mô phỏng"
+  },
+  "toast": {
+   "prepareFailed": "Chuẩn bị phiên mô phỏng thất bại.",
+   "saved": "Đã lưu cấu hình.",
+   "saveFailed": "Không lưu được cấu hình.",
+   "startFailed": "Không khởi chạy được mô phỏng.",
+   "starting": "Đang khởi chạy mô phỏng…"
+  },
+  "log": {
+   "creating": "Đang tạo phiên mô phỏng…",
+   "created": "Đã tạo phiên: {id}",
+   "preparing": "Đang chuẩn bị persona & cấu hình…",
+   "personas": "Đã tạo {n} persona.",
+   "config": "Đang sinh cấu hình mô phỏng…",
+   "ready": "Sẵn sàng — kiểm tra rồi bắt đầu.",
+   "failed": "Chuẩn bị thất bại.",
+   "starting": "Đang khởi chạy mô phỏng…",
+   "started": "Đã khởi chạy mô phỏng."
+  },
+  "eyebrow": "Thiết lập môi trường",
+  "graphHint": "Đồ thị tri thức tiền nghiệm đang tải..."
+ },
+ "step3": {
+  "graphLoading": "Đồ thị tri thức đang tải...",
+  "title": "Đàm phán Đa tác nhân Tự trị",
+  "subtitle": "Theo dõi các bên liên quan tranh luận, phản biện giả định và đúc kết đặc tả yêu cầu phần mềm trong môi trường OASIS.",
+  "eyebrow": "Mô phỏng Cuộc họp SDLC",
+  "status": {
+   "running": "ĐANG DIỄN RA",
+   "completed": "HOÀN TẤT",
+   "paused": "TẠM DỪNG",
+   "stopped": "ĐÃ DỪNG",
+   "starting": "ĐANG KHỞI ĐỘNG",
+   "failed": "THẤT BẠI"
+  },
+  "phase": {
+   "discovery": "Giai đoạn Khám phá",
+   "elaboration": "Giai đoạn Làm rõ",
+   "synthesis": "Giai đoạn Tổng hợp",
+   "closing": "Giai đoạn Đóng phiên"
+  },
+  "actions": {
+   "proposeRequirement": "Đề xuất Yêu cầu",
+   "clarifyQuestion": "Đặt câu hỏi Làm rõ",
+   "elaborateDetail": "Bổ sung Chi tiết",
+   "assertConstraint": "Khẳng định Ràng buộc",
+   "challengeAssumption": "Phản biện Giả định",
+   "synthesizeSpec": "Tổng hợp Đặc tả"
+  },
+  "stats": {
+   "acts": "LƯỢT PHÁT BIỂU",
+   "reqs": "YÊU CẦU",
+   "specs": "ĐẶC TẢ",
+   "speakers": "NGƯỜI THAM GIA",
+   "consensus": "ĐỒNG THUẬN"
+  },
+  "controls": {
+   "synthesizeSrs": "Tổng hợp SRS",
+   "filterByRole": "Vai trò:",
+   "searchPlaceholder": "Lọc theo từ khóa hoặc #Req...",
+   "autoScroll": "Tự động cuộn",
+   "pauseDemo": "Tạm dừng Demo",
+   "resumeDemo": "Tiếp tục Demo",
+   "replayDemo": "Phát lại Demo",
+   "pause": "Tạm dừng",
+   "resume": "Tiếp tục",
+   "stop": "Dừng",
+   "back": "Về Bước 2"
+  },
+  "timeline": {
+   "verifiedInGraph": "Đã kiểm chứng trong Đồ thị",
+   "citedEvidence": "Bằng chứng trích dẫn",
+   "noMatching": "Không tìm thấy phát biểu phù hợp.",
+   "resetFilters": "Đặt lại bộ lọc",
+   "newMessages": "{n} lượt phát biểu mới",
+   "round": "Vòng {n}",
+   "roundStat": "Vòng",
+   "roundsOf": "vòng",
+   "turn": "Lượt {n}",
+   "progressLabel": "Tiến độ cuộc họp",
+   "feedLabel": "Dòng thời gian cuộc họp",
+   "emptyTitle": "Chưa có phát biểu nào",
+   "emptyHint": "Các phát biểu sẽ xuất hiện ở đây khi các tác nhân bắt đầu tranh luận.",
+   "now": "Hiện tại",
+   "nowHint": "Đang chờ phát biểu tiếp theo ở vòng {n}"
+  },
+  "logs": {
+   "connected": "Đã kết nối OASIS Meeting Engine (phiên {id}).",
+   "demo": "Đang hiển thị dữ liệu demo cho tới khi cuộc họp bắt đầu."
+  },
+  "phaseLabel": "GIAI ĐOẠN 03 / 05"
+ }
 }
