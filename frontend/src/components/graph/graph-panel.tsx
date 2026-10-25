@@ -8,7 +8,7 @@
  */
 
 import { useMemo, useRef, useState } from "react";
-import { Loader2, RefreshCw, Scan, Share2 } from "lucide-react";
+import { Brain, Info, Loader2, RefreshCw, Scan, Share2, X } from "lucide-react";
 import {
   ConnectionPill,
   DetailLabel,
@@ -38,7 +38,7 @@ interface GraphPanelProps {
   legendTypes: string[];
   colorForType: GraphColorFn;
   /** Optional refresh handler; the button is hidden when omitted. */
-  onRefresh?: () => void;
+  onRefresh?: () => void | Promise<unknown>;
   title?: string;
   subtitle?: string;
   legendLabel?: string;
@@ -46,6 +46,10 @@ interface GraphPanelProps {
   emptyHint?: string;
   /** When the graph is empty and work is in progress, show a waiting spinner. */
   loading?: boolean;
+  /** Shown in a breathing capsule while the graph is being updated in the background. */
+  liveHint?: string;
+  /** Shown, until dismissed, once liveHint goes away: the graph may still be catching up. */
+  liveDoneHint?: string;
   className?: string;
 }
 
@@ -59,11 +63,32 @@ export function GraphPanel({
   legendLabel,
   emptyHint,
   loading = false,
+  liveHint,
+  liveDoneHint,
   className,
 }: GraphPanelProps) {
   const { t } = useT();
   const isEmpty = graph.nodes.length === 0;
+  // When the live update ends, swap the capsule for a dismissible reminder.
+  const isLive = Boolean(liveHint);
+  const [wasLive, setWasLive] = useState(isLive);
+  const [showDone, setShowDone] = useState(false);
+  if (isLive !== wasLive) {
+    setWasLive(isLive);
+    setShowDone(!isLive && Boolean(liveDoneHint));
+  }
   const graphRef = useRef<ForceGraphHandle>(null);
+  // A refresh reads the whole graph from Zep, which takes seconds: spin the button meanwhile.
+  const [refreshing, setRefreshing] = useState(false);
+  async function handleRefresh() {
+    if (!onRefresh || refreshing) return;
+    setRefreshing(true);
+    try {
+      await onRefresh();
+    } finally {
+      setRefreshing(false);
+    }
+  }
   const [showEdgeLabels, setShowEdgeLabels] = useState(true);
   const [selectedItem, setSelectedItem] = useState<SelectedGraphItem | null>(
     null,
@@ -112,10 +137,12 @@ export function GraphPanel({
           {onRefresh && (
             <button
               type="button"
-              onClick={onRefresh}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground/80 transition-colors hover:bg-muted"
+              onClick={handleRefresh}
+              disabled={refreshing}
+              aria-busy={refreshing}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground/80 transition-colors hover:bg-muted disabled:cursor-wait disabled:opacity-70"
             >
-              <RefreshCw className="size-3.5" aria-hidden />
+              <RefreshCw className={cn("size-3.5", refreshing && "animate-spin")} aria-hidden />
               {t("graphPanel.refresh")}
             </button>
           )}
@@ -175,6 +202,36 @@ export function GraphPanel({
             colorForType={colorForType}
             onClose={() => setSelectedItem(null)}
           />
+        )}
+
+        {/* Live-update capsule, centred above the legend: the graph keeps growing while work runs */}
+        {liveHint && !isEmpty && (
+          <div
+            role="status"
+            className="pointer-events-none absolute bottom-40 left-1/2 z-10 inline-flex max-w-[calc(100%-2.5rem)] -translate-x-1/2 items-center gap-2.5 rounded-full border border-white/10 bg-black/65 px-5 py-2.5 text-[13px] font-medium tracking-wide text-white shadow-lg backdrop-blur-md"
+          >
+            <Brain className="animate-graph-breathe size-[18px] shrink-0 text-emerald-400" aria-hidden />
+            <span className="truncate">{liveHint}</span>
+          </div>
+        )}
+
+        {/* After the run: Zep may still be processing the last episodes */}
+        {showDone && liveDoneHint && !liveHint && !isEmpty && (
+          <div
+            role="status"
+            className="absolute bottom-40 left-1/2 z-10 inline-flex max-w-[calc(100%-2.5rem)] -translate-x-1/2 items-center gap-2.5 rounded-full border border-white/10 bg-black/65 py-2 pr-2 pl-5 text-[13px] font-medium tracking-wide text-white shadow-lg backdrop-blur-md"
+          >
+            <Info className="size-[18px] shrink-0" aria-hidden />
+            <span className="truncate">{liveDoneHint}</span>
+            <button
+              type="button"
+              onClick={() => setShowDone(false)}
+              aria-label={t("graphPanel.closeAria")}
+              className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full bg-white/20 transition hover:scale-110 hover:bg-white/35"
+            >
+              <X className="size-3.5" aria-hidden />
+            </button>
+          </div>
         )}
 
         {/* Legend: only displayed once the prior knowledge graph has been built (top 5 entity types) */}

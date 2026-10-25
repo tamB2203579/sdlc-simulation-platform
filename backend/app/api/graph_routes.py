@@ -11,7 +11,7 @@ from zep_cloud import NotFoundError
 from app.config import Config
 from app.models.project_model import ProjectManager, ProjectStatus
 from app.services.document_parser import parse_document
-from app.services.graph_builder import GraphBuilderService, PersistedBatch
+from app.services.graph_builder import GraphBuilderService, PersistedBatch, load_project_graph
 from app.services.ontology_generator import OntologyGenerator
 from app.models.task_model import TaskStatus, task_manager
 from app.services.text_processor import clean_text
@@ -506,17 +506,11 @@ def get_build_status(task_id: str):
 
 @graph_bp.get("/data/<identifier>")
 def get_graph_data(identifier: str):
-    """Return the extracted entity-relation graph for a project_id or graph_id."""
+    """Return the entity-relation graph for a project_id or graph_id, read live from Zep so knowledge added during a meeting shows up."""
     project = ProjectManager.get_project(identifier)
     if project is not None:
-        graph = ProjectManager.get_graph(identifier)
-        if graph is None and project.graph_id and Config.ZEP_API_KEY:
-            try:
-                builder = GraphBuilderService(api_key=Config.ZEP_API_KEY)
-                graph = builder.get_graph_data(project.graph_id)
-                ProjectManager.save_graph(identifier, graph)
-            except Exception as exc:
-                logger.warning("Failed to fetch graph %s from Zep: %s", project.graph_id, exc)
+        builder = GraphBuilderService(api_key=Config.ZEP_API_KEY) if Config.ZEP_API_KEY else None
+        graph, live = load_project_graph(project, builder)
         if graph is None:
             return jsonify({"success": False, "error": "Graph not built yet"}), 404
         nodes = graph.get("nodes", [])
@@ -529,6 +523,7 @@ def get_graph_data(identifier: str):
                 "edges": edges,
                 "node_count": len(nodes),
                 "edge_count": len(edges),
+                "live": live,
             },
         })
 

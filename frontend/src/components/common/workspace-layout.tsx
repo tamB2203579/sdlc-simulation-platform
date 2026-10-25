@@ -30,9 +30,13 @@ interface WorkspaceLayoutProps {
   graph: GraphData;
   legendTypes: string[];
   colorForType: GraphColorFn;
-  onRefreshGraph?: () => void;
+  onRefreshGraph?: () => void | Promise<unknown>;
   graphEmptyHint?: string;
   graphLoading?: boolean;
+  /** Capsule text shown over the graph while it updates in the background. */
+  graphLiveHint?: string;
+  /** Dismissible reminder shown once graphLiveHint goes away. */
+  graphLiveDoneHint?: string;
   /** Right rail: the step's own content, stacked above the system dashboard. */
   rightPanel: ReactNode;
   logs: LogLine[];
@@ -47,6 +51,8 @@ export function WorkspaceLayout({
   onRefreshGraph,
   graphEmptyHint,
   graphLoading,
+  graphLiveHint,
+  graphLiveDoneHint,
   rightPanel,
   logs,
   onClearLogs,
@@ -83,6 +89,8 @@ export function WorkspaceLayout({
               onRefresh={onRefreshGraph}
               emptyHint={graphEmptyHint}
               loading={graphLoading}
+              liveHint={graphLiveHint}
+              liveDoneHint={graphLiveDoneHint}
               className="min-h-[540px] flex-1 lg:min-h-0"
             />
           </div>

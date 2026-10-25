@@ -97,6 +97,7 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
   const [transform, setTransform] = useState<ZoomTransform>(zoomIdentity);
   const [hovered, setHovered] = useState<string | null>(null);
   const dragRef = useRef<string | null>(null);
+  const draggingRef = useRef(false);
   const downPosRef = useRef<{ x: number; y: number } | null>(null);
 
   // Compute multi-edge curvature and self-loop flags so parallel edges fan out cleanly.
@@ -147,7 +148,8 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
     return () => observer.disconnect();
   }, []);
 
-  // Run the force simulation; repaint React on every tick.
+  // Run the force simulation; repaint React on every tick
+  // renderGraph, every new graph payload is laid out from scratch.
   useEffect(() => {
     if (!size.width || !size.height) return;
     const sim = forceSimulation(data.nodes)
@@ -275,15 +277,19 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
     e.stopPropagation();
     (e.target as Element).setPointerCapture(e.pointerId);
     dragRef.current = node.id;
+    draggingRef.current = false;
     downPosRef.current = { x: e.clientX, y: e.clientY };
-    simRef.current?.alphaTarget(0.3).restart();
-    const p = toGraphPoint(e.clientX, e.clientY);
-    node.fx = p.x;
-    node.fy = p.y;
   }
 
   function handlePointerMove(e: React.PointerEvent, node: GraphNode) {
     if (dragRef.current !== node.id) return;
+    if (!draggingRef.current) {
+      const down = downPosRef.current;
+      if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) <= 3) return;
+      // Only a real drag wakes the layout; a click leaves the graph still.
+      draggingRef.current = true;
+      simRef.current?.alphaTarget(0.3).restart();
+    }
     const p = toGraphPoint(e.clientX, e.clientY);
     node.fx = p.x;
     node.fy = p.y;
@@ -292,17 +298,15 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
   function handlePointerUp(e: React.PointerEvent, node: GraphNode) {
     if (dragRef.current !== node.id) return;
     dragRef.current = null;
+    downPosRef.current = null;
+    if (!draggingRef.current) {
+      onSelectNode?.(node);
+      return;
+    }
+    draggingRef.current = false;
     simRef.current?.alphaTarget(0);
     node.fx = null;
     node.fy = null;
-    if (downPosRef.current) {
-      const dx = e.clientX - downPosRef.current.x;
-      const dy = e.clientY - downPosRef.current.y;
-      if (Math.hypot(dx, dy) < 5) {
-        onSelectNode?.(node);
-      }
-      downPosRef.current = null;
-    }
   }
 
   // Neighbor set for hover highlighting.

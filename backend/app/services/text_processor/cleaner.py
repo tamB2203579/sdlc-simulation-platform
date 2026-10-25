@@ -1,8 +1,7 @@
 """Raw-text cleaning.
 
-Borrows CatRAG's idea of stripping junk characters and normalizing text, but
-preserves case and punctuation (the cleaned text feeds an LLM/ontology stage,
-not a bag-of-words embedder, so meaning and structure must survive).
+Stripping junk charactersm, normalizing text, and preserves case and punctuation
+(the cleaned text feeds an LLM/ontology stage, not a bag-of-words embedder, so meaning and structure must survive).
 """
 
 import re

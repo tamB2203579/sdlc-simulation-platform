@@ -1,4 +1,4 @@
-"""Word (.docx) reader backed by python-docx (SRS §2.5)."""
+"""Word (.docx) reader backed by python-docx."""
 
 import docx
 from docx.opc.exceptions import PackageNotFoundError

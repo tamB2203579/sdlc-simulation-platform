@@ -5,12 +5,14 @@ from __future__ import annotations
 import hashlib
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from zep_cloud import BatchAddItem, EntityEdgeSourceTarget, NotFoundError
 
 from app.config import Config
+from app.models.project_model import Project, ProjectManager
 from app.services.text_processor import chunk_text
 from app.utils.logger import get_logger
 from app.utils.ontology import (
@@ -610,8 +612,11 @@ class GraphBuilderService:
 
     def get_graph_data(self, graph_id: str) -> Dict[str, Any]:
         """Fetch full graph nodes and edges with attributes and metadata."""
-        nodes = fetch_all_nodes(self.client, graph_id)
-        edges = fetch_all_edges(self.client, graph_id)
+        # Nodes and edges page through Zep independently; fetching them side by side halves the wait.
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            nodes_future = pool.submit(fetch_all_nodes, self.client, graph_id)
+            edges_future = pool.submit(fetch_all_edges, self.client, graph_id)
+            nodes, edges = nodes_future.result(), edges_future.result()
 
         node_map = {}
         for node in nodes:
@@ -694,3 +699,16 @@ class GraphBuilderService:
     def delete_graph(self, graph_id: str) -> None:
         """Delete graph from Zep Cloud."""
         self.client.graph.delete(graph_id=graph_id)
+
+
+def load_project_graph(project: Project, builder: Optional["GraphBuilderService"]) -> Tuple[Optional[Dict[str, Any]], bool]:
+    """Latest graph of a project and whether it is live: read from Zep and saved locally, else the saved copy."""
+    if builder is not None and project.graph_id:
+        try:
+            graph = builder.get_graph_data(project.graph_id)
+        except Exception as exc:
+            logger.warning("Could not read graph %s from Zep, serving the saved copy: %s", project.graph_id, exc)
+        else:
+            ProjectManager.save_graph(project.project_id, graph)
+            return graph, True
+    return ProjectManager.get_graph(project.project_id), False

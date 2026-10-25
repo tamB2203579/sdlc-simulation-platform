@@ -1,8 +1,7 @@
 """Typed exceptions for the document parsing layer.
 
 These let callers (e.g. the ingestion API) distinguish *why* a file could not
-be read and surface actionable messages, per the troubleshooting guidance in
-SRS §2.6 (corrupted files, unsupported formats, encoding errors).
+be read and surface actionable messages, per the troubleshooting guidance (corrupted files, unsupported formats, encoding errors).
 """
 
 

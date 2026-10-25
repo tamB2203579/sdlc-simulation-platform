@@ -161,6 +161,29 @@
   }
 }
 
+/* Breathing glow on the graph's live-update capsule icon. */
+@keyframes graph-breathe {
+  0%,
+  100% {
+    opacity: 0.7;
+    transform: scale(1);
+    filter: drop-shadow(0 0 2px rgb(52 211 153 / 0.3));
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+    filter: drop-shadow(0 0 8px rgb(52 211 153 / 0.6));
+  }
+}
+.animate-graph-breathe {
+  animation: graph-breathe 2s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-graph-breathe {
+    animation: none;
+  }
+}
+
 /* Step 1 Workspace sliding layout track: pushes workbench in from the right edge */
 @media (min-width: 1024px) {
   .workspace-track-workbench {

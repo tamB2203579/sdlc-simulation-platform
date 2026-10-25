@@ -1,8 +1,7 @@
 """Plain-text and Markdown reader with robust encoding detection.
 
-CatRAG reads text as UTF-8 directly; we extend that to sniff the encoding
-(charset-normalizer, then chardet) so non-UTF-8 inputs still decode, falling
-back to a lossy UTF-8 decode rather than crashing (SRS §2.6 encoding errors).
+Read text as UTF-8 directly; sniff the encoding (charset-normalizer, then chardet)
+so non-UTF-8 inputs still decode, falling back to a lossy UTF-8 decode rather than crashing.
 """
 
 import chardet
