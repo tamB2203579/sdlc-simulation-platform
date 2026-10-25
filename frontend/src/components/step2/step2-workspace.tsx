@@ -29,11 +29,8 @@ import { getGraphData } from "@/api/graph";
 import { colorForType, type GraphData } from "@/components/graph";
 import { WorkspaceLayout } from "@/components/common/workspace-layout";
 import { type LogLine } from "@/components/common/system-dashboard";
-import {
-  SetupPanel,
-  type Draft,
-  type Phase,
-} from "@/components/step2/setup-panel";
+import { SetupPanel } from "@/components/step2/setup-panel";
+import type { Draft, Phase } from "@/components/step2/types";
 import { entityTypeNames, mapGraphData } from "@/lib/graph-data";
 import type { Project } from "@/lib/types";
 import { useT } from "@/lib/i18n";
