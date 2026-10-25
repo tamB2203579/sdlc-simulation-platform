@@ -1,0 +1,166 @@
+/**
+ * Type definitions and shared styling configurations for Step 3: Multi-Agent Negotiation Timeline.
+ * Represents an autonomous SDLC requirements meeting between Customer, Business Analyst,
+ * and Domain Expert in the OASIS simulation environment.
+ */
+
+export type SrsActionType =
+  | "propose_requirement"
+  | "clarify_question"
+  | "elaborate_detail"
+  | "assert_constraint"
+  | "challenge_assumption"
+  | "synthesize_spec";
+
+export type MeetingPhase = "discovery" | "elaboration" | "synthesis" | "closing";
+
+export interface MeetingUtterance {
+  id: string;
+  round_num: number;
+  turn_num: number;
+  phase: MeetingPhase;
+  agent_id: number;
+  agent_name: string;
+  agent_role: "Product Manager" | "Software Architect" | "QA Lead" | string;
+  action: SrsActionType;
+  post_id?: number;
+  target_req_label?: string;
+  content: string;
+  evidence?: string;
+  evidence_verified?: boolean;
+  timestamp: string;
+}
+
+export interface MeetingStats {
+  total_rounds: number;
+  current_round: number;
+  phase: MeetingPhase;
+  total_acts: number;
+  requirements_count: number;
+  specifications_count: number;
+  active_speakers_count: number;
+  is_running: boolean;
+  is_paused?: boolean;
+  consensus_index?: number;
+}
+
+/** Initial clean empty stats before meeting simulation begins or status is fetched. */
+export const EMPTY_MEETING_STATS: MeetingStats = {
+  total_rounds: 0,
+  current_round: 0,
+  phase: "discovery",
+  total_acts: 0,
+  requirements_count: 0,
+  specifications_count: 0,
+  active_speakers_count: 0,
+  is_running: false,
+  is_paused: false,
+  consensus_index: 0,
+};
+
+/** Badge styling per action; the label itself comes from i18n. */
+export const ACTION_CONFIG: Record<SrsActionType, { badgeClass: string }> = {
+  propose_requirement: {
+    badgeClass: "border-chart-3/30 bg-chart-3/10 text-emerald-700 dark:text-emerald-400",
+  },
+  clarify_question: {
+    badgeClass:
+      "border-brand-secondary/30 bg-brand-secondary/10 text-cyan-700 dark:text-cyan-300",
+  },
+  elaborate_detail: {
+    badgeClass: "border-border bg-muted/60 text-muted-foreground",
+  },
+  assert_constraint: {
+    badgeClass:
+      "border-amber-400/40 bg-amber-400/10 text-amber-700 dark:text-amber-400",
+  },
+  challenge_assumption: {
+    badgeClass:
+      "border-destructive/30 bg-destructive/10 text-red-700 dark:text-red-400",
+  },
+  synthesize_spec: {
+    badgeClass: "border-primary/30 bg-primary/10 text-primary",
+  },
+};
+
+/** i18n key of each action's display label (Step 3 actions block in locales/). */
+export const ACTION_LABEL_KEY: Record<SrsActionType, string> = {
+  propose_requirement: "step3.actions.proposeRequirement",
+  clarify_question: "step3.actions.clarifyQuestion",
+  elaborate_detail: "step3.actions.elaborateDetail",
+  assert_constraint: "step3.actions.assertConstraint",
+  challenge_assumption: "step3.actions.challengeAssumption",
+  synthesize_spec: "step3.actions.synthesizeSpec",
+};
+
+export interface RoleStyle {
+  /** Avatar circle: tinted background + readable initials. */
+  avatar: string;
+  /** Colored role text. */
+  text: string;
+  /** Status dot that repeats the role color. */
+  dot: string;
+}
+
+/** Meeting roles map onto the three brand colours so Step 3 matches Step 2. */
+export const ROLE_CONFIG: Record<string, RoleStyle> = {
+  "Product Manager": {
+    avatar: "bg-brand-primary/15 text-primary ring-brand-primary/25",
+    text: "text-primary",
+    dot: "bg-brand-primary",
+  },
+  "Software Architect": {
+    avatar:
+      "bg-brand-secondary/15 text-cyan-700 ring-brand-secondary/25 dark:text-cyan-300",
+    text: "text-cyan-700 dark:text-cyan-300",
+    dot: "bg-brand-secondary",
+  },
+  "QA Lead": {
+    avatar:
+      "bg-chart-3/15 text-emerald-700 ring-chart-3/25 dark:text-emerald-400",
+    text: "text-emerald-700 dark:text-emerald-400",
+    dot: "bg-chart-3",
+  },
+  "Customer": {
+    avatar: "bg-brand-primary/15 text-primary ring-brand-primary/25",
+    text: "text-primary",
+    dot: "bg-brand-primary",
+  },
+  "Business Analyst": {
+    avatar:
+      "bg-brand-secondary/15 text-cyan-700 ring-brand-secondary/25 dark:text-cyan-300",
+    text: "text-cyan-700 dark:text-cyan-300",
+    dot: "bg-brand-secondary",
+  },
+  "BA": {
+    avatar:
+      "bg-brand-secondary/15 text-cyan-700 ring-brand-secondary/25 dark:text-cyan-300",
+    text: "text-cyan-700 dark:text-cyan-300",
+    dot: "bg-brand-secondary",
+  },
+  "Domain Expert": {
+    avatar:
+      "bg-chart-3/15 text-emerald-700 ring-chart-3/25 dark:text-emerald-400",
+    text: "text-emerald-700 dark:text-emerald-400",
+    dot: "bg-chart-3",
+  },
+};
+
+const FALLBACK_ROLE_STYLES: RoleStyle[] = [
+  ROLE_CONFIG["Customer"],
+  ROLE_CONFIG["Business Analyst"],
+  ROLE_CONFIG["Domain Expert"],
+  {
+    avatar: "bg-muted text-muted-foreground ring-border",
+    text: "text-muted-foreground",
+    dot: "bg-muted-foreground",
+  },
+];
+
+/** Role colours; unknown roles fall back to a stable palette slot by agent id. */
+export function roleStyle(role: string, agentId: number): RoleStyle {
+  return (
+    ROLE_CONFIG[role] ??
+    FALLBACK_ROLE_STYLES[Math.abs(agentId) % FALLBACK_ROLE_STYLES.length]
+  );
+}

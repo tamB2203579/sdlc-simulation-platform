@@ -1,324 +1,338 @@
 {
-  "languageToggle": {
-    "en": "English",
-    "vi": "Tiếng Việt",
-    "switchAria": "Switch language"
+ "languageToggle": {
+  "en": "English",
+  "vi": "Tiếng Việt",
+  "switchAria": "Switch language"
+ },
+ "header": {
+  "githubAria": "GitHub repository",
+  "logoAlt": "{app} logo"
+ },
+ "hero": {
+  "badge": "Multi-agent requirements engineering",
+  "titleLine1": "From Simple Ideas to",
+  "titleLine2": "Software Reality",
+  "subtitle": "Autonomous Multi-Agent SRS Engine",
+  "description": "Simulate stakeholder dynamics through multi-agent interactions to resolve requirement trade-offs and deliver verified software specifications.",
+  "imageAlt": "Multi-agent SDLC simulation"
+ },
+ "scrollHint": {
+  "label": "Scroll down",
+  "aria": "Scroll to workspace"
+ },
+ "workflow": {
+  "title": "Workflow",
+  "steps": {
+   "01": {
+    "title": "Prior Knowledge Base Build",
+    "description": "Seed extraction, domain ontology & assemble GraphRAG"
+   },
+   "02": {
+    "title": "Env Setup",
+    "description": "Stakeholder personas, Agent simulation configuration"
+   },
+   "03": {
+    "title": "Multi-Agent Negotiation",
+    "description": "Autonomous multi-agent debate with temporal memory"
+   },
+   "04": {
+    "title": "Report & Artifacts Synthesis",
+    "description": "Interactive AI markdown editor synthesizing SRS artifacts and models."
+   },
+   "05": {
+    "title": "Interaction",
+    "description": "Chat with simulated personas & converse with ReportAgent"
+   }
+  }
+ },
+ "specInput": {
+  "title": "Specification Input",
+  "readyBadge": "Ready for Stream",
+  "promptAi": "Prompt AI",
+  "promptAiToast": "Prompt AI assist is coming soon.",
+  "placeholder": "Describe your initial idea of your product...",
+  "attachLabel": "Attach source materials",
+  "filesAttached": "{count} File{plural} Attached",
+  "start": "Start Simulation",
+  "starting": "Starting…"
+ },
+ "dropzone": {
+  "drop": "Drop or ",
+  "browse": "click to browse files",
+  "release": "Release to drop files",
+  "supports": "Supports {formats}"
+ },
+ "attachedFile": {
+  "removeAria": "Remove {name}"
+ },
+ "systemDashboard": {
+  "title": "SYSTEM DASHBOARD",
+  "clearAria": "Clear console",
+  "noEvents": "— no events —"
+ },
+ "workspaceTopbar": {
+  "viewAria": "Workspace view",
+  "views": {
+   "graph": "Graph",
+   "split": "Split",
+   "workbench": "Workbench"
+  }
+ },
+ "phase": {
+  "label": "PHASE 01 OF 05",
+  "title": "Prior Knowledge Base Build",
+  "status": {
+   "completed": "Completed",
+   "in_progress": "In Progress",
+   "ready": "Ready",
+   "pending": "Pending",
+   "failed": "Failed"
   },
-  "header": {
-    "githubAria": "GitHub repository",
-    "logoAlt": "{app} logo"
+  "steps": {
+   "01": {
+    "title": "Ontology Generation",
+    "description": "LLM extracts seeds and structures the domain ontology."
+   },
+   "02": {
+    "title": "GraphRAG Build",
+    "description": "Documents are chunked to extract the entity-relation knowledge graph."
+   },
+   "03": {
+    "title": "Graph Verification & Confirmation",
+    "description": "Graph indexed and ready for simulation environment initialization."
+   }
   },
-  "hero": {
-    "badge": "Multi-agent requirements engineering",
-    "titleLine1": "From Simple Ideas to",
-    "titleLine2": "Software Reality",
-    "subtitle": "Autonomous Multi-Agent SRS Engine",
-    "description": "Simulate stakeholder dynamics through multi-agent interactions to resolve requirement trade-offs and deliver verified software specifications.",
-    "imageAlt": "Multi-agent SDLC simulation"
+  "ontology": {
+   "generating": "Generating domain ontology & analyzing requirements…",
+   "ready": "Ontology definition ready.",
+   "entityGroup": "Generated Entity Types",
+   "relationGroup": "Generated Relation Types",
+   "entityBadge": "ENTITY",
+   "relationBadge": "RELATION",
+   "attributes": "ATTRIBUTES",
+   "examples": "EXAMPLES",
+   "connections": "CONNECTIONS",
+   "defaultType": "text",
+   "closeAria": "Close detail view",
+   "entityTypeDesc": "Entity type {name}",
+   "relationTypeDesc": "Relationship type {name}"
   },
-  "scrollHint": {
-    "label": "Scroll down",
-    "aria": "Scroll to workspace"
+  "build": {
+   "extracting": "Extracting entities & relations…",
+   "entityNodes": "Entity Nodes",
+   "relationEdges": "Relation Edges",
+   "schemaTypes": "Schema Types",
+   "done": "Knowledge Graph extracted and indexed.",
+   "waiting": "Waiting for ontology generation to complete…",
+   "build": "Build Graph",
+   "retry": "Retry Build Graph"
   },
-  "workflow": {
-    "title": "Workflow",
-    "steps": {
-      "01": {
-        "title": "Prior Knowledge Base Build",
-        "description": "Seed extraction, domain ontology & assemble GraphRAG"
-      },
-      "02": {
-        "title": "Env Setup",
-        "description": "Stakeholder personas, Agent simulation configuration"
-      },
-      "03": {
-        "title": "Multi-Agent Negotiation",
-        "description": "Autonomous multi-agent debate with temporal memory"
-      },
-      "04": {
-        "title": "Report & Artifacts Synthesis",
-        "description": "Interactive AI markdown editor synthesizing SRS artifacts and models."
-      },
-      "05": {
-        "title": "Interaction",
-        "description": "Chat with simulated personas & converse with ReportAgent"
-      }
-    }
+  "proceed": "Complete & Proceed to Environment Setup"
+ },
+ "graphPanel": {
+  "title": "Graph Relationship Visualization",
+  "subtitle": "Entity-Relation Knowledge Topology",
+  "legendLabel": "Entity Types",
+  "emptyDefault": "No graph to display yet.",
+  "refresh": "Refresh",
+  "fitViewAria": "Fit graph to view",
+  "showEdgeLabels": "Show Edge Labels",
+  "nodeBadge": "NODE",
+  "relationBadge": "RELATION",
+  "entityName": "ENTITY NAME",
+  "summary": "SUMMARY",
+  "connection": "CONNECTION",
+  "fact": "FACT",
+  "attributes": "ATTRIBUTES",
+  "source": "Source",
+  "target": "Target",
+  "closeAria": "Close details",
+  "liveBuilding": "Building the knowledge graph — entities appear as Zep extracts them",
+  "liveMeeting": "GraphRAG short/long-term memory updating in real time",
+  "liveDone": "Some content is still processing — refresh the graph again in a little while",
+  "liveFailed": "{n} batch(es) of meeting content could not be written to the graph"
+ },
+ "workspace": {
+  "emptyHintCanBuild": "No graph yet — click “Build Graph” to extract the topology.",
+  "emptyHintCannot": "Generate the ontology, then build the graph.",
+  "toast": {
+   "noPending": "No pending project data found. Redirecting to home…",
+   "promptAiSoon": "Prompt AI assist is coming soon.",
+   "proceedFailed": "Could not open the simulation session."
   },
-  "specInput": {
-    "title": "Specification Input",
-    "readyBadge": "Ready for Stream",
-    "promptAi": "Prompt AI",
-    "promptAiToast": "Prompt AI assist is coming soon.",
-    "placeholder": "Describe your initial idea of your product...",
-    "attachLabel": "Attach source materials",
-    "filesAttached": "{count} File{plural} Attached",
-    "start": "Start Simulation",
-    "starting": "Starting…"
-  },
-  "dropzone": {
-    "drop": "Drop or ",
-    "browse": "click to browse files",
-    "release": "Release to drop files",
-    "supports": "Supports {formats}"
-  },
-  "attachedFile": {
-    "removeAria": "Remove {name}"
-  },
-  "systemDashboard": {
-    "title": "SYSTEM DASHBOARD",
-    "clearAria": "Clear console",
-    "noEvents": "— no events —"
-  },
-  "workspaceTopbar": {
-    "viewAria": "Workspace view",
-    "views": {
-      "graph": "Graph",
-      "split": "Split",
-      "workbench": "Workbench"
-    }
+  "log": {
+   "graphLoaded": "Graph data loaded: {nodes} entities, {edges} relations.",
+   "startOntology": "Starting ontology generation: Uploading files and analyzing documents…",
+   "ontologyGenerated": "Ontology generated for {id} ({entities} entity types, {relations} relation types).",
+   "ontologyFailed": "Failed to generate ontology.",
+   "loadingProject": "Loading project {id}…",
+   "projectLoaded": "Project loaded. Status: {status}",
+   "loadFailed": "Failed to load project.",
+   "initBuild": "Initiating Knowledge Graph build…",
+   "buildStarted": "Graph build task started ({taskId}).",
+   "buildComplete": "Knowledge Graph build complete.",
+   "buildFailed": "Build failed.",
+   "pollFailed": "Failed to poll build task.",
+   "buildRequestFailed": "Build request failed.",
+   "projectBuildFailed": "Project build failed.",
+   "proceeding": "Proceeding to simulation environment setup…",
+   "startingBuild": "Starting Knowledge Graph build…"
+  }
+ },
+ "step2": {
+  "title": "Environment Setup",
+  "phaseLabel": "PHASE 02 OF 05",
+  "subtitle": "Review the simulated stakeholders and seed script before running.",
+  "steps": {
+   "1": {
+    "title": "Stakeholder Personas",
+    "description": "Three stakeholder agents grounded in the knowledge graph.",
+    "loading": "Generating stakeholder personas…"
+   },
+   "2": {
+    "title": "Meeting Setup",
+    "description": "Discussion topic, objectives and opening points for the meeting.",
+    "loading": "Generating the meeting configuration…"
+   },
+   "3": {
+    "title": "Rounds & Launch",
+    "description": "Confirm the estimated rounds and start the simulation.",
+    "loading": "Preparing…"
+   }
   },
   "phase": {
-    "label": "PHASE 01 OF 05",
-    "title": "Prior Knowledge Base Build",
-    "status": {
-      "completed": "Completed",
-      "in_progress": "In Progress",
-      "ready": "Ready",
-      "pending": "Pending",
-      "failed": "Failed"
-    },
-    "steps": {
-      "01": {
-        "title": "Ontology Generation",
-        "description": "LLM extracts seeds and structures the domain ontology."
-      },
-      "02": {
-        "title": "GraphRAG Build",
-        "description": "Documents are chunked to extract the entity-relation knowledge graph."
-      },
-      "03": {
-        "title": "Graph Verification & Confirmation",
-        "description": "Graph indexed and ready for simulation environment initialization."
-      }
-    },
-    "ontology": {
-      "generating": "Generating domain ontology & analyzing requirements…",
-      "ready": "Ontology definition ready.",
-      "entityGroup": "Generated Entity Types",
-      "relationGroup": "Generated Relation Types",
-      "entityBadge": "ENTITY",
-      "relationBadge": "RELATION",
-      "attributes": "ATTRIBUTES",
-      "examples": "EXAMPLES",
-      "connections": "CONNECTIONS",
-      "defaultType": "text",
-      "closeAria": "Close detail view",
-      "entityTypeDesc": "Entity type {name}",
-      "relationTypeDesc": "Relationship type {name}"
-    },
-    "build": {
-      "extracting": "Extracting entities & relations…",
-      "entityNodes": "Entity Nodes",
-      "relationEdges": "Relation Edges",
-      "schemaTypes": "Schema Types",
-      "done": "Knowledge Graph extracted and indexed.",
-      "waiting": "Waiting for ontology generation to complete…",
-      "build": "Build Graph",
-      "retry": "Retry Build Graph"
-    },
-    "proceed": "Complete & Proceed to Environment Setup"
+   "ready": "Ready",
+   "failed": "Failed",
+   "generatingProfiles": "Generating personas…",
+   "generatingConfig": "Generating config…"
   },
-  "graphPanel": {
-    "title": "Graph Relationship Visualization",
-    "subtitle": "Entity-Relation Knowledge Topology",
-    "legendLabel": "Entity Types",
-    "emptyDefault": "No graph to display yet.",
-    "refresh": "Refresh",
-    "fitViewAria": "Fit graph to view",
-    "showEdgeLabels": "Show Edge Labels",
-    "nodeBadge": "NODE",
-    "relationBadge": "RELATION",
-    "entityName": "ENTITY NAME",
-    "summary": "SUMMARY",
-    "connection": "CONNECTION",
-    "fact": "FACT",
-    "attributes": "ATTRIBUTES",
-    "source": "Source",
-    "target": "Target",
-    "closeAria": "Close details"
+  "instance": {
+   "session": "Session",
+   "project": "Project",
+   "status": "Status"
   },
-  "workspace": {
-    "emptyHintCanBuild": "No graph yet — click “Build Graph” to extract the topology.",
-    "emptyHintCannot": "Generate the ontology, then build the graph.",
-    "toast": {
-      "noPending": "No pending project data found. Redirecting to home…",
-      "promptAiSoon": "Prompt AI assist is coming soon.",
-      "proceedFailed": "Could not open the simulation session."
-    },
-    "log": {
-      "graphLoaded": "Graph data loaded: {nodes} entities, {edges} relations.",
-      "startOntology": "Starting ontology generation: Uploading files and analyzing documents…",
-      "ontologyGenerated": "Ontology generated for {id} ({entities} entity types, {relations} relation types).",
-      "ontologyFailed": "Failed to generate ontology.",
-      "loadingProject": "Loading project {id}…",
-      "projectLoaded": "Project loaded. Status: {status}",
-      "loadFailed": "Failed to load project.",
-      "initBuild": "Initiating Knowledge Graph build…",
-      "buildStarted": "Graph build task started ({taskId}).",
-      "buildComplete": "Knowledge Graph build complete.",
-      "buildFailed": "Build failed.",
-      "pollFailed": "Failed to poll build task.",
-      "buildRequestFailed": "Build request failed.",
-      "projectBuildFailed": "Project build failed.",
-      "proceeding": "Proceeding to simulation environment setup…",
-      "startingBuild": "Starting Knowledge Graph build…"
-    }
+  "personas": {
+   "title": "Stakeholder Personas",
+   "viewDetail": "View detail",
+   "persona": "Persona",
+   "goals": "Goals",
+   "actions": "Preferred actions",
+   "close": "Close details"
   },
-  "step2": {
-    "title": "Environment Setup",
-    "phaseLabel": "PHASE 02 OF 05",
-    "subtitle": "Review the simulated stakeholders and seed script before running.",
-    "steps": {
-      "1": {
-        "title": "Stakeholder Personas",
-        "description": "Three stakeholder agents grounded in the knowledge graph.",
-        "loading": "Generating stakeholder personas…"
-      },
-      "2": {
-        "title": "Meeting Setup",
-        "description": "Discussion topic, objectives and opening points for the meeting.",
-        "loading": "Generating the meeting configuration…"
-      },
-      "3": {
-        "title": "Rounds & Launch",
-        "description": "Confirm the estimated rounds and start the simulation.",
-        "loading": "Preparing…"
-      }
-    },
-    "phase": {
-      "ready": "Ready",
-      "failed": "Failed",
-      "generatingProfiles": "Generating personas…",
-      "generatingConfig": "Generating config…"
-    },
-    "instance": {
-      "session": "Session",
-      "project": "Project",
-      "status": "Status"
-    },
-    "personas": {
-      "title": "Stakeholder Personas",
-      "viewDetail": "View detail",
-      "persona": "Persona",
-      "goals": "Goals",
-      "actions": "Preferred actions",
-      "close": "Close details"
-    },
-    "seed": {
-      "title": "Initial Discussion Points",
-      "empty": "No seed posts generated.",
-      "post": "Seed post {n}",
-      "narrative": "Agenda / Objectives",
-      "topics": "Meeting Topic",
-      "noTopics": "No meeting topics."
-    },
-    "estimate": {
-      "title": "Estimated Rounds & Time",
-      "rounds": "Simulation Rounds Config",
-      "duration": "~{minutes} min",
-      "allowed": "of {min}–{max} allowed",
-      "durationLabel": "Estimated duration",
-      "roundsUnit": "rounds",
-      "why": "Why",
-      "complexity": "Complexity",
-      "recommended": "Recommended",
-      "suggestNote": "The system suggested this from your brief - drag the slider to adjust."
-    },
-    "actions": {
-      "save": "Save changes",
-      "back": "Back to Step 1",
-      "start": "Start Simulation"
-    },
-    "toast": {
-      "prepareFailed": "Failed to prepare the simulation.",
-      "saved": "Configuration saved.",
-      "saveFailed": "Could not save configuration.",
-      "startFailed": "Could not start the simulation.",
-      "starting": "Starting simulation…"
-    },
-    "log": {
-      "creating": "Creating simulation session…",
-      "created": "Session created: {id}",
-      "preparing": "Preparing personas & configuration…",
-      "personas": "Generated {n} persona(s).",
-      "config": "Generating simulation configuration…",
-      "ready": "Setup ready — review and start.",
-      "failed": "Preparation failed.",
-      "starting": "Starting simulation…",
-      "started": "Simulation started."
-    },
-    "eyebrow": "Environment Setup",
-    "graphHint": "Prior knowledge graph (from Step 1)."
+  "seed": {
+   "title": "Initial Discussion Points",
+   "empty": "No seed posts generated.",
+   "post": "Seed post {n}",
+   "narrative": "Agenda / Objectives",
+   "topics": "Meeting Topic",
+   "noTopics": "No meeting topics."
   },
-  "step3": {
-    "title": "Autonomous Multi-Agent Negotiation",
-    "subtitle": "Watch stakeholders debate, challenge assumptions, and synthesize software requirements in the OASIS environment.",
-    "eyebrow": "SDLC Meeting Simulation",
-    "status": {
-      "running": "RUNNING",
-      "completed": "COMPLETED",
-      "paused": "PAUSED"
-    },
-    "phase": {
-      "discovery": "Discovery Phase",
-      "elaboration": "Elaboration Phase",
-      "synthesis": "Synthesis Phase",
-      "closing": "Closing Phase"
-    },
-    "actions": {
-      "proposeRequirement": "Propose Req",
-      "clarifyQuestion": "Clarify Question",
-      "elaborateDetail": "Elaborate Detail",
-      "assertConstraint": "Assert Constraint",
-      "challengeAssumption": "Challenge Assumption",
-      "synthesizeSpec": "Synthesize Spec"
-    },
-    "stats": {
-      "acts": "ACTS",
-      "reqs": "REQS",
-      "specs": "SPECS",
-      "speakers": "SPEAKERS"
-    },
-    "controls": {
-      "synthesizeSrs": "Synthesize SRS",
-      "filterByRole": "Role:",
-      "searchPlaceholder": "Filter by keyword or #Req...",
-      "autoScroll": "Auto-scroll",
-      "pauseDemo": "Pause Demo",
-      "resumeDemo": "Resume Demo",
-      "replayDemo": "Replay Demo"
-    },
-    "timeline": {
-      "verifiedInGraph": "Verified in Graph",
-      "citedEvidence": "Cited Evidence",
-      "noMatching": "No matching utterances found.",
-      "resetFilters": "Reset Filters",
-      "round": "Round {n}",
-      "roundStat": "Round",
-      "roundsOf": "rounds",
-      "turn": "Turn {n}",
-      "progressLabel": "Meeting progress",
-      "feedLabel": "Meeting timeline",
-      "emptyTitle": "No utterances yet",
-      "emptyHint": "New statements will appear here once the agents start deliberating.",
-      "now": "Now",
-      "nowHint": "Waiting for the next statement in round {n}"
-    },
-    "logs": {
-      "connected": "Connected to the OASIS meeting engine (session {id}).",
-      "demo": "Showing the demo transcript until a meeting run starts."
-    },
-    "phaseLabel": "PHASE 03 OF 05"
-  }
+  "estimate": {
+   "title": "Estimated Rounds & Time",
+   "rounds": "Simulation Rounds Config",
+   "duration": "~{minutes} min",
+   "allowed": "of {min}–{max} allowed",
+   "durationLabel": "Estimated duration",
+   "roundsUnit": "rounds",
+   "why": "Why",
+   "complexity": "Complexity",
+   "recommended": "Recommended",
+   "suggestNote": "The system suggested this from your brief - drag the slider to adjust."
+  },
+  "actions": {
+   "save": "Save changes",
+   "back": "Back to Step 1",
+   "start": "Start Simulation"
+  },
+  "toast": {
+   "prepareFailed": "Failed to prepare the simulation.",
+   "saved": "Configuration saved.",
+   "saveFailed": "Could not save configuration.",
+   "startFailed": "Could not start the simulation.",
+   "starting": "Starting simulation…"
+  },
+  "log": {
+   "creating": "Creating simulation session…",
+   "created": "Session created: {id}",
+   "preparing": "Preparing personas & configuration…",
+   "personas": "Generated {n} persona(s).",
+   "config": "Generating simulation configuration…",
+   "ready": "Setup ready — review and start.",
+   "failed": "Preparation failed.",
+   "starting": "Starting simulation…",
+   "started": "Simulation started."
+  },
+  "eyebrow": "Environment Setup",
+  "graphHint": "Prior Knowledge Graph is loading..."
+ },
+ "step3": {
+  "graphLoading": "Knowledge Graph is loading...",
+  "title": "Autonomous Multi-Agent Negotiation",
+  "subtitle": "Watch stakeholders debate, challenge assumptions, and synthesize software requirements in the OASIS environment.",
+  "eyebrow": "SDLC Meeting Simulation",
+  "status": {
+   "running": "RUNNING",
+   "completed": "COMPLETED",
+   "paused": "PAUSED",
+   "stopped": "STOPPED",
+   "starting": "STARTING",
+   "failed": "FAILED"
+  },
+  "phase": {
+   "discovery": "Discovery Phase",
+   "elaboration": "Elaboration Phase",
+   "synthesis": "Synthesis Phase",
+   "closing": "Closing Phase"
+  },
+  "actions": {
+   "proposeRequirement": "Propose Req",
+   "clarifyQuestion": "Clarify Question",
+   "elaborateDetail": "Elaborate Detail",
+   "assertConstraint": "Assert Constraint",
+   "challengeAssumption": "Challenge Assumption",
+   "synthesizeSpec": "Synthesize Spec"
+  },
+  "stats": {
+   "acts": "ACTS",
+   "reqs": "REQS",
+   "specs": "SPECS",
+   "speakers": "SPEAKERS",
+   "consensus": "CONSENSUS"
+  },
+  "controls": {
+   "synthesizeSrs": "Synthesize SRS",
+   "filterByRole": "Role:",
+   "searchPlaceholder": "Filter by keyword or #Req...",
+   "autoScroll": "Auto-scroll",
+   "pauseDemo": "Pause Demo",
+   "resumeDemo": "Resume Demo",
+   "replayDemo": "Replay Demo",
+   "pause": "Pause",
+   "resume": "Resume",
+   "stop": "Stop",
+   "back": "Back to Step 2"
+  },
+  "timeline": {
+   "verifiedInGraph": "Verified in Graph",
+   "citedEvidence": "Cited Evidence",
+   "noMatching": "No matching utterances found.",
+   "resetFilters": "Reset Filters",
+   "newMessages": "{n} new utterances",
+   "round": "Round {n}",
+   "roundStat": "Round",
+   "roundsOf": "rounds",
+   "turn": "Turn {n}",
+   "progressLabel": "Meeting progress",
+   "feedLabel": "Meeting timeline",
+   "emptyTitle": "No utterances yet",
+   "emptyHint": "New statements will appear here once the agents start deliberating.",
+   "now": "Now",
+   "nowHint": "Waiting for the next statement in round {n}"
+  },
+  "logs": {
+   "connected": "Connected to the OASIS meeting engine (session {id}).",
+   "demo": "Showing the demo transcript until a meeting run starts."
+  },
+  "phaseLabel": "PHASE 03 OF 05"
+ }
 }
