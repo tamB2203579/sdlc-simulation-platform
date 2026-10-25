@@ -8,7 +8,7 @@ import pytest
 from app import create_app
 from app.config import Config
 from app.models.project_model import ProjectManager, ProjectStatus
-from app.services.graph_builder import BatchSubmission, GraphBuilderService
+from app.services.graph_builder import BatchSubmission, GraphBuilderService, load_project_graph
 from app.services.graph_extractor import GraphExtractor
 
 
@@ -396,3 +396,41 @@ def test_graph_data_404_before_build(client):
 
 def test_build_status_404_for_unknown_task(client):
     assert client.get("/api/graph/build/status/nope").status_code == 404
+
+
+class _GraphSource:
+    def __init__(self, graph=None, error=None):
+        self.graph, self.error = graph, error
+
+    def get_graph_data(self, graph_id):
+        if self.error:
+            raise self.error
+        return self.graph
+
+
+@pytest.fixture()
+def built_project(tmp_path, monkeypatch):
+    monkeypatch.setattr(ProjectManager, "PROJECTS_DIR", str(tmp_path / "projects"))
+    project = ProjectManager.create_project(name="Live Graph")
+    project.graph_id = "agora_live_graph"
+    ProjectManager.save_project(project)
+    ProjectManager.save_graph(project.project_id, {"nodes": [{"uuid": "n0"}], "edges": []})
+    return project
+
+
+def test_load_project_graph_reads_zep_and_refreshes_the_saved_copy(built_project):
+    """Knowledge added on Zep after the build is served live and replaces the saved copy."""
+    latest = {"nodes": [{"uuid": "n0"}, {"uuid": "n1"}], "edges": [{"uuid": "e0"}]}
+
+    graph, live = load_project_graph(built_project, _GraphSource(latest))
+
+    assert live is True and graph == latest
+    assert ProjectManager.get_graph(built_project.project_id) == latest
+
+
+def test_load_project_graph_falls_back_to_the_saved_copy(built_project):
+    """When Zep cannot be read (or is not configured) the copy saved at build time is served."""
+    saved = ProjectManager.get_graph(built_project.project_id)
+
+    assert load_project_graph(built_project, _GraphSource(error=RuntimeError("404 not found"))) == (saved, False)
+    assert load_project_graph(built_project, None) == (saved, False)

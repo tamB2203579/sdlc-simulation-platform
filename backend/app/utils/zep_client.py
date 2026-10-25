@@ -21,7 +21,7 @@ from app.config import Config
 from .locks import KeyedLocks
 from .logger import get_logger
 
-logger = get_logger("lvtn.zep")
+logger = get_logger("agora.zep")
 
 T = TypeVar("T")
 

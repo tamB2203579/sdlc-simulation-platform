@@ -1,4 +1,4 @@
-"""PDF reader backed by PyMuPDF (SRS §2.5: PyMuPDF for PDF processing)."""
+"""PDF reader backed by PyMuPDF."""
 
 import pymupdf
 

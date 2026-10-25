@@ -395,6 +395,22 @@ export function Step1Workspace({
     await loadGraph(activeProjectId);
   }, [currentId, loadGraph, project?.project_id]);
 
+  // While the graph builds, show entities as Zep extracts them. Silent: no
+  // log line per refresh, and a failed read keeps the graph already shown.
+  useEffect(() => {
+    const activeProjectId = project?.project_id || currentId;
+    if (buildState !== "building" || !activeProjectId || activeProjectId === "new") return;
+    const timer = setInterval(async () => {
+      try {
+        const g = await getGraphData(activeProjectId);
+        if (mountedRef.current && g.node_count > 0) setGraphData(mapGraphData(g));
+      } catch {
+        /* graph not readable yet */
+      }
+    }, 10000);
+    return () => clearInterval(timer);
+  }, [buildState, currentId, project?.project_id]);
+
   async function handleProceed() {
     const id = project?.project_id || currentId;
     if (!id || id === "new" || proceeding) return;
@@ -424,6 +440,7 @@ export function Step1Workspace({
       onRefreshGraph={refreshGraph}
       graphEmptyHint={emptyHint}
       graphLoading={isGeneratingOntology || buildState === "building"}
+      graphLiveHint={buildState === "building" ? t("graphPanel.liveBuilding") : undefined}
       logs={logs}
       onClearLogs={() => setLogs([])}
       rightPanel={
