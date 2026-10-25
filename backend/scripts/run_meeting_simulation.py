@@ -29,6 +29,12 @@ def main() -> int:
         default=True,
         help="Feed utterances into the project's Zep graph while running (default: on).",
     )
+    parser.add_argument(
+        "--wait-for-commands",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Keep the environment open after the meeting until a close_env command arrives (default: on).",
+    )
     args = parser.parse_args()
 
     store = RunStore(SimulationManager.sim_dir(args.simulation_id))
@@ -41,7 +47,10 @@ def main() -> int:
             signal.signal(getattr(signal, name), request_stop)
 
     try:
-        state = asyncio.run(run_meeting(args.simulation_id, args.max_rounds, store=store, graph_memory=args.graph_memory))
+        state = asyncio.run(run_meeting(
+            args.simulation_id, args.max_rounds, store=store, graph_memory=args.graph_memory,
+            wait_for_commands=args.wait_for_commands,
+        ))
     except Exception:
         traceback.print_exc()
         return 1

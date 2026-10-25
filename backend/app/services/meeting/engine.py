@@ -17,6 +17,7 @@ from app.config import Config
 from app.models.simulation_model import SimulationManager
 from app.services.meeting.agent import MeetingAgent, Turn, create_meeting_model
 from app.services.meeting.graph import GraphContextRetriever, GraphMemoryUpdater
+from app.services.meeting.ipc import CommandServer, CommandStatus, CommandType
 from app.services.meeting.platform import MeetingPlatform
 from app.services.meeting.roles import complete_profile
 from app.services.meeting.run_state import RunState, RunStatus, RunStore
@@ -33,6 +34,9 @@ CONTEXT_PHASES = frozenset({Phase.BA, Phase.DOMAIN_EXPERT})
 
 # A participant left silent by its activity level for this many rounds speaks in the next one.
 MAX_SILENT_ROUNDS = 2
+
+# How often the environment kept open after the meeting checks for commands.
+COMMAND_POLL_SECONDS = 0.5
 
 
 def build_agent_graph(
@@ -68,8 +72,10 @@ class MeetingRun:
         graph_memory: Optional[GraphMemoryUpdater] = None,
         model: Any = None,
         seed: Optional[Any] = None,
+        wait_for_commands: bool = False,
     ) -> None:
         self.simulation_id = simulation_id
+        self.wait_for_commands = wait_for_commands
         self.max_rounds = max_rounds
         self.store = store or RunStore(SimulationManager.sim_dir(simulation_id))
         self.retriever = retriever
@@ -183,8 +189,27 @@ class MeetingRun:
         self.store.append_event("closing_end", requirements=coverage.requirements, specified=coverage.specified)
         return True
 
+    async def _serve_commands(self) -> None:
+        """Keep the environment open after the meeting until a close_env command or a stop request arrives."""
+        server = CommandServer(self.store)
+        self.store.set_env_status("alive")
+        self.store.append_event("env_waiting")
+        try:
+            while not self.store.stop_requested():
+                command = server.poll()
+                if command is None:
+                    await asyncio.sleep(COMMAND_POLL_SECONDS)
+                elif command.command_type == CommandType.CLOSE_ENV.value:
+                    server.respond(command, CommandStatus.COMPLETED, {"message": "Environment is closing"})
+                    break
+                else:
+                    server.respond(command, CommandStatus.FAILED, error=f"Unknown command: {command.command_type}")
+        finally:
+            self.store.set_env_status("stopped")
+            self.store.append_event("env_closed")
+
     async def run(self) -> RunState:
-        """Seed, run every round unless stopped, let the BA close, then close the environment."""
+        """Seed, run every round unless stopped, let the BA close, keep the environment open if asked, then close it."""
         config = SimulationManager.get_config(self.simulation_id)
         if config is None:
             raise ValueError(f"Simulation config not found: {self.simulation_id}")
@@ -205,7 +230,18 @@ class MeetingRun:
         )
         env = oasis.make(agent_graph=graph, platform=MeetingPlatform(self.store.db_path))
         await env.reset()
+        try:
+            await self._meet(env, agents, config, profiles)
+            # A finished meeting keeps its environment open for later commands
+            if self.wait_for_commands and self.state.status is RunStatus.COMPLETED:
+                await self._serve_commands()
+        finally:
+            # Closing the environment stops the platform loop and closes the SQLite connection.
+            await env.close()
+        return self.state
 
+    async def _meet(self, env: Any, agents: List[MeetingAgent], config: Dict[str, Any], profiles: List[Dict[str, Any]]) -> None:
+        """The meeting itself; records its end, whether it completed, stopped or failed."""
         end_reason = "max_rounds"
         try:
             await self._seed(env, agents, config, profiles)
@@ -224,6 +260,14 @@ class MeetingRun:
                     "round_end", round=round_num, requirements=coverage.requirements, specified=coverage.specified,
                     graph_items_sent=memory.get("items_sent"),
                 )
+                if self.store.pause_requested() and not self.store.stop_requested():
+                    self._save(status=RunStatus.PAUSED)
+                    self.store.append_event("round_paused", round=round_num)
+                    while self.store.pause_requested() and not self.store.stop_requested():
+                        await asyncio.sleep(0.5)
+                    if not self.store.stop_requested():
+                        self._save(status=RunStatus.RUNNING)
+                        self.store.append_event("round_resumed", round=round_num)
             else:
                 if not await self._close(env, agents):
                     end_reason = "stopped"
@@ -232,19 +276,21 @@ class MeetingRun:
             self._save(status=RunStatus.FAILED, error=str(error))
             raise
         finally:
-            # Closing the environment stops the platform loop and closes the SQLite connection.
-            await env.close()
             if self.graph_memory is not None:
                 # Send the tail batch and wait until Zep has folded the meeting into the graph.
                 self._save(phase="graph_ingestion", speaker=None)
-                self.store.append_event("graph_memory", **await asyncio.to_thread(self.graph_memory.stop))
+                ingestion = await asyncio.to_thread(self.graph_memory.stop)
+                self.store.append_event("graph_memory", **ingestion)
+                self._save(
+                    graph_pending_episodes=ingestion.get("unprocessed_episodes", 0),
+                    graph_failed_batches=ingestion.get("failed_batches", 0),
+                )
             if self.state.status is not RunStatus.FAILED:
                 final = RunStatus.STOPPED if end_reason == "stopped" else RunStatus.COMPLETED
                 self._save(status=final, end_reason=end_reason, phase=None, speaker=None, completed_at=utc_now_iso())
             else:
                 self._save(phase=None, speaker=None, completed_at=utc_now_iso())
             self.store.append_event("simulation_end", status=self.state.status.value, end_reason=self.state.end_reason)
-        return self.state
 
 
 def build_graph_services(simulation_id: str, llm_client: LLMClient, graph_memory: bool) -> Dict[str, Any]:
@@ -268,7 +314,8 @@ async def run_meeting(
     max_rounds: int,
     store: Optional[RunStore] = None,
     graph_memory: bool = True,
+    wait_for_commands: bool = True,
 ) -> RunState:
-    """Run a meeting with the configured LLM gateway and Zep graph; graph_memory feeds utterances into the graph."""
+    """Run a meeting with the configured LLM gateway and Zep graph; graph_memory feeds utterances into the graph, wait_for_commands keeps the environment open afterwards."""
     services = build_graph_services(simulation_id, LLMClient(), graph_memory)
-    return await MeetingRun(simulation_id, max_rounds, store=store, **services).run()
+    return await MeetingRun(simulation_id, max_rounds, store=store, wait_for_commands=wait_for_commands, **services).run()

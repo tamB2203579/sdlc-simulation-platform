@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
+import sys
 import threading
 import time
 from types import SimpleNamespace
@@ -14,6 +17,7 @@ from app.config import Config
 from app.models.project_model import ProjectManager
 from app.models.simulation_config_model import SimulationParameters
 from app.models.simulation_model import SimulationManager, SimulationStatus
+from app.services.meeting.ipc import CommandServer, CommandStatus
 from app.services.meeting.run_state import RunState, RunStatus, RunStore
 from app.services.persona_generator import (
     GRAPH_CONTEXT_CHARS,
@@ -31,6 +35,7 @@ from app.services.simulation_config_generator import (
     agent_config_by_rule,
     generate_and_save_config,
 )
+from app.services import simulation_runner
 from app.services.simulation_runner import SimulationRunError, SimulationRunner, resolve_max_rounds
 from app.utils.llm_client import LLMClient, LLMResponseError
 
@@ -763,6 +768,7 @@ def prepared_sim(tmp_path, monkeypatch):
     SimulationManager.save_simulation(state)
     yield state.simulation_id
     SimulationRunner._processes.pop(state.simulation_id, None)
+    SimulationRunner._monitors.pop(state.simulation_id, None)
 
 
 class _FakeProcess:
@@ -774,8 +780,8 @@ class _FakeProcess:
     def poll(self):
         return self.exit_code if self.released.is_set() else None
 
-    def wait(self):
-        self.released.wait(5)
+    def wait(self, timeout=None):
+        self.released.wait(5 if timeout is None else timeout)
         return self.exit_code
 
 
@@ -866,6 +872,201 @@ def test_finish_marks_crashes_failed_and_killed_stops_stopped(prepared_sim):
     store.request_stop()
     assert SimulationRunner.finish(prepared_sim, 1) is SimulationStatus.STOPPED
     assert store.load_state().end_reason == "stopped"
+
+
+def _dead_pid():
+    process = subprocess.Popen([sys.executable, "-c", "pass"])
+    process.wait()
+    return process.pid
+
+
+def _mark_running(sim_id, **run_fields):
+    store = RunStore(SimulationManager.sim_dir(sim_id))
+    store.save_state(RunState(sim_id, status=RunStatus.RUNNING, total_rounds=7, **run_fields))
+    state = SimulationManager.get_simulation(sim_id)
+    state.status = SimulationStatus.RUNNING
+    SimulationManager.save_simulation(state)
+    return store
+
+
+def _kill_fakes_on_terminate(monkeypatch, *processes):
+    by_pid = {process.pid: process for process in processes}
+    monkeypatch.setattr(simulation_runner, "_terminate_pid", lambda pid: by_pid[pid].released.set())
+
+
+def test_pid_alive_tells_a_live_meeting_from_a_dead_or_reused_pid():
+    """A live pid is alive, a finished one is not, and on Windows a pid created after the run started is a reuse."""
+    assert simulation_runner._pid_alive(os.getpid())
+    assert not simulation_runner._pid_alive(_dead_pid())
+    assert not simulation_runner._pid_alive(None)
+    if os.name == "nt":
+        assert not simulation_runner._pid_alive(os.getpid(), started_at="2000-01-01T00:00:00+00:00")
+
+
+def test_run_status_fails_a_run_whose_process_died(prepared_sim):
+    """A run left running by a server that died is failed with an explanation, and can be started again."""
+    _mark_running(prepared_sim, pid=_dead_pid())
+
+    status = SimulationRunner.get_run_status(prepared_sim)
+
+    assert status["status"] == "failed" and status["process_alive"] is False
+    assert "no longer running" in status["error"]
+    assert SimulationManager.get_simulation(prepared_sim).status is SimulationStatus.FAILED
+    process = _FakeProcess()
+    assert SimulationRunner.start(prepared_sim, popen=lambda *a, **k: process).pid == process.pid
+    RunStore(SimulationManager.sim_dir(prepared_sim)).save_state(RunState(prepared_sim, status=RunStatus.COMPLETED))
+    process.released.set()
+    assert _wait_for_status(prepared_sim, SimulationStatus.COMPLETED)
+
+
+def test_reconcile_syncs_a_session_left_running_by_a_finished_run(prepared_sim):
+    """A run that recorded its own end keeps that result; only the stale session status is corrected."""
+    store = _mark_running(prepared_sim)
+    store.save_state(RunState(prepared_sim, status=RunStatus.COMPLETED, total_rounds=7, end_reason="max_rounds"))
+
+    SimulationRunner.reconcile(prepared_sim)
+
+    assert store.load_state().status is RunStatus.COMPLETED
+    assert SimulationManager.get_simulation(prepared_sim).status is SimulationStatus.COMPLETED
+
+
+def test_reconcile_leaves_a_run_whose_process_still_lives(prepared_sim):
+    """A live pid outside this server keeps its run running."""
+    store = _mark_running(prepared_sim, pid=os.getpid())
+
+    SimulationRunner.reconcile(prepared_sim)
+
+    assert store.load_state().status is RunStatus.RUNNING
+    assert SimulationManager.get_simulation(prepared_sim).status is SimulationStatus.RUNNING
+
+
+def test_stop_settles_a_run_no_process_owns(prepared_sim):
+    """Stopping a run whose process is gone records it as stopped instead of refusing."""
+    store = _mark_running(prepared_sim, pid=_dead_pid())
+
+    assert SimulationRunner.stop(prepared_sim) is True
+    assert store.load_state().status is RunStatus.STOPPED
+    assert SimulationManager.get_simulation(prepared_sim).status is SimulationStatus.STOPPED
+    assert SimulationRunner.stop(prepared_sim) is False
+
+
+def test_force_start_stops_the_running_meeting_first(prepared_sim, monkeypatch):
+    """force kills the live meeting, waits until it is recorded as stopped, then starts a new one."""
+    old, new = _FakeProcess(), _FakeProcess()
+    new.pid = 5151
+    _kill_fakes_on_terminate(monkeypatch, old, new)
+    SimulationRunner.start(prepared_sim, popen=lambda *a, **k: old)
+
+    run = SimulationRunner.start(prepared_sim, popen=lambda *a, **k: new, force=True)
+
+    assert run.pid == 5151 and SimulationRunner._registered(prepared_sim) is new
+    assert SimulationManager.get_simulation(prepared_sim).status is SimulationStatus.RUNNING
+    RunStore(SimulationManager.sim_dir(prepared_sim)).save_state(RunState(prepared_sim, status=RunStatus.COMPLETED))
+    new.released.set()
+    assert _wait_for_status(prepared_sim, SimulationStatus.COMPLETED)
+
+
+def test_start_closes_the_environment_a_finished_meeting_kept_open(prepared_sim):
+    """Starting again without force closes the open environment of the finished run instead of refusing."""
+    old, new = _FakeProcess(), _FakeProcess()
+    new.pid = 5151
+    SimulationRunner.start(prepared_sim, popen=lambda *a, **k: old)
+    store = RunStore(SimulationManager.sim_dir(prepared_sim))
+    store.save_state(RunState(prepared_sim, status=RunStatus.COMPLETED, pid=old.pid, end_reason="max_rounds"))
+    store.set_env_status("alive")
+
+    def close_on_stop():  # the open environment closes once the stop flag appears
+        deadline = time.monotonic() + 5
+        while not store.stop_requested() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        store.set_env_status("stopped")
+        old.released.set()
+
+    threading.Thread(target=close_on_stop, daemon=True).start()
+    run = SimulationRunner.start(prepared_sim, popen=lambda *a, **k: new)
+
+    assert run.pid == 5151 and SimulationRunner._registered(prepared_sim) is new
+    assert not store.stop_requested() and store.env_status() == {}
+    store.save_state(RunState(prepared_sim, status=RunStatus.COMPLETED))
+    new.released.set()
+    assert _wait_for_status(prepared_sim, SimulationStatus.COMPLETED)
+
+
+def test_env_status_needs_the_recorded_status_and_a_live_process(prepared_sim):
+    """The environment counts as open only while its status file says alive and its process still runs."""
+    store = RunStore(SimulationManager.sim_dir(prepared_sim))
+    assert SimulationRunner.env_status(prepared_sim)["env_alive"] is False
+
+    store.set_env_status("alive")
+    store.save_state(RunState(prepared_sim, status=RunStatus.COMPLETED, pid=_dead_pid()))
+    assert SimulationRunner.env_status(prepared_sim)["env_alive"] is False  # its process is gone
+
+    SimulationRunner._processes[prepared_sim] = _FakeProcess()
+    status = SimulationRunner.env_status(prepared_sim)
+    assert status["env_alive"] is True and status["status"] == "alive" and status["updated_at"]
+
+    store.set_env_status("stopped")
+    assert SimulationRunner.env_status(prepared_sim)["status"] == "stopped"
+
+
+def test_close_env_sends_close_env_and_reports_the_answer(prepared_sim):
+    """close_env asks the open environment to close and reports its answer; a closed one needs no command."""
+    store = RunStore(SimulationManager.sim_dir(prepared_sim))
+    assert SimulationRunner.close_env(prepared_sim)["closed"] is True
+    assert not os.path.isdir(store.commands_dir)
+
+    store.set_env_status("alive")
+    SimulationRunner._processes[prepared_sim] = _FakeProcess()
+    received = []
+
+    def answer():
+        server = CommandServer(store)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            command = server.poll()
+            if command is not None:
+                received.append(command.command_type)
+                server.respond(command, CommandStatus.COMPLETED, {"message": "Environment is closing"})
+                return
+            time.sleep(0.02)
+
+    thread = threading.Thread(target=answer, daemon=True)
+    thread.start()
+    result = SimulationRunner.close_env(prepared_sim, timeout=5)
+    thread.join()
+
+    assert result["closed"] is True and result["message"] == "Environment is closing"
+    assert received == ["close_env"]
+    assert SimulationRunner.close_env(prepared_sim, timeout=0.2)["closed"] is False  # nothing answers
+
+
+def test_a_finished_run_with_an_open_environment_keeps_its_end(prepared_sim):
+    """A completed run whose process still holds the environment syncs the session, and a later non-zero exit keeps it completed."""
+    store = RunStore(SimulationManager.sim_dir(prepared_sim))
+    store.save_state(RunState(prepared_sim, status=RunStatus.COMPLETED, end_reason="max_rounds"))
+    state = SimulationManager.get_simulation(prepared_sim)
+    state.status = SimulationStatus.RUNNING
+    SimulationManager.save_simulation(state)
+    SimulationRunner._processes[prepared_sim] = _FakeProcess()
+
+    SimulationRunner.reconcile(prepared_sim)
+
+    assert SimulationManager.get_simulation(prepared_sim).status is SimulationStatus.COMPLETED
+    assert SimulationRunner.finish(prepared_sim, 1) is SimulationStatus.COMPLETED
+    assert store.load_state().status is RunStatus.COMPLETED
+
+
+def test_cleanup_all_stops_running_meetings_and_records_them_stopped(prepared_sim, monkeypatch):
+    """On server shutdown every running meeting is killed and recorded as stopped."""
+    process = _FakeProcess()
+    _kill_fakes_on_terminate(monkeypatch, process)
+    SimulationRunner.start(prepared_sim, popen=lambda *a, **k: process)
+
+    SimulationRunner.cleanup_all()
+
+    store = RunStore(SimulationManager.sim_dir(prepared_sim))
+    assert store.load_state().status is RunStatus.STOPPED and store.load_state().end_reason == "stopped"
+    assert SimulationManager.get_simulation(prepared_sim).status is SimulationStatus.STOPPED
 
 
 # ---- Simulation session API ----
@@ -1056,8 +1257,9 @@ def test_run_status_404_before_any_run(session_client):
 def test_run_status_reports_saved_progress(session_client):
     """run-status reflects the persisted RunState and whether a process is alive here."""
     sim_id = SimulationManager.create_simulation(project_id="proj_abcdef123456").simulation_id
+    # A live pid this server does not own: the run keeps running but no process is held here.
     RunStore(SimulationManager.sim_dir(sim_id)).save_state(
-        RunState(sim_id, status=RunStatus.RUNNING, total_rounds=7, current_round=3, utterance_count=12)
+        RunState(sim_id, status=RunStatus.RUNNING, total_rounds=7, current_round=3, utterance_count=12, pid=os.getpid())
     )
 
     data = session_client.get(f"/api/simulation/{sim_id}/run-status").get_json()["data"]
@@ -1066,27 +1268,78 @@ def test_run_status_reports_saved_progress(session_client):
     assert data["utterance_count"] == 12 and data["process_alive"] is False
 
 
-def test_events_stream_with_cursor(session_client):
-    """Events are returned oldest-first and the cursor advances past what was seen."""
-    sim_id = SimulationManager.create_simulation(project_id="proj_abcdef123456").simulation_id
-    store = RunStore(SimulationManager.sim_dir(sim_id))
-    store.append_event("round_started", round=1)
-    store.append_event("utterance", speaker="Lan")
-
-    first = session_client.get(f"/api/simulation/{sim_id}/events").get_json()["data"]
-    assert [e["event"] for e in first["events"]] == ["round_started", "utterance"]
-    assert first["next_after"] == 2
-
-    store.append_event("round_started", round=2)
-    more = session_client.get(f"/api/simulation/{sim_id}/events?after=2").get_json()["data"]
-    assert [e["event"] for e in more["events"]] == ["round_started"]
-    assert more["next_after"] == 3
-
-
 def test_stop_invalid_and_not_running(session_client):
     """Stopping needs a valid, existing simulation and only works while one is running."""
-    assert session_client.post("/api/simulation/not-a-valid-id/stop").status_code == 404
-    assert session_client.post("/api/simulation/sim_000000000000/stop").status_code == 404
+    stop = lambda body: session_client.post("/api/simulation/stop", json=body).status_code  # noqa: E731
+    assert stop({"simulation_id": "not-a-valid-id"}) == 404
+    assert stop({}) == 404
+    assert stop({"simulation_id": "sim_000000000000"}) == 404
 
     sim_id = SimulationManager.create_simulation(project_id="proj_abcdef123456").simulation_id
-    assert session_client.post(f"/api/simulation/{sim_id}/stop").status_code == 409
+    assert stop({"simulation_id": sim_id}) == 409
+    assert session_client.post(f"/api/simulation/{sim_id}/stop").status_code == 404  # path form removed
+
+
+def test_run_status_reports_consensus_index(session_client):
+    """run-status computes consensus_index from specified and requirements."""
+    sim_id = SimulationManager.create_simulation(project_id="proj_abcdef123456").simulation_id
+    RunStore(SimulationManager.sim_dir(sim_id)).save_state(
+        RunState(sim_id, status=RunStatus.RUNNING, total_rounds=5, current_round=2, requirements=4, specified=3)
+    )
+
+    data = session_client.get(f"/api/simulation/{sim_id}/run-status").get_json()["data"]
+    assert data["consensus_index"] == 0.75
+    assert data["requirements"] == 4
+    assert data["specified"] == 3
+
+
+def test_stop_requests_a_stop_and_pause_resume_are_gone(session_client):
+    """Stop (simulation_id in the body) asks the running meeting to stop; pause and resume have no endpoint."""
+    sim_id = SimulationManager.create_simulation(project_id="proj_abcdef123456").simulation_id
+    store = RunStore(SimulationManager.sim_dir(sim_id))
+    for path in (f"/api/simulation/{sim_id}/pause", f"/api/simulation/{sim_id}/resume"):
+        assert session_client.post(path).status_code == 404
+    # "/pause" and "/resume" now only match GET /<sim_id>, so Flask answers 405 rather than 404.
+    for path in ("/api/simulation/pause", "/api/simulation/resume"):
+        assert session_client.post(path, json={"simulation_id": sim_id}).status_code in (404, 405)
+
+    class DummyProc:
+        def poll(self):
+            return None
+    SimulationRunner._processes[sim_id] = DummyProc()
+    try:
+        res_stop = session_client.post("/api/simulation/stop", json={"simulation_id": sim_id})
+        assert res_stop.status_code == 202
+        assert store.stop_requested() is True
+    finally:
+        SimulationRunner._processes.pop(sim_id, None)
+
+
+def test_env_endpoints_run_detail_and_db_endpoints(session_client):
+    """env-status and close-env take the id in the body, run-status/detail pages utterances, and posts/comments/actions work; events and timeline are gone."""
+    sim_id = SimulationManager.create_simulation(project_id="proj_abcdef123456").simulation_id
+
+    env = session_client.post("/api/simulation/env-status", json={"simulation_id": sim_id})
+    assert env.status_code == 200 and env.get_json()["data"]["env_alive"] is False
+    closed = session_client.post("/api/simulation/close-env", json={"simulation_id": sim_id})
+    assert closed.status_code == 200 and closed.get_json()["data"]["closed"] is True
+    assert session_client.post("/api/simulation/close-env", json={"simulation_id": sim_id, "timeout": 0}).status_code == 400
+    assert session_client.post("/api/simulation/env-status", json={"simulation_id": "sim_000000000000"}).status_code == 404
+    assert session_client.post(f"/api/simulation/{sim_id}/close-env").status_code == 404  # path form removed
+
+    # The former transcript endpoint now answers as run-status/detail.
+    assert session_client.get(f"/api/simulation/{sim_id}/transcript").status_code == 404
+    detail = session_client.get(f"/api/simulation/{sim_id}/run-status/detail?after_rowid=0").get_json()["data"]
+    assert detail == {"simulation_id": sim_id, "utterances": [], "next_rowid": 0}
+
+    posts = session_client.get(f"/api/simulation/{sim_id}/posts").get_json()["data"]
+    assert posts["posts"] == []
+
+    comments = session_client.get(f"/api/simulation/{sim_id}/comments").get_json()["data"]
+    assert comments["comments"] == []
+
+    actions = session_client.get(f"/api/simulation/{sim_id}/actions").get_json()["data"]
+    assert actions["actions"] == []
+
+    for path in ("events", "timeline"):
+        assert session_client.get(f"/api/simulation/{sim_id}/{path}").status_code == 404

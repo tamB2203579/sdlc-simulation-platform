@@ -1,9 +1,11 @@
-"""Simulation API routes: session management, prepare lifecycle, configuration, and meeting execution."""
+"""Simulation API routes: sessions, preparation, personas, configuration, run control, run monitoring and raw meeting data."""
 
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import json
 import os
+import sqlite3
 import threading
 
 from flask import Blueprint, jsonify, request
@@ -65,6 +67,9 @@ def create_simulation():
 @simulation_bp.get("/list")
 def list_simulations():
     """List persisted simulations, newest first."""
+    for sim in SimulationManager.list_simulations():
+        if sim.status in (SimulationStatus.RUNNING, SimulationStatus.PAUSED):
+            SimulationRunner.reconcile(sim.simulation_id)
     sims = SimulationManager.list_simulations()
     return jsonify({"success": True, "data": [s.to_dict() for s in sims]})
 
@@ -78,6 +83,9 @@ def get_simulation(sim_id: str):
     state = SimulationManager.get_simulation(sim_id)
     if state is None:
         return jsonify({"success": False, "error": "Simulation not found"}), 404
+    if state.status in (SimulationStatus.RUNNING, SimulationStatus.PAUSED):
+        SimulationRunner.reconcile(sim_id)
+        state = SimulationManager.get_simulation(sim_id)
 
     data = state.to_dict()
     data["has_config"] = SimulationManager.get_config(sim_id) is not None
@@ -85,7 +93,7 @@ def get_simulation(sim_id: str):
     return jsonify({"success": True, "data": data})
 
 
-# 2. Preparation Lifecycle (Personas + Config Generation)
+# 2. Preparation Lifecycle (Personas + Config Generation, Step 2)
 
 def _prepare_task(sim_id: str, task_id: str) -> None:
     """Background prepare: generate profiles, then config, then mark ready."""
@@ -431,11 +439,11 @@ def update_simulation_config(sim_id: str):
     return jsonify({"success": True, "data": config_dict})
 
 
-# 5. Meeting Execution & Monitoring (Step 3)
+# 5. Run Control (Step 3): start, stop, environment status and close
 
 @simulation_bp.post("/start")
 def start_simulation():
-    """Start the meeting in its own process; max_rounds overrides the estimate, enable_graph_memory_update defaults to on."""
+    """Start the meeting in its own process; max_rounds overrides the estimate, enable_graph_memory_update defaults to on, force stops a previous run first."""
     data = request.get_json(silent=True) or {}
     sim_id = str(data.get("simulation_id") or "").strip()
     if not SimulationManager.is_valid_simulation_id(sim_id):
@@ -443,33 +451,23 @@ def start_simulation():
     graph_memory = data.get("enable_graph_memory_update")
     if graph_memory is not None and not isinstance(graph_memory, bool):
         return jsonify({"success": False, "error": "enable_graph_memory_update must be a JSON boolean"}), 400
+    force = data.get("force", False)
+    if not isinstance(force, bool):
+        return jsonify({"success": False, "error": "force must be a JSON boolean"}), 400
     try:
-        run = SimulationRunner.start(sim_id, data.get("max_rounds"), enable_graph_memory_update=graph_memory)
+        run = SimulationRunner.start(sim_id, data.get("max_rounds"), enable_graph_memory_update=graph_memory, force=force)
     except SimulationRunError as exc:
-        status = 404 if str(exc) == "Simulation not found" else 409 if "already running" in str(exc) else 400
+        message = str(exc)
+        status = 404 if message == "Simulation not found" else 409 if "already running" in message or "still stopping" in message else 400
         return jsonify({"success": False, "error": str(exc)}), status
     return jsonify({"success": True, "data": run.to_dict()}), 202
 
 
-@simulation_bp.get("/<sim_id>/transcript")
-def get_transcript(sim_id: str):
-    """Meeting utterances after the after_rowid cursor, oldest first."""
-    if not SimulationManager.is_valid_simulation_id(sim_id):
-        return jsonify({"success": False, "error": "Invalid simulation ID"}), 404
-    after_rowid = request.args.get("after_rowid", default=0, type=int)
-    limit = min(max(request.args.get("limit", default=200, type=int), 1), 1000)
-    store = RunStore(SimulationManager.sim_dir(sim_id))
-    utterances = fetch_utterances(store.db_path, after_rowid)[:limit]
-    return jsonify({"success": True, "data": {
-        "simulation_id": sim_id,
-        "utterances": [u.to_dict() for u in utterances],
-        "next_rowid": utterances[-1].rowid if utterances else after_rowid,
-    }})
-
-
-@simulation_bp.post("/<sim_id>/stop")
-def stop_simulation(sim_id: str):
+@simulation_bp.post("/stop")
+def stop_simulation():
     """Ask a running meeting to stop after the current turn; it is killed if the grace period passes."""
+    data = request.get_json(silent=True) or {}
+    sim_id = str(data.get("simulation_id") or "").strip()
     if not SimulationManager.is_valid_simulation_id(sim_id):
         return jsonify({"success": False, "error": "Invalid simulation ID"}), 404
     if SimulationManager.get_simulation(sim_id) is None:
@@ -479,6 +477,38 @@ def stop_simulation(sim_id: str):
     return jsonify({"success": True, "data": {"simulation_id": sim_id, "stopping": True}}), 202
 
 
+@simulation_bp.post("/env-status")
+def get_env_status():
+    """Whether the OASIS environment of the simulation in the JSON body is still open for commands."""
+    data = request.get_json(silent=True) or {}
+    sim_id = str(data.get("simulation_id") or "").strip()
+    if not SimulationManager.is_valid_simulation_id(sim_id):
+        return jsonify({"success": False, "error": "Invalid simulation ID"}), 404
+    if SimulationManager.get_simulation(sim_id) is None:
+        return jsonify({"success": False, "error": "Simulation not found"}), 404
+    status = SimulationRunner.env_status(sim_id)
+    message = "Environment is open for commands" if status["env_alive"] else "Environment is not running"
+    return jsonify({"success": True, "data": {"simulation_id": sim_id, **status, "message": message}})
+
+
+@simulation_bp.post("/close-env")
+def close_simulation_env():
+    """Close the OASIS environment a finished meeting kept open so its process exits; unlike stop it never ends a running meeting."""
+    data = request.get_json(silent=True) or {}
+    sim_id = str(data.get("simulation_id") or "").strip()
+    if not SimulationManager.is_valid_simulation_id(sim_id):
+        return jsonify({"success": False, "error": "Invalid simulation ID"}), 404
+    if SimulationManager.get_simulation(sim_id) is None:
+        return jsonify({"success": False, "error": "Simulation not found"}), 404
+    timeout = data.get("timeout", 30)
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 1 <= timeout <= 300:
+        return jsonify({"success": False, "error": "timeout must be a number of seconds between 1 and 300"}), 400
+    result = SimulationRunner.close_env(sim_id, timeout=float(timeout))
+    return jsonify({"success": True, "data": {"simulation_id": sim_id, **result}})
+
+
+# 6. Run Monitoring (Step 3 polling): status and utterance detail
+
 @simulation_bp.get("/<sim_id>/run-status")
 def get_run_status(sim_id: str):
     """Latest run progress — status, current round, speaker and counts — for monitoring a run."""
@@ -487,20 +517,171 @@ def get_run_status(sim_id: str):
     status = SimulationRunner.get_run_status(sim_id)
     if status is None:
         return jsonify({"success": False, "error": "No run found for this simulation"}), 404
+    reqs = status.get("requirements", 0)
+    specs = status.get("specified", 0)
+    status["consensus_index"] = round(specs / max(1, reqs), 2) if reqs > 0 else 0.0
     return jsonify({"success": True, "data": status})
 
 
-@simulation_bp.get("/<sim_id>/events")
-def get_run_events(sim_id: str):
-    """Meeting timeline events after the `after` cursor (number of lines already seen), oldest first."""
+@simulation_bp.get("/<sim_id>/run-status/detail")
+def get_run_status_detail(sim_id: str):
+    """Meeting utterances after the after_rowid cursor, oldest first, each with its round, time and closing flag."""
     if not SimulationManager.is_valid_simulation_id(sim_id):
         return jsonify({"success": False, "error": "Invalid simulation ID"}), 404
-    after = max(request.args.get("after", default=0, type=int), 0)
+    after_rowid = request.args.get("after_rowid", default=0, type=int)
     limit = min(max(request.args.get("limit", default=200, type=int), 1), 1000)
     store = RunStore(SimulationManager.sim_dir(sim_id))
-    events = store.read_events(after=after, limit=limit)
+    utterances = fetch_utterances(store.db_path, after_rowid)[:limit]
+    details = store.utterance_details()
     return jsonify({"success": True, "data": {
         "simulation_id": sim_id,
-        "events": events,
-        "next_after": after + len(events),
+        "utterances": [{**u.to_dict(), **details.get(u.rowid, {})} for u in utterances],
+        "next_rowid": utterances[-1].rowid if utterances else after_rowid,
     }})
+
+
+# 7. Raw Meeting Data (OASIS SQLite tables)
+
+@simulation_bp.get("/<sim_id>/actions")
+def get_simulation_actions(sim_id: str):
+    """Query OASIS trace action history with optional filters for round, role, action."""
+    if not SimulationManager.is_valid_simulation_id(sim_id):
+        return jsonify({"success": False, "error": "Invalid simulation ID"}), 404
+    store = RunStore(SimulationManager.sim_dir(sim_id))
+    if not os.path.exists(store.db_path):
+        return jsonify({"success": True, "data": {"simulation_id": sim_id, "actions": [], "total": 0}})
+
+    role_filter = request.args.get("role", type=str)
+    action_filter = request.args.get("action", type=str)
+    limit = min(max(request.args.get("limit", default=200, type=int), 1), 1000)
+    offset = max(request.args.get("offset", default=0, type=int), 0)
+
+    query = """
+        SELECT t.rowid, t.user_id, u.name, u.user_name, t.action, t.info, t.created_at
+        FROM trace t
+        LEFT JOIN user u ON u.user_id = t.user_id
+        WHERE 1=1
+    """
+    params = []
+    if role_filter:
+        query += " AND (u.user_name = ? OR u.name = ?)"
+        params.extend([role_filter, role_filter])
+    if action_filter:
+        query += " AND t.action = ?"
+        params.append(action_filter)
+
+    query += " ORDER BY t.rowid ASC"
+
+    actions = []
+    with sqlite3.connect(f"file:{store.db_path}?mode=ro", uri=True) as conn:
+        rows = conn.execute(query, params).fetchall()
+        for row in rows:
+            rowid, user_id, name, user_name, action, info_text, created_at = row
+            try:
+                info = json.loads(info_text or "{}")
+            except Exception:
+                info = {}
+            actions.append({
+                "rowid": rowid,
+                "agent_id": user_id,
+                "speaker": name,
+                "role": user_name,
+                "action": action,
+                "info": info,
+                "created_at": created_at,
+            })
+
+    return jsonify({
+        "success": True,
+        "data": {
+            "simulation_id": sim_id,
+            "actions": actions[offset : offset + limit],
+            "total": len(actions),
+            "limit": limit,
+            "offset": offset,
+        }
+    })
+
+
+@simulation_bp.get("/<sim_id>/posts")
+def get_simulation_posts(sim_id: str):
+    """Direct query of post table from meeting SQLite database."""
+    if not SimulationManager.is_valid_simulation_id(sim_id):
+        return jsonify({"success": False, "error": "Invalid simulation ID"}), 404
+    store = RunStore(SimulationManager.sim_dir(sim_id))
+    if not os.path.exists(store.db_path):
+        return jsonify({"success": True, "data": {"simulation_id": sim_id, "posts": [], "total": 0}})
+
+    limit = min(max(request.args.get("limit", default=200, type=int), 1), 1000)
+    offset = max(request.args.get("offset", default=0, type=int), 0)
+
+    posts = []
+    with sqlite3.connect(f"file:{store.db_path}?mode=ro", uri=True) as conn:
+        rows = conn.execute(
+            "SELECT post_id, user_id, content, created_at, num_likes, num_dislikes, num_shares FROM post ORDER BY post_id ASC"
+        ).fetchall()
+        for r in rows:
+            posts.append({
+                "post_id": r[0],
+                "user_id": r[1],
+                "content": r[2],
+                "created_at": r[3],
+                "num_likes": r[4],
+                "num_dislikes": r[5],
+                "num_shares": r[6],
+            })
+
+    return jsonify({
+        "success": True,
+        "data": {
+            "simulation_id": sim_id,
+            "posts": posts[offset : offset + limit],
+            "total": len(posts),
+            "limit": limit,
+            "offset": offset,
+        }
+    })
+
+
+@simulation_bp.get("/<sim_id>/comments")
+def get_simulation_comments(sim_id: str):
+    """Direct query of comment table from meeting SQLite database."""
+    if not SimulationManager.is_valid_simulation_id(sim_id):
+        return jsonify({"success": False, "error": "Invalid simulation ID"}), 404
+    store = RunStore(SimulationManager.sim_dir(sim_id))
+    if not os.path.exists(store.db_path):
+        return jsonify({"success": True, "data": {"simulation_id": sim_id, "comments": [], "total": 0}})
+
+    limit = min(max(request.args.get("limit", default=200, type=int), 1), 1000)
+    offset = max(request.args.get("offset", default=0, type=int), 0)
+    post_id = request.args.get("post_id", type=int)
+
+    query = "SELECT comment_id, post_id, user_id, content, created_at FROM comment WHERE 1=1"
+    params = []
+    if post_id is not None:
+        query += " AND post_id = ?"
+        params.append(post_id)
+    query += " ORDER BY comment_id ASC"
+
+    comments = []
+    with sqlite3.connect(f"file:{store.db_path}?mode=ro", uri=True) as conn:
+        rows = conn.execute(query, params).fetchall()
+        for r in rows:
+            comments.append({
+                "comment_id": r[0],
+                "post_id": r[1],
+                "user_id": r[2],
+                "content": r[3],
+                "created_at": r[4],
+            })
+
+    return jsonify({
+        "success": True,
+        "data": {
+            "simulation_id": sim_id,
+            "comments": comments[offset : offset + limit],
+            "total": len(comments),
+            "limit": limit,
+            "offset": offset,
+        }
+    })
