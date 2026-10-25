@@ -11,9 +11,10 @@ from app.models.simulation_model import SimulationManager
 from app.services.meeting.agent import MeetingAgent, Turn, create_meeting_model, verify_evidence
 from app.services.meeting.engine import MeetingRun
 from app.services.meeting.graph import GraphContextRetriever, GraphMemoryUpdater, MeetingActivity
+from app.services.meeting.ipc import CommandClient, CommandStatus, CommandType
 from app.services.meeting.platform import MeetingAction, MeetingPlatform
 from app.services.meeting.roles import MEETING_SYSTEM_TEMPLATE, complete_profile, system_profile
-from app.services.meeting.run_state import RunStatus
+from app.services.meeting.run_state import RunStatus, RunStore
 from app.services.meeting.srs import EVIDENCE_ACTIONS, Phase, SrsAction, allowed_actions
 from app.services.meeting.transcript import (
     Utterance,
@@ -223,6 +224,12 @@ class _RecordingMemory:
         return self.stats(unprocessed_episodes=0)
 
 
+class _LossyMemory(_RecordingMemory):
+    def stop(self):
+        self.calls.append("stop")
+        return self.stats(unprocessed_episodes=1, failed_batches=2)
+
+
 @pytest.fixture(scope="module")
 def model():
     return create_meeting_model()
@@ -342,6 +349,7 @@ def test_meeting_runs_every_round_then_the_ba_closes(simulation, model, monkeypa
     assert memory.calls == ["start", "stop"]
     assert [round_num for round_num, _ in memory.added] == [0, 1, 1, 1, 1]
     assert next(e for e in events if e["event"] == "graph_memory")["items_sent"] == 5
+    assert (state.graph_pending_episodes, state.graph_failed_batches) == (0, 0)
     # The persona and role framework sit in the OASIS system message; the observation lists the options.
     customer_turn = seen[0]
     assert customer_turn["role"] == "Customer"
@@ -429,6 +437,39 @@ def test_meeting_stops_when_requested(simulation, model):
 
     assert state.status is RunStatus.STOPPED and state.end_reason == "stopped"
     assert [u.action for u in fetch_utterances(run.store.db_path)] == ["propose_requirement"]
+
+
+def test_finished_meeting_keeps_its_environment_open_until_close_env(simulation, model, monkeypatch):
+    """With wait_for_commands the completed meeting answers commands, closing its environment on close_env."""
+    _install_fake_astep(monkeypatch)
+    run = MeetingRun(simulation, 1, model=model, wait_for_commands=True)
+    client = CommandClient(run.store)
+    answers = []
+
+    async def meet_then_close():
+        meeting = asyncio.create_task(run.run())
+        while run.store.env_status().get("status") != "alive":
+            await asyncio.sleep(0.02)
+        assert run.state.status is RunStatus.COMPLETED  # the meeting recorded its end before waiting
+        answers.append(await asyncio.to_thread(client.send, CommandType.CLOSE_ENV, timeout=5, poll_interval=0.02))
+        return await meeting
+
+    state = asyncio.run(meet_then_close())
+
+    assert state.status is RunStatus.COMPLETED
+    assert answers[0].status is CommandStatus.COMPLETED
+    assert run.store.env_status()["status"] == "stopped"
+    names = [event["event"] for event in _events(simulation)]
+    assert names[-3:] == ["simulation_end", "env_waiting", "env_closed"]
+
+
+def test_stopped_meeting_never_keeps_its_environment_open(simulation, model):
+    """A stopped meeting closes its environment at once, whatever wait_for_commands says."""
+    run = MeetingRun(simulation, 3, model=model, wait_for_commands=True)
+    run.store.request_stop()
+
+    assert asyncio.run(run.run()).status is RunStatus.STOPPED
+    assert run.store.env_status() == {}
 
 
 # ---- Graph context retrieval and live graph memory ----
@@ -519,8 +560,8 @@ def _statement(rowid, verified=True, action=SrsAction.ASSERT_CONSTRAINT, content
                      post_content="Book courts hourly", evidence="Book courts hourly", evidence_verified=verified)
 
 
-def test_graph_memory_sends_batches_of_five_as_timestamped_episodes():
-    """Utterances go to the graph in batches of five plus a tail batch, each line stamped with time and round."""
+def test_graph_memory_sends_batches_of_three_as_timestamped_episodes():
+    """Utterances go to the graph in batches of three plus a tail batch, each line stamped with time and round."""
     zep = _zep()
     updater = _QuickUpdater("g1", "sim_1", zep)
     updater.start()
@@ -529,14 +570,14 @@ def test_graph_memory_sends_batches_of_five_as_timestamped_episodes():
 
     stats = updater.stop(timeout=5)
 
-    assert [len(episode["data"].splitlines()) for episode in zep.graph.added] == [5, 2]
+    assert [len(episode["data"].splitlines()) for episode in zep.graph.added] == [3, 3, 1]
     first = zep.graph.added[0]
     assert first["graph_id"] == "g1" and first["type"] == "text"
     assert first["data"].startswith("[2026-10-23T08:00:00+00:00] [meeting round 2] Hoa (Domain Expert) stated a constraint on requirement #1")
-    assert first["created_at"] == "2026-10-23T08:00:04+00:00"
+    assert first["created_at"] == "2026-10-23T08:00:02+00:00"
     assert first["metadata"]["source"] == "agora_meeting" and first["metadata"]["simulation_id"] == "sim_1"
-    assert first["metadata"]["activity_count"] == 5 and first["metadata"]["first_round"] == 2
-    assert (stats["items_sent"], stats["batches_sent"], stats["unprocessed_episodes"]) == (7, 2, 0)
+    assert first["metadata"]["activity_count"] == 3 and first["metadata"]["first_round"] == 2
+    assert (stats["items_sent"], stats["batches_sent"], stats["unprocessed_episodes"]) == (7, 3, 0)
 
 
 def test_graph_memory_skips_unsupported_statements_and_never_replays_failures():
@@ -572,3 +613,36 @@ def test_episode_text_describes_proposals_and_statements():
 
     assert proposal == "[t0] [meeting round 0] Lan (Customer) proposed requirement #1: Book courts hourly"
     assert question == "[t3] [meeting round 3] Minh (BA) asked about requirement #1 (Book courts hourly): Can a slot be shorter?"
+
+
+def test_meeting_run_records_what_the_graph_memory_could_not_ingest(simulation, model, monkeypatch):
+    """Episodes Zep had not processed and batches it refused are kept on the run state for the UI."""
+    _install_fake_astep(monkeypatch)
+
+    state = asyncio.run(MeetingRun(simulation, 1, retriever=_RecordingRetriever(), graph_memory=_LossyMemory(), model=model).run())
+
+    assert state.status is RunStatus.COMPLETED
+    assert (state.graph_pending_episodes, state.graph_failed_batches) == (1, 2)
+    saved = RunStore(SimulationManager.sim_dir(simulation)).load_state()
+    assert (saved.graph_pending_episodes, saved.graph_failed_batches) == (1, 2)
+
+
+def test_utterance_details_map_each_rowid_to_its_round_time_and_closing(tmp_path):
+    """The transcript can place every utterance in its round and at its logged time, closing turns included."""
+    store = RunStore(str(tmp_path))
+    store.append_event("round_start", round=0)
+    store.append_event("utterance", round=0, rowid=4)
+    store.append_event("round_start", round=1)
+    store.append_event("utterance", round=1, rowid=7)
+    store.append_event("closing_start")
+    store.append_event("utterance", round=1, rowid=9)
+
+    details = store.utterance_details()
+
+    assert {rowid: (d["round"], d["closing"]) for rowid, d in details.items()} == {
+        4: (0, False),
+        7: (1, False),
+        9: (1, True),
+    }
+    assert all(d["timestamp"] for d in details.values())  # stamped when the event was logged
+    assert RunStore(str(tmp_path / "empty")).utterance_details() == {}

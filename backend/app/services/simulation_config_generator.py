@@ -330,8 +330,6 @@ class SimulationConfigGenerator:
             schema_name="event_config",
         )
 
-        # The schema fixes the shape; posts are still filtered because a provider may
-        # ignore the poster_type enum or return empty content.
         initial_posts: List[Dict[str, Any]] = []
         for post in res.get("initial_posts") or []:
             if not isinstance(post, dict):

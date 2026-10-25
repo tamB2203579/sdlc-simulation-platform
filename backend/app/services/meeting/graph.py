@@ -157,7 +157,7 @@ def _to_rfc3339(value: str) -> str:
 class GraphMemoryUpdater:
     """Queues meeting utterances and sends them to the Zep graph in batches from a background thread."""
 
-    BATCH_SIZE = 5
+    BATCH_SIZE = 3
     SEND_INTERVAL = 0.5
     MAX_EPISODE_CHARS = 9500
     POLL_INTERVAL = 3.0

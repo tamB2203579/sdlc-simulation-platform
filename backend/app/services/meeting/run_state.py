@@ -1,4 +1,4 @@
-"""Run state, event log and stop flag of a meeting simulation, stored in its directory."""
+"""Run state, event log, stop flag and environment status of a meeting simulation, stored in its directory."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ from dataclasses import asdict, dataclass
 from enum import Enum
 import json
 import os
+import shutil
 from typing import Any, Dict, List, Optional
 
 from app.utils.json_store import read_json, write_json_atomic
@@ -17,6 +18,7 @@ class RunStatus(str, Enum):
 
     STARTING = "starting"
     RUNNING = "running"
+    PAUSED = "paused"
     COMPLETED = "completed"
     STOPPED = "stopped"
     FAILED = "failed"
@@ -38,6 +40,8 @@ class RunState:
     utterance_count: int = 0
     requirements: int = 0
     specified: int = 0  # requirements whose latest specification nothing has followed
+    graph_pending_episodes: int = 0  # meeting episodes Zep had not processed when the run ended
+    graph_failed_batches: int = 0  # meeting batches Zep refused, so their content never reached the graph
     end_reason: Optional[str] = None  # max_rounds | stopped
     error: Optional[str] = None
     pid: Optional[int] = None
@@ -70,9 +74,13 @@ class RunStore:
         self.state_path = os.path.join(sim_dir, "run_state.json")
         self.events_path = os.path.join(sim_dir, "events.jsonl")
         self.stop_path = os.path.join(sim_dir, "stop.flag")
+        self.pause_path = os.path.join(sim_dir, "pause.flag")
         self.db_path = os.path.join(sim_dir, "meeting.db")
         self.log_path = os.path.join(sim_dir, "simulation.log")
         self.oasis_log_dir = os.path.join(sim_dir, "log")
+        self.env_status_path = os.path.join(sim_dir, "env_status.json")
+        self.commands_dir = os.path.join(sim_dir, "ipc_commands")
+        self.responses_dir = os.path.join(sim_dir, "ipc_responses")
 
     def load_state(self) -> Optional[RunState]:
         """Current run state, or None before the first run."""
@@ -89,6 +97,22 @@ class RunStore:
         line = json.dumps({"event": event_type, "timestamp": utc_now_iso(), **data}, ensure_ascii=False)
         with open(self.events_path, "a", encoding="utf-8") as f:
             f.write(line + "\n")
+
+    def utterance_details(self) -> Dict[int, Dict[str, Any]]:
+        """Round, logged time and closing flag of every utterance in the event log, by rowid."""
+        details: Dict[int, Dict[str, Any]] = {}
+        closing = False
+        for event in self.read_events():
+            kind = event.get("event")
+            if kind == "closing_start":
+                closing = True
+            elif kind == "utterance" and isinstance(event.get("rowid"), int):
+                details[event["rowid"]] = {
+                    "round": event.get("round"),
+                    "timestamp": event.get("timestamp"),
+                    "closing": closing,
+                }
+        return details
 
     def read_events(self, after: int = 0, limit: Optional[int] = None) -> List[Dict[str, Any]]:
         """Events after the first after lines, at most limit of them."""
@@ -109,14 +133,43 @@ class RunStore:
 
     def reset_run_files(self) -> None:
         """Remove files of a previous run before starting a new one."""
-        for path in (self.events_path, self.stop_path, self.db_path):
+        for path in (self.events_path, self.stop_path, self.pause_path, self.db_path, self.env_status_path):
             if os.path.exists(path):
                 os.remove(path)
+        for directory in (self.commands_dir, self.responses_dir):
+            shutil.rmtree(directory, ignore_errors=True)
+
+    def set_env_status(self, status: str) -> None:
+        """Record whether the meeting environment is open for commands (alive) or closed (stopped)."""
+        write_json_atomic(self.env_status_path, {"status": status, "timestamp": utc_now_iso()})
+
+    def env_status(self) -> Dict[str, Any]:
+        """Last recorded environment status, empty before the environment was ever kept open."""
+        data = read_json(self.env_status_path)
+        return data if isinstance(data, dict) else {}
 
     def request_stop(self) -> None:
         """Ask the running meeting to stop after the current turn."""
         with open(self.stop_path, "w", encoding="utf-8") as f:
             f.write(utc_now_iso())
+
+
+    def request_pause(self) -> None:
+        """Ask the running meeting to pause after the current round."""
+        with open(self.pause_path, "w", encoding="utf-8") as f:
+            f.write(utc_now_iso())
+
+    def clear_pause(self) -> None:
+        """Clear the pause flag so the meeting can resume."""
+        if os.path.exists(self.pause_path):
+            try:
+                os.remove(self.pause_path)
+            except OSError:
+                pass
+
+    def pause_requested(self) -> bool:
+        """True once a pause was requested for this run."""
+        return os.path.exists(self.pause_path)
 
     def stop_requested(self) -> bool:
         """True once a stop was requested for this run."""
