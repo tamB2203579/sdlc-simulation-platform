@@ -9,7 +9,7 @@
  * stays in `Step2Workspace`; this file owns only presentation and modal state.
  */
 
-import { useState, type Dispatch, type SetStateAction } from "react";
+import { useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
@@ -37,38 +37,25 @@ import { Textarea } from "@/components/ui/textarea";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
-// Rough wall-clock estimate: one meeting round takes about this many minutes.
-const MINUTES_PER_ROUND = 5;
-// Allowed round bounds — mirrors backend SIMULATION_MIN/MAX_ROUNDS.
-const ALLOWED_MIN_ROUNDS = 5;
-const ALLOWED_MAX_ROUNDS = 20;
+import {
+  ALLOWED_MAX_ROUNDS,
+  ALLOWED_MIN_ROUNDS,
+  MINUTES_PER_ROUND,
+  type Draft,
+  type DraftPost,
+  type Phase,
+  type SetupPanelProps,
+} from "./types";
 
-export type Phase = "creating" | "preparing" | "ready" | "failed";
-
-/** Editable seed script + round count, seeded from the session config. */
-export interface Draft {
-  maxRounds: number;
-  narrative: string;
-  hotTopics: string;
-  posts: { post_id: string; content: string; poster_agent_id: number }[];
-}
-
-export interface SetupPanelProps {
-  phase: Phase;
-  stage: string | null;
-  profiles: AgentProfile[];
-  draft: Draft | null;
-  setDraft: Dispatch<SetStateAction<Draft | null>>;
-  errorText: string | null;
-  saving: boolean;
-  /** Effective round count (`draft.maxRounds` or the config estimate). */
-  rounds: number;
-  /** The system's original round estimate, highlighted as "recommended". */
-  recommended: number | null;
-  /** Owner project, used by the "Back to Step 1" button. */
-  projectId: string;
-  onStart: () => void;
-}
+export {
+  ALLOWED_MAX_ROUNDS,
+  ALLOWED_MIN_ROUNDS,
+  MINUTES_PER_ROUND,
+  type Draft,
+  type DraftPost,
+  type Phase,
+  type SetupPanelProps,
+};
 
 export function SetupPanel({
   phase,

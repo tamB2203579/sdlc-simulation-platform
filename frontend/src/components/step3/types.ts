@@ -21,7 +21,7 @@ export interface MeetingUtterance {
   phase: MeetingPhase;
   agent_id: number;
   agent_name: string;
-  agent_role: "Product Manager" | "Software Architect" | "QA Lead" | string;
+  agent_role: string;
   action: SrsActionType;
   post_id?: number;
   target_req_label?: string;

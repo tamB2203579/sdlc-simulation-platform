@@ -27,11 +27,8 @@ import { useProjectStore } from "@/stores/project-store";
 import { colorForType, type GraphData } from "@/components/graph";
 import { type LogLine } from "@/components/common/system-dashboard";
 import { WorkspaceLayout } from "@/components/common/workspace-layout";
-import {
-  KnowledgeBasePanel,
-  type BuildState,
-  type PhaseStep,
-} from "@/components/step1/knowledge-base-panel";
+import { KnowledgeBasePanel } from "@/components/step1/knowledge-base-panel";
+import type { BuildState, PhaseStep } from "@/components/step1/types";
 import {
   entityTypeNames,
   mapGraphData,

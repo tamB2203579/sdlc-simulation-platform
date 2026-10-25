@@ -20,41 +20,17 @@ import {
   PhaseHeaderCard,
   PhaseStatusBadge,
   PhaseStepCard,
-  type PhaseStepStatus,
 } from "@/components/common/phase-stepper";
-import type { Ontology, OntologyType } from "@/lib/types";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import type {
+  BuildState,
+  KnowledgeBasePanelProps,
+  PhaseStep,
+  SelectedOntologyItem,
+} from "./types";
 
-export type BuildState = "idle" | "building" | "done" | "error";
-
-/** One Phase 1 step card: its ordinal (also the i18n key) and status. */
-export interface PhaseStep {
-  index: string;
-  status: PhaseStepStatus;
-}
-
-interface SelectedOntologyItem extends OntologyType {
-  itemType: "entity" | "relation";
-}
-
-interface KnowledgeBasePanelProps {
-  steps: PhaseStep[];
-  ontology?: Ontology | null;
-  entityTypes: string[];
-  relationTypes: string[];
-  stats: { nodes: number; edges: number; schemaTypes: number };
-  isGeneratingOntology?: boolean;
-  buildState: BuildState;
-  buildProgress: number;
-  buildMessage?: string;
-  canBuild: boolean;
-  onBuild: () => void;
-  onProceed: () => void;
-  /** True while the next step's session is being opened. */
-  proceeding?: boolean;
-  className?: string;
-}
+export type { BuildState, KnowledgeBasePanelProps, PhaseStep, SelectedOntologyItem };
 
 export function KnowledgeBasePanel({
   steps,
