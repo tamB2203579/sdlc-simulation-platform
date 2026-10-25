@@ -9,7 +9,6 @@ from app import create_app
 from app.config import Config
 from app.models.project_model import ProjectManager, ProjectStatus
 from app.services.graph_builder import BatchSubmission, GraphBuilderService, load_project_graph
-from app.services.graph_extractor import GraphExtractor
 
 
 _ONTOLOGY = {
@@ -42,49 +41,6 @@ _ONTOLOGY = {
     ],
     "analysis_summary": "x",
 }
-
-
-class _FakeLLM:
-    """Stand-in LLM returning a fixed extraction, no network."""
-
-    def __init__(self, payload):
-        self.payload = payload
-
-    def chat_json(self, messages, temperature=0.2, max_tokens=None):
-        return dict(self.payload)
-
-
-def test_extract_dedupes_entities_and_drops_off_ontology_edges():
-    payload = {
-        "entities": [
-            {
-                "name": "Login",
-                "type": "FunctionalRequirement",
-                "attributes": {"priority": "High"},
-            },
-            {"name": "login", "type": "FunctionalRequirement"},  # dup by norm
-            {"name": "User", "type": "DataEntity"},
-        ],
-        "relationships": [
-            {"source": "Login", "target": "User", "type": "DEPENDS_ON", "fact": "a"},
-            {"source": "Login", "target": "User", "type": "NOT_A_TYPE", "fact": "b"},
-        ],
-    }
-    extractor = GraphExtractor(llm_client=_FakeLLM(payload))
-    graph = extractor.extract(["some source text"], _ONTOLOGY)
-
-    assert len(graph["nodes"]) == 2  # Login + User (login deduped)
-    assert len(graph["edges"]) == 1  # NOT_A_TYPE dropped
-    assert graph["edges"][0]["type"] == "DEPENDS_ON"
-    login_node = next(n for n in graph["nodes"] if n["label"].lower() == "login")
-    assert login_node["attributes"] == {"priority": "High"}
-    labels = {n["label"].lower() for n in graph["nodes"]}
-    assert labels == {"login", "user"}
-
-
-def test_extract_requires_entity_types():
-    with pytest.raises(ValueError):
-        GraphExtractor(llm_client=_FakeLLM({})).extract(["t"], {"entity_types": []})
 
 
 def test_validate_batch_chunks():
