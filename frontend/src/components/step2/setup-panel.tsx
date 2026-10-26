@@ -32,7 +32,6 @@ import {
 } from "@/components/common/detail-popup";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
 import { Textarea } from "@/components/ui/textarea";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -525,12 +524,7 @@ function PersonaModal({
 }
 
 function SkeletonLines() {
-  return (
-    <div className="space-y-2">
-      <Progress value={40} className="h-1" />
-      <div className="h-16 animate-pulse rounded-md bg-muted/60" />
-    </div>
-  );
+  return <div className="h-16 animate-pulse rounded-md bg-muted/60" />;
 }
 
 function placeholders(): AgentProfile[] {
