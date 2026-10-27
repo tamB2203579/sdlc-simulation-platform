@@ -102,10 +102,18 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
 
   // Compute multi-edge curvature and self-loop flags so parallel edges fan out cleanly.
   const data = useMemo(() => {
+    const nodeIds = new Set(nodes.map((n) => n.id));
+    // d3-force throws "node not found" for a link whose endpoint is absent from the
+    // node list, so drop those links before they reach the simulation. Endpoints are
+    // rewritten to ids because d3 replaces them with node objects in place, and a
+    // stale object from the previous payload would pin an edge to the old layout.
+    const linked = links.filter(
+      (l) => nodeIds.has(endpoint(l.source).id) && nodeIds.has(endpoint(l.target).id),
+    );
     const pairCount = new Map<string, number>();
     const pairIdx = new Map<string, number>();
 
-    for (const l of links) {
+    for (const l of linked) {
       const s = endpoint(l.source).id;
       const t = endpoint(l.target).id;
       if (s === t) continue;
@@ -113,11 +121,11 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
       pairCount.set(key, (pairCount.get(key) ?? 0) + 1);
     }
 
-    const processedLinks: ProcessedLink[] = links.map((l) => {
+    const processedLinks: ProcessedLink[] = linked.map((l) => {
       const s = endpoint(l.source).id;
       const t = endpoint(l.target).id;
       if (s === t) {
-        return { ...l, isSelfLoop: true, curvature: 0, pairTotal: 1 };
+        return { ...l, source: s, target: t, isSelfLoop: true, curvature: 0, pairTotal: 1 };
       }
       const key = s < t ? `${s}__${t}` : `${t}__${s}`;
       const total = pairCount.get(key) ?? 1;
@@ -130,7 +138,7 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
         curvature = (idx / (total - 1) - 0.5) * range * 2;
         if (s > t) curvature = -curvature;
       }
-      return { ...l, isSelfLoop: false, curvature, pairTotal: total };
+      return { ...l, source: s, target: t, isSelfLoop: false, curvature, pairTotal: total };
     });
 
     return { nodes, links: processedLinks };
