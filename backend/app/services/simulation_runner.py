@@ -264,6 +264,11 @@ class SimulationRunner:
                 run.status = RunStatus.FAILED
                 run.error = run.error or store.log_tail() or f"Meeting process exited with code {exit_code}"
                 store.save_state(run)
+            proc = cls._registered(sim_id)
+            proc_alive = (proc.poll() is None) if proc is not None else _pid_alive(run.pid, run.started_at)
+            if store.env_status().get("status") == "alive" and not proc_alive:
+                store.set_env_status("stopped")
+                store.append_event("env_closed", reason="process_exited")
             final = _RUN_TO_SIMULATION_STATUS[run.status]
 
             with SimulationManager.sim_lock(sim_id):
@@ -374,6 +379,9 @@ class SimulationRunner:
         for sim_id, process in running.items():
             try:
                 RunStore(SimulationManager.sim_dir(sim_id)).request_stop()
+                deadline = time.monotonic() + 1.5
+                while time.monotonic() < deadline and process.poll() is None:
+                    time.sleep(0.05)
                 _terminate(process)
                 with cls._guard:
                     monitor = cls._monitors.get(sim_id)
