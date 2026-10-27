@@ -125,7 +125,14 @@
    "done": "Đồ thị tri thức đã trích xuất và lập chỉ mục.",
    "waiting": "Đang chờ sinh Ontology hoàn tất…",
    "build": "Dựng đồ thị",
-   "retry": "Thử dựng lại đồ thị"
+   "retry": "Thử dựng lại đồ thị",
+   "steps": {
+    "chunking": "Phân đoạn văn bản",
+    "ontology": "Đăng ký Ontology",
+    "extraction": "Trích xuất Thực thể & Quan hệ",
+    "assembly": "Dựng cấu trúc đồ thị",
+    "extractionNote": "Zep Cloud AI đang phân tích và trích xuất thực thể song song."
+   }
   },
   "proceed": "Hoàn tất & tiếp tục thiết lập môi trường"
  },
@@ -150,7 +157,9 @@
   "liveBuilding": "Đang dựng đồ thị tri thức — thực thể hiện dần khi Zep trích xuất",
   "liveMeeting": "Bộ nhớ ngắn/dài hạn GraphRAG đang cập nhật theo thời gian thực",
   "liveDone": "Một số nội dung vẫn đang được xử lý — hãy làm mới đồ thị sau ít phút",
-  "liveFailed": "{n} lô nội dung cuộc họp không ghi được lên đồ thị"
+  "liveFailed": "{n} lô nội dung cuộc họp không ghi được lên đồ thị",
+  "synthesisTitle": "Đang tổng hợp tri thức...",
+  "synthesisDesc": "Đang phân tích ngữ cảnh, trích xuất thực thể nghiệp vụ và thiết lập liên kết từ tài liệu."
  },
  "workspace": {
   "emptyHintCanBuild": "Chưa có đồ thị — bấm “Dựng đồ thị” để trích xuất cấu trúc.",
@@ -170,13 +179,14 @@
    "loadFailed": "Tải dự án thất bại.",
    "initBuild": "Đang khởi tạo dựng đồ thị tri thức…",
    "buildStarted": "Đã bắt đầu tác vụ dựng đồ thị ({taskId}).",
-   "buildComplete": "Dựng đồ thị tri thức hoàn tất.",
+   "buildComplete": "Dựng đồ thị tri thức thành công.",
    "buildFailed": "Dựng thất bại.",
    "pollFailed": "Không thể theo dõi tác vụ dựng.",
    "buildRequestFailed": "Yêu cầu dựng thất bại.",
    "projectBuildFailed": "Dựng dự án thất bại.",
    "proceeding": "Đang chuyển sang thiết lập môi trường mô phỏng…",
-   "startingBuild": "Đang bắt đầu dựng đồ thị tri thức…"
+   "startingBuild": "Đang bắt đầu dựng đồ thị tri thức…",
+   "graphLoadedSuccess": "Tải đồ thị tri thức thành công."
   }
  },
  "step2": {
@@ -290,7 +300,8 @@
    "elaborateDetail": "Bổ sung Chi tiết",
    "assertConstraint": "Khẳng định Ràng buộc",
    "challengeAssumption": "Phản biện Giả định",
-   "synthesizeSpec": "Tổng hợp Đặc tả"
+   "synthesizeSpec": "Tổng hợp Đặc tả",
+   "confirmSpec": "Xác nhận Đặc tả"
   },
   "stats": {
    "acts": "LƯỢT PHÁT BIỂU",
@@ -327,7 +338,10 @@
    "emptyTitle": "Chưa có phát biểu nào",
    "emptyHint": "Các phát biểu sẽ xuất hiện ở đây khi các tác nhân bắt đầu tranh luận.",
    "now": "Hiện tại",
-   "nowHint": "Đang chờ phát biểu tiếp theo ở vòng {n}"
+   "nowHint": "Đang chờ phát biểu tiếp theo ở vòng {n}",
+   "nowSpeakerHint": "{speaker} đang suy luận ở vòng {n}…",
+   "nowStartingHint": "Đang khởi tạo môi trường họp OASIS…",
+   "nowGraphSyncHint": "Đang hoàn tất đồng bộ đồ thị tri thức…"
   },
   "logs": {
    "connected": "Đã kết nối OASIS Meeting Engine (phiên {id}).",

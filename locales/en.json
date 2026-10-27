@@ -125,7 +125,14 @@
    "done": "Knowledge Graph extracted and indexed.",
    "waiting": "Waiting for ontology generation to complete…",
    "build": "Build Graph",
-   "retry": "Retry Build Graph"
+   "retry": "Retry Build Graph",
+   "steps": {
+    "chunking": "Document Chunking",
+    "ontology": "Ontology Registration",
+    "extraction": "Entity & Relation Extraction",
+    "assembly": "Graph Topology Assembly",
+    "extractionNote": "Zep Cloud AI is analyzing chunks in parallel."
+   }
   },
   "proceed": "Complete & Proceed to Environment Setup"
  },
@@ -148,6 +155,8 @@
   "target": "Target",
   "closeAria": "Close details",
   "liveBuilding": "Building the knowledge graph — entities appear as Zep extracts them",
+  "synthesisTitle": "Knowledge Synthesis in Progress...",
+  "synthesisDesc": "Extracting domain entities, relations, and ontology mapping from document chunks.",
   "liveMeeting": "GraphRAG short/long-term memory updating in real time",
   "liveDone": "Some content is still processing — refresh the graph again in a little while",
   "liveFailed": "{n} batch(es) of meeting content could not be written to the graph"
@@ -170,7 +179,8 @@
    "loadFailed": "Failed to load project.",
    "initBuild": "Initiating Knowledge Graph build…",
    "buildStarted": "Graph build task started ({taskId}).",
-   "buildComplete": "Knowledge Graph build complete.",
+   "buildComplete": "Knowledge Graph build completed successfully.",
+   "graphLoadedSuccess": "Knowledge Graph loaded successfully.",
    "buildFailed": "Build failed.",
    "pollFailed": "Failed to poll build task.",
    "buildRequestFailed": "Build request failed.",
@@ -290,7 +300,8 @@
    "elaborateDetail": "Elaborate Detail",
    "assertConstraint": "Assert Constraint",
    "challengeAssumption": "Challenge Assumption",
-   "synthesizeSpec": "Synthesize Spec"
+   "synthesizeSpec": "Synthesize Spec",
+   "confirmSpec": "Confirm Spec"
   },
   "stats": {
    "acts": "ACTS",
@@ -327,7 +338,10 @@
    "emptyTitle": "No utterances yet",
    "emptyHint": "New statements will appear here once the agents start deliberating.",
    "now": "Now",
-   "nowHint": "Waiting for the next statement in round {n}"
+   "nowHint": "Waiting for the next statement in round {n}",
+   "nowSpeakerHint": "{speaker} is deliberating in round {n}…",
+   "nowStartingHint": "Initializing OASIS meeting environment…",
+   "nowGraphSyncHint": "Finalizing knowledge graph synchronization…"
   },
   "logs": {
    "connected": "Connected to the OASIS meeting engine (session {id}).",

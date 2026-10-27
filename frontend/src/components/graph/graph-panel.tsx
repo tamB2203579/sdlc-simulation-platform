@@ -179,19 +179,52 @@ export function GraphPanel({
         />
 
         {isEmpty && (
-          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-4 p-6">
-            {loading ? (
-              <Loader2
-                className="size-8 animate-spin text-primary/60"
-                aria-hidden
-              />
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-4 p-6 select-none">
+            {loading && liveHint ? (
+              <div className="flex flex-col items-center text-center animate-in fade-in duration-300">
+                {/* Knowledge synthesis radar effect */}
+                <div className="relative mb-5 flex size-32 items-center justify-center">
+                  <span className="absolute size-32 animate-ping rounded-full border border-primary/20 bg-primary/5 opacity-40 duration-1000" />
+                  <span className="absolute size-24 animate-[spin_12s_linear_infinite] rounded-full border border-dashed border-primary/40" />
+                  <span className="absolute size-16 animate-pulse rounded-full border border-primary/50 bg-primary/10 shadow-[0_0_20px_rgba(56,189,248,0.25)]" />
+
+                  {/* Satellite mock nodes */}
+                  <span className="absolute -top-1 left-7 size-2 animate-pulse rounded-full bg-sky-400 shadow-[0_0_8px_#38bdf8]" />
+                  <span className="absolute top-9 -right-1 size-2 animate-pulse rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
+                  <span className="absolute -bottom-1 right-7 size-2 animate-pulse rounded-full bg-amber-400 shadow-[0_0_8px_#f59e0b]" />
+                  <span className="absolute bottom-9 -left-1 size-2 animate-pulse rounded-full bg-purple-400 shadow-[0_0_8px_#c084fc]" />
+
+                  {/* Center Brain Icon */}
+                  <div className="relative flex size-10 items-center justify-center rounded-full border border-primary/40 bg-background/90 shadow-md backdrop-blur-md">
+                    <Brain className="size-5 animate-pulse text-primary" aria-hidden />
+                  </div>
+                </div>
+
+                <h3 className="font-heading text-sm font-bold tracking-tight text-foreground">
+                  {t("graphPanel.synthesisTitle")}
+                </h3>
+                <p className="mt-1.5 max-w-xs text-xs leading-relaxed text-muted-foreground">
+                  {t("graphPanel.synthesisDesc")}
+                </p>
+              </div>
+            ) : loading ? (
+              <>
+                <Loader2
+                  className="size-8 animate-spin text-primary/60"
+                  aria-hidden
+                />
+                <p className="max-w-xs text-center text-sm text-muted-foreground">
+                  {emptyHint ?? t("graphPanel.emptyDefault")}
+                </p>
+              </>
             ) : (
-              /* Graph glyph shown when the panel is idle/empty */
-              <Share2 className="size-10 text-muted-foreground/25" aria-hidden />
+              <>
+                <Share2 className="size-10 text-muted-foreground/25" aria-hidden />
+                <p className="max-w-xs text-center text-sm text-muted-foreground">
+                  {emptyHint ?? t("graphPanel.emptyDefault")}
+                </p>
+              </>
             )}
-            <p className="max-w-xs text-center text-sm text-muted-foreground">
-              {emptyHint ?? t("graphPanel.emptyDefault")}
-            </p>
           </div>
         )}
 
