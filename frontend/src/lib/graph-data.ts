@@ -11,26 +11,33 @@ import type { Project } from "@/lib/types";
 
 /** Map the backend graph payload to the force-view's {nodes, links} shape. */
 export function mapGraphData(api: ApiGraphData): GraphData {
+  const nodeIds = new Set<string>();
   const nodeNameById = new Map<string, string>();
-  const nodes: GraphNode[] = api.nodes.map((n, idx) => {
+  const nodes: GraphNode[] = [];
+  (api.nodes ?? []).forEach((n, idx) => {
     const id = n.id || n.uuid || `n${idx}`;
+    // A repeated id would stack two nodes on the same point in the force layout.
+    if (nodeIds.has(id)) return;
     const label = n.label || n.name || `Entity ${idx + 1}`;
     const primaryLabel = n.labels?.find((l) => l !== "Entity" && l !== "Node");
+    nodeIds.add(id);
     nodeNameById.set(id, label);
-    return {
+    nodes.push({
       id,
       label,
       type: n.type || primaryLabel || n.labels?.[0] || "Entity",
       summary: n.summary,
       attributes: n.attributes,
       createdAt: n.created_at,
-    };
+    });
   });
 
-  const links: GraphLink[] = api.edges.map((e, idx) => {
+  const links: GraphLink[] = [];
+  (api.edges ?? []).forEach((e, idx) => {
     const source = e.source || e.source_node_uuid || "";
     const target = e.target || e.target_node_uuid || "";
-    return {
+    if (!nodeIds.has(source) || !nodeIds.has(target)) return;
+    links.push({
       id: e.id || e.uuid || `e${idx}`,
       source,
       target,
@@ -40,7 +47,7 @@ export function mapGraphData(api: ApiGraphData): GraphData {
       targetName: e.target_node_name || nodeNameById.get(target) || target,
       attributes: e.attributes,
       createdAt: e.created_at || e.valid_at,
-    };
+    });
   });
 
   return { nodes, links };
