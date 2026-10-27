@@ -25,7 +25,7 @@ import {
 import { createProject, getProject } from "@/api/projects";
 import { useProjectStore } from "@/stores/project-store";
 import { colorForType, type GraphData } from "@/components/graph";
-import { type LogLine } from "@/components/common/system-dashboard";
+import { type LogLine, type LiveStatus } from "@/components/common/system-dashboard";
 import { WorkspaceLayout } from "@/components/common/workspace-layout";
 import { KnowledgeBasePanel } from "@/components/step1/knowledge-base-panel";
 import type { BuildState, PhaseStep } from "@/components/step1/types";
@@ -109,6 +109,7 @@ export function Step1Workspace({
   const [buildState, setBuildState] = useState<BuildState>("idle");
   const [buildProgress, setBuildProgress] = useState(0);
   const [buildMessage, setBuildMessage] = useState("");
+  const [liveStatus, setLiveStatus] = useState<LiveStatus | undefined>(undefined);
   const [proceeding, setProceeding] = useState(false);
   const buildingRef = useRef(false);
   const initTriggeredRef = useRef(false);
@@ -178,18 +179,47 @@ export function Step1Workspace({
       buildingRef.current = true;
       setBuildState("building");
 
-      let lastMessage = "";
+      const startTime = Date.now();
+      let lastLoggedMessage = "";
       try {
         for (;;) {
           const task = await getBuildStatus(taskId);
           if (!mountedRef.current) return;
           setBuildProgress(task.progress);
           setBuildMessage(task.message);
-          if (task.message && task.message !== lastMessage) {
-            appendLog(LOG_LEVEL[task.status], task.message);
-            lastMessage = task.message;
+
+          const elapsedSec = Math.floor((Date.now() - startTime) / 1000);
+          if (task.status === "processing" || task.status === "pending") {
+            setLiveStatus({
+              message: task.message || t("graphPanel.liveBuilding"),
+              elapsedSeconds: elapsedSec,
+            });
           }
+
+          // Distinguish continuous status vs landmark milestone logs while task is active
+          if (task.status !== "completed" && task.status !== "failed") {
+            const isHighFrequency =
+              task.message.startsWith("Extracting entities") ||
+              task.message.startsWith("Zep processing") ||
+              task.message.startsWith("Waiting for Zep");
+
+            if (task.message && task.message !== lastLoggedMessage) {
+              if (!isHighFrequency) {
+                appendLog(LOG_LEVEL[task.status], task.message);
+                lastLoggedMessage = task.message;
+              } else if (
+                !lastLoggedMessage.startsWith("Extracting entities") &&
+                !lastLoggedMessage.startsWith("Zep processing") &&
+                !lastLoggedMessage.startsWith("Waiting for Zep")
+              ) {
+                appendLog(LOG_LEVEL[task.status], task.message);
+                lastLoggedMessage = task.message;
+              }
+            }
+          }
+
           if (task.status === "completed") {
+            setLiveStatus(undefined);
             const [p, g] = await Promise.allSettled([
               getProject(activeProjectId),
               getGraphData(activeProjectId),
@@ -198,12 +228,20 @@ export function Step1Workspace({
             if (p.status === "fulfilled") applyProject(p.value);
             if (g.status === "fulfilled") {
               setGraphData(mapGraphData(g.value));
+              appendLog(
+                "info",
+                t("workspace.log.graphLoaded", {
+                  nodes: g.value.node_count,
+                  edges: g.value.edge_count,
+                }),
+              );
             }
             setBuildState("done");
             appendLog("success", t("workspace.log.buildComplete"));
             break;
           }
           if (task.status === "failed") {
+            setLiveStatus(undefined);
             failBuild(task.error || t("workspace.log.buildFailed"));
             break;
           }
@@ -211,6 +249,7 @@ export function Step1Workspace({
         }
       } catch (error) {
         if (!mountedRef.current) return;
+        setLiveStatus(undefined);
         failBuild(errorMessage(error, t("workspace.log.pollFailed")));
       } finally {
         buildingRef.current = false;
@@ -243,6 +282,7 @@ export function Step1Workspace({
           if (updatedProject.status === "graph_completed") {
             await loadGraph(activeProjectId);
             setBuildState("done");
+            appendLog("success", t("workspace.log.graphLoadedSuccess"));
             buildingRef.current = false;
             return;
           }
@@ -337,6 +377,7 @@ export function Step1Workspace({
         } else if (p.status === "graph_completed") {
           setBuildState("done");
           await loadGraph(p.project_id);
+          appendLog("success", t("workspace.log.graphLoadedSuccess"));
         } else if (p.status === "failed") {
           failBuild(p.error || t("workspace.log.projectBuildFailed"));
         }
@@ -440,6 +481,7 @@ export function Step1Workspace({
       graphLiveHint={buildState === "building" ? t("graphPanel.liveBuilding") : undefined}
       logs={logs}
       onClearLogs={() => setLogs([])}
+      liveStatus={liveStatus}
       rightPanel={
         <KnowledgeBasePanel
           steps={steps}

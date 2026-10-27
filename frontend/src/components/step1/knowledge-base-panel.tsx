@@ -8,7 +8,7 @@
  */
 
 import { useState } from "react";
-import { Loader2 } from "lucide-react";
+import { CheckCircle2, Circle, Loader2 } from "lucide-react";
 import {
   ConnectionPill,
   DetailLabel,
@@ -259,7 +259,131 @@ export function KnowledgeBasePanel({
             ) : undefined
           }
         >
-          {buildState === "building" ? null : (
+          {buildState === "building" ? (
+            <div className="space-y-3 pt-1">
+              {/* Progress bar with smooth animation */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between font-mono text-[11px]">
+                  <span className="truncate pr-2 text-muted-foreground">{buildMessage || t("phase.build.extracting")}</span>
+                  <span className="shrink-0 font-semibold text-amber-500 tabular-nums">{Math.round(buildProgress)}%</span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted/60">
+                  <div
+                    className="h-full bg-gradient-to-r from-amber-500 to-emerald-500 transition-all duration-500 ease-out"
+                    style={{ width: `${Math.min(Math.max(buildProgress, 4), 100)}%` }}
+                  />
+                </div>
+              </div>
+
+              {/* 4-Stage Sub-stepper */}
+              <div className="divide-y divide-border/40 rounded-lg border border-border/70 bg-card/50 p-2 text-xs">
+                {/* Stage 1: Chunking */}
+                <div className="flex items-center justify-between py-1.5 px-1">
+                  <div className="flex items-center gap-2">
+                    {buildProgress >= 15 ? (
+                      <CheckCircle2 className="size-3.5 text-emerald-500" />
+                    ) : (
+                      <Loader2 className="size-3.5 animate-spin text-amber-500" />
+                    )}
+                    <span className={cn("font-medium", buildProgress >= 15 ? "text-foreground" : "text-amber-500")}>
+                      {t("phase.build.steps.chunking")}
+                    </span>
+                  </div>
+                  <span className="font-mono text-[10px] text-muted-foreground uppercase">
+                    {buildProgress >= 15 ? "Done" : "Active"}
+                  </span>
+                </div>
+
+                {/* Stage 2: Ontology */}
+                <div className="flex items-center justify-between py-1.5 px-1">
+                  <div className="flex items-center gap-2">
+                    {buildProgress >= 20 ? (
+                      <CheckCircle2 className="size-3.5 text-emerald-500" />
+                    ) : buildProgress >= 15 ? (
+                      <Loader2 className="size-3.5 animate-spin text-amber-500" />
+                    ) : (
+                      <Circle className="size-3.5 text-muted-foreground/40" />
+                    )}
+                    <span
+                      className={cn(
+                        "font-medium",
+                        buildProgress >= 20
+                          ? "text-foreground"
+                          : buildProgress >= 15
+                            ? "text-amber-500"
+                            : "text-muted-foreground",
+                      )}
+                    >
+                      {t("phase.build.steps.ontology")}
+                    </span>
+                  </div>
+                  <span className="font-mono text-[10px] text-muted-foreground uppercase">
+                    {buildProgress >= 20 ? "Done" : buildProgress >= 15 ? "Active" : "Wait"}
+                  </span>
+                </div>
+
+                {/* Stage 3: Extraction */}
+                <div className="flex items-center justify-between py-1.5 px-1">
+                  <div className="flex items-center gap-2">
+                    {buildProgress >= 90 ? (
+                      <CheckCircle2 className="size-3.5 text-emerald-500" />
+                    ) : buildProgress >= 20 ? (
+                      <Loader2 className="size-3.5 animate-spin text-amber-500" />
+                    ) : (
+                      <Circle className="size-3.5 text-muted-foreground/40" />
+                    )}
+                    <span
+                      className={cn(
+                        "font-medium",
+                        buildProgress >= 90
+                          ? "text-foreground"
+                          : buildProgress >= 20
+                            ? "text-amber-500"
+                            : "text-muted-foreground",
+                      )}
+                    >
+                      {t("phase.build.steps.extraction")}
+                    </span>
+                  </div>
+                  <span className="font-mono text-[10px] text-muted-foreground uppercase">
+                    {buildProgress >= 90 ? "Done" : buildProgress >= 20 ? "Processing" : "Wait"}
+                  </span>
+                </div>
+
+                {/* Stage 4: Topology Assembly */}
+                <div className="flex items-center justify-between py-1.5 px-1">
+                  <div className="flex items-center gap-2">
+                    {buildProgress >= 100 ? (
+                      <CheckCircle2 className="size-3.5 text-emerald-500" />
+                    ) : buildProgress >= 90 ? (
+                      <Loader2 className="size-3.5 animate-spin text-amber-500" />
+                    ) : (
+                      <Circle className="size-3.5 text-muted-foreground/40" />
+                    )}
+                    <span
+                      className={cn(
+                        "font-medium",
+                        buildProgress >= 100
+                          ? "text-foreground"
+                          : buildProgress >= 90
+                            ? "text-amber-500"
+                            : "text-muted-foreground",
+                      )}
+                    >
+                      {t("phase.build.steps.assembly")}
+                    </span>
+                  </div>
+                  <span className="font-mono text-[10px] text-muted-foreground uppercase">
+                    {buildProgress >= 100 ? "Done" : buildProgress >= 90 ? "Active" : "Wait"}
+                  </span>
+                </div>
+              </div>
+
+              <p className="font-mono text-[11px] text-muted-foreground">
+                {t("phase.build.steps.extractionNote")}
+              </p>
+            </div>
+          ) : (
             <>
               {buildState === "done" || steps[1].status === "completed" ? (
                 <div className="grid grid-cols-3 gap-2.5">

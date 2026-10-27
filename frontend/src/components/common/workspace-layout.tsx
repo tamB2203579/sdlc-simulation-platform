@@ -18,6 +18,7 @@ import type { GraphColorFn, GraphData } from "@/components/graph/types";
 import {
   SystemDashboard,
   type LogLine,
+  type LiveStatus,
 } from "@/components/common/system-dashboard";
 import {
   WorkspaceTopbar,
@@ -42,6 +43,7 @@ interface WorkspaceLayoutProps {
   logs: LogLine[];
   onClearLogs: () => void;
   initialView?: WorkspaceView;
+  liveStatus?: LiveStatus;
 }
 
 export function WorkspaceLayout({
@@ -57,6 +59,7 @@ export function WorkspaceLayout({
   logs,
   onClearLogs,
   initialView = "split",
+  liveStatus,
 }: WorkspaceLayoutProps) {
   const [view, setView] = useState<WorkspaceView>(initialView);
 
@@ -110,7 +113,12 @@ export function WorkspaceLayout({
               <div className="flex flex-col lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
                 {rightPanel}
               </div>
-              <SystemDashboard logs={logs} onClear={onClearLogs} className="lg:shrink-0" />
+              <SystemDashboard
+                logs={logs}
+                onClear={onClearLogs}
+                liveStatus={liveStatus}
+                className="lg:shrink-0"
+              />
             </div>
           </div>
         </div>

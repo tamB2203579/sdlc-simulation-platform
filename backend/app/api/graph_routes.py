@@ -458,7 +458,7 @@ def _build_graph_impl(data: dict):
                             "chunk_count": result.chunk_count,
                             "zep_batch_id": result.batch_id,
                         },
-                        message="Knowledge graph build complete.",
+                        message="Knowledge Graph build completed successfully.",
                     )
 
             except Exception as e:

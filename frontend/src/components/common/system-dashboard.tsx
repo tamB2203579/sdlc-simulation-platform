@@ -24,11 +24,17 @@ const LEVEL_DOT: Record<LogLine["level"], string> = {
   warn: "bg-amber-400",
 };
 
+export interface LiveStatus {
+  message: string;
+  elapsedSeconds?: number;
+}
+
 interface SystemDashboardProps {
   logs: LogLine[];
   onClear: () => void;
   title?: string;
   className?: string;
+  liveStatus?: LiveStatus;
 }
 
 export function SystemDashboard({
@@ -36,6 +42,7 @@ export function SystemDashboard({
   onClear,
   title,
   className,
+  liveStatus,
 }: SystemDashboardProps) {
   const { t } = useT();
   const logContainerRef = useRef<HTMLDivElement>(null);
@@ -98,6 +105,31 @@ export function SystemDashboard({
           ))
         )}
       </div>
+
+      {liveStatus && (
+        <div className="flex items-center justify-between border-t border-white/10 bg-slate-900/90 px-4 py-2 font-mono text-xs">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="relative flex size-2 shrink-0">
+              <span className="absolute inline-flex size-full animate-ping rounded-full bg-amber-400 opacity-75" />
+              <span className="relative inline-flex size-2 rounded-full bg-amber-400" />
+            </span>
+            <span className="truncate font-medium text-amber-300">
+              {liveStatus.message}
+            </span>
+          </div>
+          {typeof liveStatus.elapsedSeconds === "number" && (
+            <span className="ml-3 shrink-0 font-mono text-[11px] tabular-nums text-slate-400">
+              {Math.floor(liveStatus.elapsedSeconds / 60)
+                .toString()
+                .padStart(2, "0")}
+              :
+              {(liveStatus.elapsedSeconds % 60)
+                .toString()
+                .padStart(2, "0")}
+            </span>
+          )}
+        </div>
+      )}
     </section>
   );
 }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -556,8 +557,8 @@ class GraphBuilderService:
                 pending = max(submission.item_count - completed, 0)
                 elapsed = int(time.time() - start_time)
                 progress_callback(
-                    f"Zep processing: {completed}/{submission.item_count} completed ({pending} pending, {elapsed}s elapsed)",
-                    min(max(percent, 0.0), 1.0),
+                    f"Extracting entities & relations ({completed}/{submission.item_count} completed)" if completed > 0 else f"Extracting entities & relations from {submission.item_count} chunks with ontology",
+                    min(max(percent, 0.0), 0.95) if percent > 0 else min(0.88 * (1.0 - math.exp(-elapsed / 25.0)), 0.88),
                 )
 
             if status in terminal_states:
