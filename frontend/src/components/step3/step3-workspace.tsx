@@ -17,7 +17,9 @@ import { toast } from "sonner";
 
 import {
   closeSimulationEnv,
+  getConfigRealtime,
   getEnvStatus,
+  getProfilesRealtime,
   getSimulation,
   startSimulation,
   stopSimulation,
@@ -69,7 +71,7 @@ function mapUtteranceToMeeting(
   return {
     id: `utt-${u.rowid}`,
     round_num: roundNum,
-    turn_num: u.rowid,
+    turn_num: Math.max(1, u.rowid - 3),
     phase,
     agent_id: u.agent_id,
     agent_name: u.speaker || `Agent ${u.agent_id}`,
@@ -192,10 +194,59 @@ export function Step3Workspace({
     }
   }, [projectId]);
 
-  // 3. STEP 3 MOUNT: Trigger /api/simulation/start ONLY when mounted
+  // 3. STEP 3 MOUNT: Preload Round 0 seed posts & trigger /api/simulation/start
   useEffect(() => {
     if (!simId || startAttemptedRef.current) return;
     startAttemptedRef.current = true;
+
+    // Optimistically preload Round 0 seed posts from Step 2 config so the timeline
+    // renders immediately while the OASIS subprocess initializes SQLite.
+    (async () => {
+      try {
+        const [cfgRes, profRes] = await Promise.all([
+          getConfigRealtime(simId).catch(() => null),
+          getProfilesRealtime(simId).catch(() => null),
+        ]);
+        if (!mountedRef.current || lastRowidRef.current > 0) return;
+        const seeds = cfgRes?.config?.event_config?.initial_posts ?? [];
+        const profiles = profRes?.profiles ?? [];
+        const maxRounds = cfgRes?.config?.round_config?.max_rounds ?? 0;
+        if (seeds.length > 0) {
+          const seedUtterances: MeetingUtterance[] = seeds
+            .filter((s) => s.content?.trim())
+            .map((seed, idx) => {
+              const profile = profiles.find((p) => p.agent_id === seed.poster_agent_id);
+              const rawRole = profile?.role || seed.poster_type || "Customer";
+              const roleName = rawRole === "BA" ? "Business Analyst" : rawRole;
+              return {
+                id: `seed-${idx + 1}`,
+                round_num: 0,
+                turn_num: idx + 1,
+                phase: "discovery",
+                agent_id: seed.poster_agent_id ?? 0,
+                agent_name: profile?.name || roleName,
+                agent_role: roleName,
+                action: "propose_requirement",
+                post_id: idx + 1,
+                target_req_label: `Req-${idx + 1}`,
+                content: seed.content.trim(),
+                timestamp: cfgRes?.config?.generated_at ?? "",
+              };
+            });
+          if (seedUtterances.length > 0) {
+            setUtterances((prev) => (prev.length === 0 ? seedUtterances : prev));
+            setStats((prev) => ({
+              ...prev,
+              total_rounds: prev.total_rounds || maxRounds,
+              requirements_count: prev.requirements_count || seedUtterances.length,
+              active_speakers_count: prev.active_speakers_count || profiles.length || 3,
+            }));
+          }
+        }
+      } catch {
+        /* non-blocking optimistic preload */
+      }
+    })();
 
     (async () => {
       try {
@@ -208,10 +259,15 @@ export function Step3Workspace({
         const isActive = simState.status === "running" || simState.status === "paused";
         const run = isActive ? await getRunStatus(simId).catch(() => null) : null;
         if (isActive && run?.process_alive) {
+          const isRunningOrStarting =
+            run.status === "starting" || run.status === "running";
           setStats((prev) => ({
             ...prev,
-            is_running: run.status === "running",
+            is_running: isRunningOrStarting,
             is_paused: run.status === "paused",
+            current_speaker: run.speaker,
+            raw_phase: run.phase,
+            is_starting: run.status === "starting",
           }));
           appendLog("info", "Attached to live ongoing meeting simulation.");
         } else if (
@@ -221,13 +277,13 @@ export function Step3Workspace({
           simState.status === "failed"
         ) {
           appendLog("info", "Step 3 mounted: Starting OASIS multi-agent meeting simulation...");
-          setStats((prev) => ({ ...prev, is_running: true }));
+          setStats((prev) => ({ ...prev, is_running: true, is_starting: true }));
           try {
             await startSimulation(simId, undefined, undefined, isActive);
             appendLog("success", "OASIS negotiation active: Customer, Business Analyst, Domain Expert.");
           } catch (startErr) {
             const startMsg = startErr instanceof Error ? startErr.message : String(startErr);
-            setStats((prev) => ({ ...prev, is_running: false }));
+            setStats((prev) => ({ ...prev, is_running: false, is_starting: false }));
             toast.error("Không thể khởi động phiên họp: " + startMsg);
             appendLog("warn", "Start simulation failed: " + startMsg);
           }
@@ -265,18 +321,24 @@ export function Step3Workspace({
             run.requirements > 0 ? Number((run.specified / run.requirements).toFixed(2)) : 0
           );
 
+          const isRunningOrStarting =
+            run.status === "starting" || run.status === "running";
+
           setStats((prev) => ({
             ...prev,
             total_rounds: run.total_rounds || prev.total_rounds,
-            current_round: run.current_round || prev.current_round,
+            current_round: run.current_round ?? prev.current_round,
             phase: currentPhase,
             total_acts: run.utterance_count || prev.total_acts,
             requirements_count: run.requirements ?? prev.requirements_count,
             specifications_count: run.specified ?? prev.specifications_count,
             active_speakers_count: 3,
-            is_running: run.status === "running",
+            is_running: isRunningOrStarting,
             is_paused: run.status === "paused",
             consensus_index: currentConsensus,
+            current_speaker: run.speaker,
+            raw_phase: run.phase,
+            is_starting: run.status === "starting",
           }));
 
           // Stream logs on key events
@@ -340,9 +402,10 @@ export function Step3Workspace({
           );
 
           setUtterances((prev) => {
-            const existingIds = new Set(prev.map((item) => item.id));
+            const realPrev = prev.filter((item) => !item.id.startsWith("seed-"));
+            const existingIds = new Set(realPrev.map((item) => item.id));
             const fresh = newMeetingUtterances.filter((item) => !existingIds.has(item.id));
-            return [...prev, ...fresh];
+            return [...realPrev, ...fresh];
           });
 
           // Log latest utterance

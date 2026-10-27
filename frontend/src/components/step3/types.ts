@@ -10,7 +10,8 @@ export type SrsActionType =
   | "elaborate_detail"
   | "assert_constraint"
   | "challenge_assumption"
-  | "synthesize_spec";
+  | "synthesize_spec"
+  | "confirm_spec";
 
 export type MeetingPhase = "discovery" | "elaboration" | "synthesis" | "closing";
 
@@ -42,6 +43,9 @@ export interface MeetingStats {
   is_running: boolean;
   is_paused?: boolean;
   consensus_index?: number;
+  current_speaker?: string | null;
+  raw_phase?: string | null;
+  is_starting?: boolean;
 }
 
 /** Initial clean empty stats before meeting simulation begins or status is fetched. */
@@ -56,6 +60,9 @@ export const EMPTY_MEETING_STATS: MeetingStats = {
   is_running: false,
   is_paused: false,
   consensus_index: 0,
+  current_speaker: null,
+  raw_phase: null,
+  is_starting: false,
 };
 
 /** Badge styling per action; the label itself comes from i18n. */
@@ -81,6 +88,10 @@ export const ACTION_CONFIG: Record<SrsActionType, { badgeClass: string }> = {
   synthesize_spec: {
     badgeClass: "border-primary/30 bg-primary/10 text-primary",
   },
+  confirm_spec: {
+    badgeClass:
+      "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
+  },
 };
 
 /** i18n key of each action's display label (Step 3 actions block in locales/). */
@@ -91,6 +102,7 @@ export const ACTION_LABEL_KEY: Record<SrsActionType, string> = {
   assert_constraint: "step3.actions.assertConstraint",
   challenge_assumption: "step3.actions.challengeAssumption",
   synthesize_spec: "step3.actions.synthesizeSpec",
+  confirm_spec: "step3.actions.confirmSpec",
 };
 
 export interface RoleStyle {

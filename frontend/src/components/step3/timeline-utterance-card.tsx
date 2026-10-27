@@ -30,6 +30,7 @@ const ACTION_ICONS: Record<SrsActionType, LucideIcon> = {
   assert_constraint: ShieldAlertIcon,
   challenge_assumption: AlertTriangleIcon,
   synthesize_spec: CheckCircle2Icon,
+  confirm_spec: ShieldCheckIcon,
 };
 
 /**
@@ -184,8 +185,26 @@ export function TimelineUtteranceCard({
 }
 
 /** Trailing marker on the axis: the run is still going, time keeps flowing. */
-export function TimelineNowMarker({ round }: { round: number }) {
+export function TimelineNowMarker({
+  round,
+  speaker,
+  rawPhase,
+  isStarting,
+}: {
+  round: number;
+  speaker?: string | null;
+  rawPhase?: string | null;
+  isStarting?: boolean;
+}) {
   const { t } = useT();
+  const hint =
+    rawPhase === "graph_ingestion"
+      ? t("step3.timeline.nowGraphSyncHint")
+      : isStarting
+        ? t("step3.timeline.nowStartingHint")
+        : speaker
+          ? t("step3.timeline.nowSpeakerHint", { speaker, n: round })
+          : t("step3.timeline.nowHint", { n: round });
 
   return (
     <li className={cn(TIMELINE_ROW, "relative")} aria-live="polite">
@@ -203,7 +222,7 @@ export function TimelineNowMarker({ round }: { round: number }) {
         </span>
       </div>
       <p className="pt-3 font-mono text-[9.5px] font-medium tracking-[0.12em] text-muted-foreground uppercase">
-        {t("step3.timeline.nowHint", { n: round })}
+        {hint}
       </p>
     </li>
   );
