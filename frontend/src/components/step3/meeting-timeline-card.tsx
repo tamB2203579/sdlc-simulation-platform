@@ -121,15 +121,16 @@ export function MeetingTimelineCard({
       a.timestamp.localeCompare(b.timestamp) ||
       a.turn_num - b.turn_num,
   );
-  const roundGroups = orderedUtterances.reduce<[number, MeetingUtterance[]][]>(
-    (groups, utterance) => {
-      const group = groups.find(([round]) => round === utterance.round_num);
-      if (group) group[1].push(utterance);
-      else groups.push([utterance.round_num, [utterance]]);
-      return groups;
-    },
-    [],
-  );
+  const roundGroups = orderedUtterances.reduce<
+    { key: string; round: number; phase: MeetingUtterance["phase"]; items: MeetingUtterance[] }[]
+  >((groups, utterance) => {
+    // Closing utterances share the last round number, so the phase keeps them in their own section.
+    const key = `${utterance.round_num}-${utterance.phase}`;
+    const group = groups.find((item) => item.key === key);
+    if (group) group.items.push(utterance);
+    else groups.push({ key, round: utterance.round_num, phase: utterance.phase, items: [utterance] });
+    return groups;
+  }, []);
   const progress =
     stats.total_rounds > 0
       ? Math.min(100, (stats.current_round / stats.total_rounds) * 100)
@@ -176,8 +177,8 @@ export function MeetingTimelineCard({
     }
   }, [utteranceCount, scrollToLatest, stats.is_running]);
   return (
-    <Card className="flex h-full min-h-[640px] flex-col gap-0 overflow-hidden bg-card py-0 shadow-sm">
-      <header className="shrink-0">
+    <Card className="flex h-full min-h-[640px] flex-col gap-0 overflow-visible bg-card py-0 shadow-sm">
+      <header className="sticky top-16 z-30 shrink-0 rounded-t-xl border-b border-border/60 bg-card/95 backdrop-blur-md shadow-xs lg:top-0">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 py-3 sm:px-5">
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <Stat
@@ -252,7 +253,7 @@ export function MeetingTimelineCard({
         aria-label={t("step3.timeline.feedLabel")}
         aria-busy={stats.is_running}
         ref={feedRef}
-        className="relative flex-1 overflow-y-auto"
+        className="relative flex-1"
       >
         {roundGroups.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-3 px-6 py-24 text-center">
@@ -287,39 +288,39 @@ export function MeetingTimelineCard({
           </div>
         ) : (
           <div className="px-4 py-4 sm:px-5">
-            {roundGroups.map(([round, roundUtterances], roundIndex) => (
+            {roundGroups.map(({ key, round, phase, items }, roundIndex) => (
               <section
-                key={`round-${round}`}
-                aria-labelledby={`round-${round}`}
+                key={`round-${key}`}
+                aria-labelledby={`round-${key}`}
                 className="pb-4 last:pb-0"
               >
                 <h2
-                  id={`round-${round}`}
-                  className="sticky top-0 z-20 -mx-4 flex items-center gap-2.5 bg-card/95 px-4 py-2 backdrop-blur-sm sm:-mx-5 sm:px-5"
+                  id={`round-${key}`}
+                  className="-mx-4 flex items-center gap-2.5 bg-card/95 px-4 py-2 backdrop-blur-sm sm:-mx-5 sm:px-5"
                 >
                   <span className="font-mono text-[9.5px] font-semibold tracking-[0.18em] text-primary uppercase">
                     {t("step3.timeline.round", { n: round })}
                   </span>
                   <span className="font-mono text-[9.5px] tracking-[0.14em] text-muted-foreground uppercase">
-                    {t(PHASE_KEY[roundUtterances[0].phase] ?? "step3.phase.discovery")}
+                    {t(PHASE_KEY[phase] ?? "step3.phase.discovery")}
                   </span>
                   <span className="h-px flex-1 bg-border" aria-hidden />
                 </h2>
                 <ol className="mt-2">
-                  {roundUtterances.map((utterance, index) => (
+                  {items.map((utterance, index) => (
                     <TimelineUtteranceCard
                       key={utterance.id}
                       utterance={utterance}
                       isLast={
                         !stats.is_running &&
                         roundIndex === roundGroups.length - 1 &&
-                        index === roundUtterances.length - 1
+                        index === items.length - 1
                       }
                     />
                   ))}
                   {/* The run is still going: keep the axis open at "now". */}
                   {stats.is_running && roundIndex === roundGroups.length - 1 && (
-                    <TimelineNowMarker round={stats.current_round} />
+                    <TimelineNowMarker round={stats.current_round} speaker={stats.current_speaker} rawPhase={stats.raw_phase} isStarting={stats.is_starting} />
                   )}
                 </ol>
               </section>
