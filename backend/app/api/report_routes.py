@@ -10,6 +10,7 @@ from flask import Blueprint, jsonify, request
 from app.models.report_model import ReportManager, ReportStatus, VALID_STANDARDS, DEFAULT_STANDARD
 from app.models.simulation_model import SimulationManager, SimulationStatus
 from app.models.task_model import task_manager, TaskStatus
+from app.services.report.diagrams import DIAGRAM_TYPES, generate_and_save_diagram
 from app.services.report.generator import generate_and_save_report
 from app.utils.logger import get_logger
 
@@ -113,6 +114,66 @@ def report_by_simulation(sim_id: str):
         "standard": state.standard,
         "version": state.version,
     }})
+
+
+# --- S3-02: design diagrams (Mermaid) ---
+
+def _diagram_task(report_id: str, diagram_type: str, task_id: str) -> None:
+    """Background diagram generation; surfaces failures to the task."""
+    try:
+        task_manager.update(task_id, status=TaskStatus.PROCESSING, message="Generating diagram...", progress=10)
+        record = generate_and_save_diagram(
+            report_id,
+            diagram_type,
+            progress_callback=lambda msg, pct: task_manager.update(task_id, message=msg, progress=pct),
+        )
+        task_manager.complete(task_id, result={"diagram_id": record["diagram_id"], "type": diagram_type})
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Diagram task failed for %s/%s", report_id, diagram_type)
+        task_manager.fail(task_id, error=str(exc), message=f"Diagram generation failed: {exc}")
+
+
+@report_bp.post("/<report_id>/diagrams/generate")
+def generate_diagram_route(report_id: str):
+    """Start async generation (or redraw) of one diagram type for a compiled report."""
+    if not ReportManager.is_valid_report_id(report_id):
+        return jsonify({"success": False, "error": "Invalid report ID"}), 404
+    state = ReportManager.get_state(report_id)
+    if state is None:
+        return jsonify({"success": False, "error": "Report not found"}), 404
+
+    data = request.get_json(silent=True) or {}
+    diagram_type = str(data.get("type") or "").strip().lower()
+    if diagram_type not in DIAGRAM_TYPES:
+        return jsonify({"success": False, "error": f"type must be one of {list(DIAGRAM_TYPES)}"}), 400
+
+    content = ReportManager.get_content(report_id)
+    if not content or not content.get("requirements"):
+        return jsonify({"success": False, "error": "Report has no requirements yet"}), 409
+
+    task = task_manager.create("diagram_generate")
+    threading.Thread(target=_diagram_task, args=(report_id, diagram_type, task.task_id), daemon=True).start()
+    return jsonify({"success": True, "data": {"task_id": task.task_id, "type": diagram_type}}), 202
+
+
+@report_bp.post("/<report_id>/diagrams/generate/status")
+def diagram_generate_status(report_id: str):
+    """Poll a diagram generation task."""
+    data = request.get_json(silent=True) or {}
+    task = task_manager.get(str(data.get("task_id") or ""))
+    if task is None:
+        return jsonify({"success": False, "error": "Task not found"}), 404
+    return jsonify({"success": True, "data": task.to_dict()})
+
+
+@report_bp.get("/<report_id>/diagrams")
+def list_diagrams(report_id: str):
+    """All design diagrams for a report (Mermaid source, renders, and linked requirement ids)."""
+    if not ReportManager.is_valid_report_id(report_id):
+        return jsonify({"success": False, "error": "Invalid report ID"}), 404
+    if ReportManager.get_state(report_id) is None:
+        return jsonify({"success": False, "error": "Report not found"}), 404
+    return jsonify({"success": True, "data": ReportManager.get_diagrams(report_id)})
 
 
 @report_bp.get("/<report_id>")
