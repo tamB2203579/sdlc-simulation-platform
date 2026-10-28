@@ -146,6 +146,10 @@ class ReportManager:
         return os.path.join(cls._get_report_dir(report_id), "report.json")
 
     @classmethod
+    def _diagrams_path(cls, report_id: str) -> str:
+        return os.path.join(cls._get_report_dir(report_id), "diagrams.json")
+
+    @classmethod
     def create_report(
         cls,
         simulation_id: str,
@@ -205,6 +209,20 @@ class ReportManager:
         """Persist the report document atomically (called repeatedly while streaming)."""
         os.makedirs(cls._get_report_dir(report_id), exist_ok=True)
         write_json_atomic(cls._content_path(report_id), content)
+
+    @classmethod
+    def get_diagrams(cls, report_id: str) -> List[Dict[str, Any]]:
+        """Design diagrams attached to a report (empty list if none)."""
+        if not cls.is_valid_report_id(report_id):
+            return []
+        data = read_json(cls._diagrams_path(report_id))
+        return data if isinstance(data, list) else []
+
+    @classmethod
+    def save_diagrams(cls, report_id: str, diagrams: List[Dict[str, Any]]) -> None:
+        """Persist the report's diagram list atomically."""
+        os.makedirs(cls._get_report_dir(report_id), exist_ok=True)
+        write_json_atomic(cls._diagrams_path(report_id), diagrams)
 
     @classmethod
     def by_simulation(cls, simulation_id: str) -> Optional[ReportState]:
