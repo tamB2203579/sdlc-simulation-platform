@@ -19,9 +19,9 @@ from app.models.simulation_config_model import SimulationParameters
 from app.models.simulation_model import SimulationManager, SimulationStatus
 from app.services.meeting.ipc import CommandServer, CommandStatus
 from app.services.meeting.run_state import RunState, RunStatus, RunStore
+from app.services.meeting.srs import SrsAction
 from app.services.persona_generator import (
     GRAPH_CONTEXT_CHARS,
-    SRS_ACTIONS,
     GraphIndex,
     PersonaGenerator,
     build_profile,
@@ -32,7 +32,6 @@ from app.services.persona_generator import (
 )
 from app.services.simulation_config_generator import (
     SimulationConfigGenerator,
-    agent_config_by_rule,
     generate_and_save_config,
 )
 from app.services import simulation_runner
@@ -107,7 +106,7 @@ def test_base_personas_cover_the_three_roles_with_engine_actions():
     assert [(p.agent_id, p.role) for p in personas] == [(0, "Customer"), (1, "BA"), (2, "Domain Expert")]
     for persona in personas:
         assert persona.graph_focus and persona.thinking_rules
-        assert set(persona.preferred_actions) <= set(SRS_ACTIONS)
+        assert set(persona.preferred_actions) <= {action.value for action in SrsAction}
 
 
 def test_role_context_merges_search_and_saved_graph_without_duplicates():
@@ -421,40 +420,8 @@ def test_generate_config_end_to_end_schema():
     assert config.event_config.initial_posts[0].post_id == "seed_1"
     assert config.event_config.initial_posts[0].poster_agent_id == 0
     assert config.llm_model == "test-model-4o"
-    assert [p[1] for p in progress_records] == [10, 40, 80, 90, 100]
-    # The fake LLM has no third answer, so activity settings come from the role rules.
-    assert [(c.role, c.activity_level) for c in config.agent_configs] == [
-        ("Customer", 0.85), ("BA", 0.95), ("Domain Expert", 0.75)
-    ]
-
-
-def test_agent_configs_from_llm_are_clamped_and_filled_by_rules():
-    """LLM settings are kept within range; extra keys are ignored; missing agents use role rules."""
-    fake_llm = _FakeLLMClient([{
-        "agent_configs": [
-            {"agent_id": 0, "activity_level": 5, "stance": "angry", "influence_weight": 0.1},
-            {"agent_id": 9, "activity_level": 0.5, "influence_weight": 1},
-        ]
-    }])
-    agents = [{"agent_id": 0, "role": "Customer", "name": "Lan"}, {"agent_id": 1, "role": "Business Analyst"}]
-
-    configs = SimulationConfigGenerator(llm_client=fake_llm)._generate_agent_configs("Tennis booking", agents)
-
-    assert configs[0].activity_level == 1.0
-    assert not hasattr(configs[0], "stance") and not hasattr(configs[0], "influence_weight")
-    assert configs[1] == agent_config_by_rule(1, "Business Analyst")
-    assert configs[1].activity_level == 0.95
-    assert fake_llm.schemas[0][0] == "agent_configs"
-
-
-def test_agent_configs_fall_back_to_role_rules_when_llm_fails():
-    """An LLM error leaves every participant with its role's default settings."""
-    fake_llm = _FakeLLMClient([LLMResponseError("down")] * 3)
-    agents = [{"agent_id": 0, "role": "Domain Expert"}, {"agent_id": 1, "role": "Observer"}]
-
-    configs = SimulationConfigGenerator(llm_client=fake_llm)._generate_agent_configs("ctx", agents)
-
-    assert [c.activity_level for c in configs] == [0.75, 0.8]
+    assert [p[1] for p in progress_records] == [10, 40, 80, 100]
+    assert "agent_configs" not in config.to_dict()
 
 
 def test_generate_config_uses_round_config_only():
@@ -539,6 +506,20 @@ def test_event_prompt_lets_every_role_open():
     assert "no Markdown" in system_prompt
 
 
+def test_event_prompt_writes_the_workshop_narrative():
+    """The event prompt asks for a discussion arc that stays inside the brief, not a product summary."""
+    fake_llm = _FakeLLMClient([{"initial_posts": [{"content": "Seed"}]}])
+    SimulationConfigGenerator(llm_client=fake_llm)._generate_event_config("context")
+
+    system_prompt = fake_llm.messages_history[0][0]["content"]
+    assert "narrative_direction: how the workshop should unfold" in system_prompt
+    assert "outcome the meeting should reach" in system_prompt
+    assert "do not assert facts the brief or knowledge graph does not support" in system_prompt
+    schema = fake_llm.schemas[0][1]
+    narrative = schema["properties"]["narrative_direction"]
+    assert "2-4 sentences" in narrative["description"]
+
+
 def test_requests_use_structured_output_schemas():
     """Both LLM calls send a JSON schema; seed posters may be any agent role."""
     fake_llm = _FakeLLMClient([
@@ -559,6 +540,9 @@ def test_requests_use_structured_output_schemas():
     assert event_name == "event_config"
     poster_type = event_schema["properties"]["initial_posts"]["items"]["properties"]["poster_type"]
     assert poster_type["enum"] == ["Customer", "BA"]
+    post_item = event_schema["properties"]["initial_posts"]["items"]
+    assert post_item["properties"]["priority"]["enum"] == ["must", "should", "could"]
+    assert "priority" in post_item["required"]
     # Prompts no longer restate the JSON shape.
     assert "Return valid JSON" not in fake_llm.messages_history[1][0]["content"]
 
@@ -592,8 +576,8 @@ def test_event_config_keeps_seed_posts_from_every_role():
     """Any agent role may post a seed; only unknown or missing roles go to the first role."""
     fake_llm = _FakeLLMClient([{
         "initial_posts": [
-            {"content": "Customer need", "poster_type": "Customer"},
-            {"content": "BA question", "poster_type": "BA"},
+            {"content": "Customer need", "poster_type": "Customer", "priority": "must"},
+            {"content": "BA question", "poster_type": "BA", "priority": "could"},
             {"content": "Expert rule", "poster_type": "Domain Expert"},
             {"content": "Marketing idea", "poster_type": "Marketing"},
             {"content": "No role"},
@@ -611,6 +595,8 @@ def test_event_config_keeps_seed_posts_from_every_role():
 
     assert [p["poster_type"] for p in posts] == ["Customer", "BA", "Domain Expert", "Customer", "Customer"]
     assert [p["poster_agent_id"] for p in assigned] == [0, 1, 2, 0, 0]
+    assert [p["priority"] for p in posts] == ["must", "could", "should", "should", "should"]
+    assert [p["priority"] for p in assigned] == ["must", "could", "should", "should", "should"]
 
 
 def test_event_config_defaults_to_default_agent_roles():
@@ -743,7 +729,7 @@ def test_simulation_parameters_round_trip_through_dict_and_json():
 
 
 def test_config_with_retired_agent_fields_still_loads():
-    """Older configs that still carry stance, sentiment_bias or influence_weight load without those fields."""
+    """Older configs that still carry retired agent_configs load cleanly without them."""
     params = SimulationParameters.from_dict({
         "simulation_id": "sim_123456789abc", "project_id": "proj_abcdef123456", "graph_id": None,
         "round_config": {"max_rounds": 5},
@@ -751,8 +737,8 @@ def test_config_with_retired_agent_fields_still_loads():
                            "sentiment_bias": 0.7, "influence_weight": 1.2}],
     })
 
-    assert params.agent_configs[0].activity_level == 0.9
-    assert params.to_dict()["agent_configs"][0] == {"agent_id": 0, "role": "Customer", "activity_level": 0.9}
+    assert params.round_config.max_rounds == 5
+    assert "agent_configs" not in params.to_dict()
 
 
 # ---- Meeting runner ----
@@ -1281,20 +1267,59 @@ def test_stop_invalid_and_not_running(session_client):
 
 
 def test_run_status_reports_consensus_index(session_client):
-    """run-status computes consensus_index from specified and requirements."""
+    """run-status computes consensus_index from confirmed and requirements."""
     sim_id = SimulationManager.create_simulation(project_id="proj_abcdef123456").simulation_id
     RunStore(SimulationManager.sim_dir(sim_id)).save_state(
-        RunState(sim_id, status=RunStatus.RUNNING, total_rounds=5, current_round=2, requirements=4, specified=3)
+        RunState(sim_id, status=RunStatus.RUNNING, total_rounds=5, current_round=2, requirements=4, specified=4, confirmed=3)
     )
 
     data = session_client.get(f"/api/simulation/{sim_id}/run-status").get_json()["data"]
     assert data["consensus_index"] == 0.75
     assert data["requirements"] == 4
-    assert data["specified"] == 3
+    assert data["specified"] == 4
+    assert data["confirmed"] == 3
 
 
-def test_stop_requests_a_stop_and_pause_resume_are_gone(session_client):
-    """Stop (simulation_id in the body) asks the running meeting to stop; pause and resume have no endpoint."""
+def test_finish_resets_stale_alive_env_status_to_stopped(prepared_sim):
+    """When a meeting process exits while env_status.json still says alive, finish() marks it stopped and logs env_closed."""
+    import json
+
+    store = RunStore(SimulationManager.sim_dir(prepared_sim))
+    store.save_state(RunState(prepared_sim, status=RunStatus.COMPLETED, end_reason="max_rounds"))
+    store.set_env_status("alive")
+
+    assert SimulationRunner.finish(prepared_sim, 0) is SimulationStatus.COMPLETED
+    assert store.env_status()["status"] == "stopped"
+    with open(store.events_path, encoding="utf-8") as f:
+        events = [json.loads(line) for line in f if line.strip()]
+    assert events[-1]["event"] == "env_closed" and events[-1]["reason"] == "process_exited"
+
+
+def test_event_config_supports_12_agenda_topics_and_validates_seed_agenda_topic():
+    """MAX_HOT_TOPICS is 12; seed agenda_topic is validated against hot_topics or defaulted to 'other'."""
+    assert SimulationConfigGenerator.MAX_HOT_TOPICS == 12
+    topics = [f"Topic {i}" for i in range(14)]
+    fake_llm = _FakeLLMClient([{
+        "hot_topics": topics,
+        "initial_posts": [
+            {"content": "Need A", "poster_type": "Customer", "agenda_topic": "Topic 2"},
+            {"content": "Need B", "poster_type": "Customer", "agenda_topic": "Unlisted topic"},
+        ],
+    }])
+    event_cfg = SimulationConfigGenerator(llm_client=fake_llm)._generate_event_config("context")
+
+    assert len(event_cfg["hot_topics"]) == 12
+    assert [p["agenda_topic"] for p in event_cfg["initial_posts"]] == ["Topic 2", "other"]
+    assigned = SimulationConfigGenerator.assign_initial_post_agents(event_cfg["initial_posts"], [{"agent_id": 0, "role": "Customer"}])
+    assert [p["agenda_topic"] for p in assigned] == ["Topic 2", "other"]
+
+
+
+def test_stop_invalid_and_not_running(session_client):
+    """Stopping needs a valid, existing simulation and only works while one is running."""
+    assert session_client.post("/api/simulation/not-a-valid-id/stop").status_code == 404
+    assert session_client.post("/api/simulation/sim_000000000000/stop").status_code == 404
+
     sim_id = SimulationManager.create_simulation(project_id="proj_abcdef123456").simulation_id
     store = RunStore(SimulationManager.sim_dir(sim_id))
     for path in (f"/api/simulation/{sim_id}/pause", f"/api/simulation/{sim_id}/resume"):

@@ -15,6 +15,7 @@ class SrsAction(str, Enum):
     ASSERT_CONSTRAINT = "assert_constraint"
     CHALLENGE_ASSUMPTION = "challenge_assumption"
     SYNTHESIZE_SPEC = "synthesize_spec"
+    CONFIRM_SPEC = "confirm_spec"
 
 
 SRS_ACTION_VALUES: Tuple[str, ...] = tuple(action.value for action in SrsAction)
@@ -26,6 +27,7 @@ REPLY_ACTIONS = frozenset({
     SrsAction.ASSERT_CONSTRAINT,
     SrsAction.CHALLENGE_ASSUMPTION,
     SrsAction.SYNTHESIZE_SPEC,
+    SrsAction.CONFIRM_SPEC,
 })
 
 # Statements that must quote their evidence from the meeting or the knowledge graph context.
@@ -42,17 +44,19 @@ ACTION_GUIDE: Dict[SrsAction, str] = {
     SrsAction.ELABORATE_DETAIL: "add concrete detail, scenarios or examples to a requirement",
     SrsAction.ASSERT_CONSTRAINT: "state a business rule, regulation, standard or feasibility constraint",
     SrsAction.CHALLENGE_ASSUMPTION: "question an assumption or point out a conflict or risk",
-    SrsAction.SYNTHESIZE_SPEC: "write the specification of a requirement from what was said, including acceptance criteria",
+    SrsAction.SYNTHESIZE_SPEC: "write a plain-prose specification for one requirement that covers purpose and rationale, actors and main flow, behaviour in abnormal states (error, offline, overload), external systems touched, stated constraints and thresholds (else [TBD]), and Given/When/Then acceptance criteria",
+    SrsAction.CONFIRM_SPEC: "confirm the latest specification matches your need",
 }
 
 
 class Phase(str, Enum):
-    """Turn phases of the meeting: three per round in speaking order, then the BA's closing."""
+    """Turn phases of the meeting: three per round in speaking order, then the BA's closing and Customer review."""
 
     CUSTOMER = "customer"
     BA = "ba"
     DOMAIN_EXPERT = "domain_expert"
     CLOSING = "closing"
+    CLOSING_REVIEW = "closing_review"
 
 
 ROUND_PHASES: Tuple[Phase, ...] = (Phase.CUSTOMER, Phase.BA, Phase.DOMAIN_EXPERT)
@@ -63,14 +67,21 @@ PHASE_ROLE_GROUP: Dict[Phase, Optional[str]] = {
     Phase.BA: "ba",
     Phase.DOMAIN_EXPERT: "domainexpert",
     Phase.CLOSING: "ba",
+    Phase.CLOSING_REVIEW: "customer",
 }
 
 _PHASE_ACTIONS: Dict[Phase, List[SrsAction]] = {
-    Phase.CUSTOMER: [SrsAction.PROPOSE_REQUIREMENT, SrsAction.ELABORATE_DETAIL],
-    Phase.BA: [SrsAction.CLARIFY_QUESTION, SrsAction.CHALLENGE_ASSUMPTION, SrsAction.SYNTHESIZE_SPEC],
+    Phase.CUSTOMER: [SrsAction.PROPOSE_REQUIREMENT, SrsAction.ELABORATE_DETAIL, SrsAction.CONFIRM_SPEC],
+    Phase.BA: [
+        SrsAction.PROPOSE_REQUIREMENT,
+        SrsAction.CLARIFY_QUESTION,
+        SrsAction.CHALLENGE_ASSUMPTION,
+        SrsAction.SYNTHESIZE_SPEC,
+    ],
     Phase.DOMAIN_EXPERT: [SrsAction.ASSERT_CONSTRAINT, SrsAction.CHALLENGE_ASSUMPTION, SrsAction.ELABORATE_DETAIL],
-    # After the last round the BA writes the specifications still missing or outdated.
+    # After the last round the BA writes the specifications still missing or outdated, then the Customer reviews.
     Phase.CLOSING: [SrsAction.SYNTHESIZE_SPEC],
+    Phase.CLOSING_REVIEW: [SrsAction.CONFIRM_SPEC, SrsAction.ELABORATE_DETAIL],
 }
 
 

@@ -26,6 +26,11 @@ class SeedPost:
     content: str
     poster_type: str
     poster_agent_id: int
+    agenda_topic: str = ""
+    priority: str = ""
+
+
+_SEED_POST_FIELDS = frozenset(SeedPost.__dataclass_fields__)
 
 
 @dataclass
@@ -35,18 +40,6 @@ class EventConfig:
     initial_posts: List[SeedPost] = field(default_factory=list)
     hot_topics: List[str] = field(default_factory=list)
     narrative_direction: str = ""
-
-
-@dataclass
-class AgentActivityConfig:
-    """How one participant takes part in the meeting: how often it speaks in its own phase."""
-
-    agent_id: int
-    role: str
-    activity_level: float = 0.8  # chance to speak in its own phase
-
-
-_AGENT_CONFIG_FIELDS = frozenset(AgentActivityConfig.__dataclass_fields__)
 
 
 @dataclass
@@ -60,7 +53,6 @@ class SimulationParameters:
     round_config: RoundConfig
     event_config: EventConfig = field(default_factory=EventConfig)
     agents: List[Dict[str, Any]] = field(default_factory=list)
-    agent_configs: List[AgentActivityConfig] = field(default_factory=list)
     llm_model: str = ""
     generated_at: str = field(default_factory=utc_now_iso)
     updated_at: str = field(default_factory=utc_now_iso)
@@ -90,15 +82,14 @@ class SimulationParameters:
                 reasoning=round_data.get("reasoning", ""),
             ),
             event_config=EventConfig(
-                initial_posts=[SeedPost(**post) for post in event_data.get("initial_posts", [])],
+                initial_posts=[
+                    SeedPost(**{key: value for key, value in post.items() if key in _SEED_POST_FIELDS})
+                    for post in event_data.get("initial_posts", [])
+                ],
                 hot_topics=list(event_data.get("hot_topics", [])),
                 narrative_direction=event_data.get("narrative_direction", ""),
             ),
             agents=list(data.get("agents", [])),
-            agent_configs=[
-                AgentActivityConfig(**{key: value for key, value in item.items() if key in _AGENT_CONFIG_FIELDS})
-                for item in data.get("agent_configs", [])
-            ],
             llm_model=data.get("llm_model", ""),
             generated_at=data.get("generated_at", ""),
             updated_at=data.get("updated_at", ""),

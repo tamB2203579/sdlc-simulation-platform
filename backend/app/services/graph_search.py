@@ -37,7 +37,10 @@ def hybrid_search(
     parallel: bool = False,
     operation: str = "graph search",
 ) -> GraphSearchResult:
-    """Search edges then nodes with the rrf reranker; read errors that outlast the retries are raised."""
+    """Search edges then nodes with the rrf reranker; read errors that outlast the retries are raised.
+
+    A limit of 0 skips that scope: edge_limit=0 searches nodes only, for callers that need entities alone.
+    """
     query = normalize_zep_search_query(query)
 
     def search(scope: str, limit: int) -> Any:
@@ -55,11 +58,13 @@ def hybrid_search(
     if parallel:
         # Zep has no combined search, so both scopes run at once
         with ThreadPoolExecutor(max_workers=2) as pool:
-            edge_future = pool.submit(search, "edges", edge_limit)
+            edge_future = pool.submit(search, "edges", edge_limit) if edge_limit > 0 else None
             node_future = pool.submit(search, "nodes", node_limit)
-            edges, nodes = edge_future.result(), node_future.result()
+            edges = edge_future.result() if edge_future is not None else None
+            nodes = node_future.result()
     else:
-        edges, nodes = search("edges", edge_limit), search("nodes", node_limit)
+        edges = search("edges", edge_limit) if edge_limit > 0 else None
+        nodes = search("nodes", node_limit)
 
     facts: List[str] = []
     for edge in getattr(edges, "edges", None) or []:

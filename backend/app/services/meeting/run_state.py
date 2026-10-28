@@ -40,8 +40,13 @@ class RunState:
     utterance_count: int = 0
     requirements: int = 0
     specified: int = 0  # requirements whose latest specification nothing has followed
+    confirmed: int = 0  # specifications confirmed by the Customer
+    agenda_total: int = 0
+    agenda_covered: int = 0
     graph_pending_episodes: int = 0  # meeting episodes Zep had not processed when the run ended
     graph_failed_batches: int = 0  # meeting batches Zep refused, so their content never reached the graph
+    normalized_items: int = 0
+    normalization_error: Optional[str] = None
     end_reason: Optional[str] = None  # max_rounds | stopped
     error: Optional[str] = None
     pid: Optional[int] = None
@@ -79,6 +84,7 @@ class RunStore:
         self.log_path = os.path.join(sim_dir, "simulation.log")
         self.oasis_log_dir = os.path.join(sim_dir, "log")
         self.env_status_path = os.path.join(sim_dir, "env_status.json")
+        self.requirements_path = os.path.join(sim_dir, "requirements.json")
         self.commands_dir = os.path.join(sim_dir, "ipc_commands")
         self.responses_dir = os.path.join(sim_dir, "ipc_responses")
 
@@ -133,11 +139,20 @@ class RunStore:
 
     def reset_run_files(self) -> None:
         """Remove files of a previous run before starting a new one."""
-        for path in (self.events_path, self.stop_path, self.pause_path, self.db_path, self.env_status_path):
+        for path in (self.events_path, self.stop_path, self.pause_path, self.db_path, self.env_status_path, self.requirements_path):
             if os.path.exists(path):
                 os.remove(path)
         for directory in (self.commands_dir, self.responses_dir):
             shutil.rmtree(directory, ignore_errors=True)
+
+    def save_requirements(self, data: Dict[str, Any]) -> None:
+        """Persist the canonical requirement set atomically."""
+        write_json_atomic(self.requirements_path, data)
+
+    def load_requirements(self) -> Optional[Dict[str, Any]]:
+        """Load the canonical requirement set, or None if not generated yet."""
+        data = read_json(self.requirements_path)
+        return data if isinstance(data, dict) else None
 
     def set_env_status(self, status: str) -> None:
         """Record whether the meeting environment is open for commands (alive) or closed (stopped)."""
