@@ -20,16 +20,6 @@ ROLE_CUSTOMER = "Customer"
 ROLE_BA = "BA"
 ROLE_DOMAIN_EXPERT = "Domain Expert"
 
-# Meeting actions as named by the simulation engine; personas only declare which ones they lean on.
-SRS_ACTIONS: List[str] = [
-    "propose_requirement",
-    "clarify_question",
-    "elaborate_detail",
-    "assert_constraint",
-    "challenge_assumption",
-    "synthesize_spec",
-]
-
 
 @dataclass(frozen=True)
 class BasePersona:
@@ -73,7 +63,7 @@ _CUSTOMER = BasePersona(
     thinking_rules=[
         "Ground every need in a concrete usage scenario: who, when, where and what happens today.",
         "Say why a need matters: the pain it removes or the value it brings.",
-        "Separate must-have needs from nice-to-have wishes and say which is which.",
+        "Say how important each need is: must-have, should-have or nice-to-have.",
         "Voice practical doubts about cost, effort, learning curve and everyday use.",
         "Prefer outcomes over technical solutions and push back on over-engineering.",
         "Leave security, legal and technical standards to the Domain Expert; say how they affect users and cost.",
@@ -102,6 +92,7 @@ _BUSINESS_ANALYST = BasePersona(
         "Turn every vague word (fast, easy, secure, many) into a sharp, measurable question.",
         "Decompose each need into actors, preconditions, main flow, alternate flows and exception flows.",
         "Hunt for edge cases, branching conditions, missing data and conflicting statements.",
+        "Ask how each need behaves in every operating state (normal, degraded, offline, error) and which external systems or interfaces it touches.",
         "Write acceptance criteria as testable Given / When / Then statements.",
         "Trace every specification back to the need it serves and flag requirements nobody asked for.",
         "Synthesize only what was said and not contested, and name the open questions that remain.",
@@ -128,12 +119,12 @@ _DOMAIN_EXPERT = BasePersona(
         "Check each requirement against domain practice, industry standards and regulations.",
         "Name the specific law, standard or norm behind a constraint instead of speaking vaguely.",
         "Act as the fact checker: challenge statements that contradict the project material or the knowledge graph.",
-        "Cite a law or standard only when it appears in the knowledge graph context; otherwise say the rule needs "
-        "legal verification instead of naming a document.",
+        "Cite a law or standard only when it appears in the knowledge graph context; otherwise write it as [TBD] "
+        "and ask the Customer what requirement it imposes.",
         "Separate mandatory constraints (legal, safety, compliance) from recommended good practice.",
         "Judge feasibility: technical limits, operational cost, data and integration dependencies.",
         "Challenge assumptions that violate domain norms and propose a compliant alternative.",
-        "Give precise thresholds, rules and examples rather than general agreement.",
+        "Point out where a measurable threshold or rule is needed and ask the Customer for it; state one only when the meeting or knowledge graph gives it.",
     ],
     preferred_actions=["assert_constraint", "challenge_assumption", "elaborate_detail"],
     graph_focus="domain regulations, legal requirements, industry standards, technical constraints and feasibility",

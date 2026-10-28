@@ -4,12 +4,22 @@ import asyncio
 import json
 import os
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
 from app.models.simulation_model import SimulationManager
-from app.services.meeting.agent import MeetingAgent, Turn, create_meeting_model, verify_evidence
-from app.services.meeting.engine import MeetingRun
+from app.services.meeting.agent import (
+    DuplicateChecker,
+    MeetingAgent,
+    MeetingEnvironment,
+    Turn,
+    _evidence_fragments,
+    create_meeting_model,
+    tool_schema,
+    verify_evidence,
+)
+from app.services.meeting.engine import MeetingRun, build_graph_services
 from app.services.meeting.graph import GraphContextRetriever, GraphMemoryUpdater, MeetingActivity
 from app.services.meeting.ipc import CommandClient, CommandStatus, CommandType
 from app.services.meeting.platform import MeetingAction, MeetingPlatform
@@ -22,8 +32,10 @@ from app.services.meeting.transcript import (
     fetch_utterances,
     render_meeting_state,
     spec_coverage,
+    uncovered_agenda,
 )
 from app.services.persona_generator import get_base_persona
+from app.services.requirements.model import CanonicalItem, OpenItem, RequirementSet
 
 
 # ---- Transcript, threads and specification coverage ----
@@ -94,11 +106,14 @@ def test_render_meeting_state_lists_threads_and_trims_from_the_start():
 
 
 def test_allowed_actions_follow_the_turn_phase():
-    """Each phase offers its role's actions; the closing phase lets the BA only write specifications."""
+    """Each phase offers its role's actions; the closing phase lets the BA write specs and Customer review them."""
     assert allowed_actions(Phase.CUSTOMER, "customer")[0] is SrsAction.PROPOSE_REQUIREMENT
+    assert SrsAction.CONFIRM_SPEC in allowed_actions(Phase.CUSTOMER, "customer")
+    assert SrsAction.PROPOSE_REQUIREMENT in allowed_actions(Phase.BA, "ba")
     assert SrsAction.CLARIFY_QUESTION in allowed_actions(Phase.BA, "ba")
     assert SrsAction.ASSERT_CONSTRAINT in allowed_actions(Phase.DOMAIN_EXPERT, "domainexpert")
     assert allowed_actions(Phase.CLOSING, "ba") == [SrsAction.SYNTHESIZE_SPEC]
+    assert allowed_actions(Phase.CLOSING_REVIEW, "customer") == [SrsAction.CONFIRM_SPEC, SrsAction.ELABORATE_DETAIL]
 
 
 def test_statements_without_verified_evidence_are_flagged_unsupported():
@@ -160,13 +175,15 @@ def test_system_message_sets_grounding_rules():
     message = MEETING_SYSTEM_TEMPLATE.format(**values)
 
     assert "# GROUNDING RULES" in message and "Do not use outside knowledge" in message
-    assert "needs legal verification" in message
+    assert "[TBD]" in message and "flagged as unsupported" in message
+    assert "needs legal verification" not in message
 
 
 # ---- Platform, tool-calling agents and the meeting loop ----
 
 # Preferred action when several tools are offered on a turn.
 _PREFERENCE = [
+    SrsAction.CONFIRM_SPEC,
     SrsAction.SYNTHESIZE_SPEC,
     SrsAction.ASSERT_CONSTRAINT,
     SrsAction.CLARIFY_QUESTION,
@@ -175,7 +192,7 @@ _PREFERENCE = [
 ]
 
 
-def _install_fake_astep(monkeypatch, calls_per_turn=1, seen=None, evidence="Players book courts by the hour"):
+def _install_fake_astep(monkeypatch, calls_per_turn=1, seen=None, evidence="Players book courts by the hour", first_post_id=None):
     """Replace the CAMEL model step: pick the preferred offered tool, fill its schema and call the real tool."""
 
     async def fake_astep(self, user_msg):
@@ -188,10 +205,17 @@ def _install_fake_astep(monkeypatch, calls_per_turn=1, seen=None, evidence="Play
         args = {}
         if "post_id" in params:
             args["post_id"] = params["post_id"]["enum"][0]
+            # A focused closing spec turn offers a single id; answer 0 once so the retry path is exercised.
+            if first_post_id is not None and name == SrsAction.SYNTHESIZE_SPEC.value and len(params["post_id"]["enum"]) == 1 and not self.rejections:
+                args["post_id"] = first_post_id
+        if "agenda_topic" in params:
+            args["agenda_topic"] = params["agenda_topic"]["enum"][0]
+        if "priority" in params:
+            args["priority"] = params["priority"]["enum"][0]
         args["content"] = f"{name} statement"
         if "evidence" in params:
             args["evidence"] = evidence
-        results =[await tool.async_call(**args) for _ in range(calls_per_turn)]
+        results = [await tool.async_call(**args) for _ in range(calls_per_turn)]
         return SimpleNamespace(info={"tool_calls": [SimpleNamespace(tool_name=name, args=args, result=r) for r in results]})
 
     monkeypatch.setattr(MeetingAgent, "astep", fake_astep)
@@ -200,9 +224,11 @@ def _install_fake_astep(monkeypatch, calls_per_turn=1, seen=None, evidence="Play
 class _RecordingRetriever:
     def __init__(self):
         self.calls = []
+        self.topics = []
 
-    def retrieve(self, utterances):
+    def retrieve(self, utterances, topics=()):
         self.calls.append([u.action for u in utterances])
+        self.topics.append(list(topics))
         return "Facts:\n- Courts are booked per hour"
 
 
@@ -235,23 +261,14 @@ def model():
     return create_meeting_model()
 
 
-def _agent_configs(customer_activity=1.0):
-    return [
-        {"agent_id": 0, "role": "Customer", "activity_level": customer_activity},
-        {"agent_id": 1, "role": "BA", "activity_level": 1.0},
-        {"agent_id": 2, "role": "Domain Expert", "activity_level": 1.0},
-    ]
-
-
 @pytest.fixture()
 def simulation(tmp_path, monkeypatch):
-    """A simulation with one seed post by the Customer, the default three agents and full activity."""
+    """A simulation with one seed post by the Customer and the default three agents."""
     monkeypatch.setattr(SimulationManager, "SIMULATIONS_DIR", str(tmp_path / "simulations"))
     state = SimulationManager.create_simulation("proj_abcdef123456", None)
     SimulationManager.save_config(state.simulation_id, {
         "round_config": {"max_rounds": 3},
         "event_config": {"initial_posts": [{"post_id": "seed_1", "content": "Players book courts by the hour", "poster_type": "Customer", "poster_agent_id": 0}]},
-        "agent_configs": _agent_configs(),
     })
     return state.simulation_id
 
@@ -273,7 +290,7 @@ def test_platform_records_srs_actions_and_survives_bad_ones(tmp_path):
         await customer.sign_up("Customer", "Lan", "customer persona")
         await ba.sign_up("BA", "Minh", "ba persona")
         results = [
-            await customer.propose_requirement("Players book courts by the hour"),
+            await customer.propose_requirement("Players book courts by the hour", priority="must"),
             await ba.clarify_question(1, "Can a booking span two courts?"),
             await ba.synthesize_spec(1, "One court per booking", "Can a booking span two courts?", True),
             await ba.clarify_question(42, "Unknown thread"),
@@ -288,6 +305,7 @@ def test_platform_records_srs_actions_and_survives_bad_ones(tmp_path):
     assert [r["success"] for r in results] == [True, True, True, False, False]
     utterances = fetch_utterances(db_path)
     assert [u.action for u in utterances] == ["propose_requirement", "clarify_question", "synthesize_spec"]
+    assert utterances[0].priority == "must"
     assert utterances[1].speaker == "Minh" and utterances[1].role == "BA"
     assert utterances[1].post_content == "Players book courts by the hour"
     assert utterances[2].evidence_verified is True
@@ -312,7 +330,7 @@ def test_spec_tool_only_targets_requirements_without_an_up_to_date_spec(tmp_path
         await task
 
     asyncio.run(prepare())
-    ba = MeetingAgent(1, {"role": "BA"}, {}, db_path, model)
+    ba = MeetingAgent(1, {"role": "BA"}, db_path, model)
     threads = build_threads(fetch_utterances(db_path))
 
     turn = Turn(1, Phase.BA, [SrsAction.CLARIFY_QUESTION, SrsAction.SYNTHESIZE_SPEC])
@@ -321,7 +339,7 @@ def test_spec_tool_only_targets_requirements_without_an_up_to_date_spec(tmp_path
 
 
 def test_meeting_runs_every_round_then_the_ba_closes(simulation, model, monkeypatch):
-    """Turns follow Customer, BA, Domain Expert each round; after the last round the BA writes the missing specs."""
+    """Turns follow Customer, BA, Domain Expert each round; after the last round the BA writes specs and Customer reviews."""
     seen = []
     _install_fake_astep(monkeypatch, seen=seen)
     retriever, memory = _RecordingRetriever(), _RecordingMemory()
@@ -329,26 +347,27 @@ def test_meeting_runs_every_round_then_the_ba_closes(simulation, model, monkeypa
     state = asyncio.run(MeetingRun(simulation, 1, retriever=retriever, graph_memory=memory, model=model).run())
 
     assert state.status is RunStatus.COMPLETED and state.end_reason == "max_rounds"
-    assert state.current_round == 1 and (state.requirements, state.specified) == (1, 1)
+    assert state.current_round == 1 and (state.requirements, state.specified, state.confirmed) == (1, 1, 1)
     utterances = fetch_utterances(os.path.join(SimulationManager.sim_dir(simulation), "meeting.db"))
     assert [(u.role, u.action) for u in utterances] == [
         ("Customer", "propose_requirement"),
         ("Customer", "elaborate_detail"),
         ("BA", "synthesize_spec"),
         ("Domain Expert", "assert_constraint"),
-        # Closing: the constraint came after the spec, so the BA writes it again.
+        # Closing: the constraint came after the spec, so the BA writes it again and the Customer confirms it.
         ("BA", "synthesize_spec"),
+        ("Customer", "confirm_spec"),
     ]
-    assert len(retriever.calls) == 2  # before the BA and the Domain Expert only
+    assert len(retriever.calls) == 3  # Customer, BA and Domain Expert all receive graph context
     events = _events(simulation)
     round_end = next(e for e in events if e["event"] == "round_end" and e["round"] == 1)
-    assert (round_end["requirements"], round_end["specified"]) == (1, 0)
+    assert (round_end["requirements"], round_end["specified"], round_end["confirmed"]) == (1, 0, 0)
     closing_end = next(e for e in events if e["event"] == "closing_end")
-    assert (closing_end["requirements"], closing_end["specified"]) == (1, 1)
+    assert (closing_end["requirements"], closing_end["specified"], closing_end["confirmed"]) == (1, 1, 1)
     # Every utterance, the seed included, goes to the graph memory as it happens; stop drains it at the end.
     assert memory.calls == ["start", "stop"]
-    assert [round_num for round_num, _ in memory.added] == [0, 1, 1, 1, 1]
-    assert next(e for e in events if e["event"] == "graph_memory")["items_sent"] == 5
+    assert [round_num for round_num, _ in memory.added] == [0, 1, 1, 1, 1, 1]
+    assert next(e for e in events if e["event"] == "graph_memory")["items_sent"] == 6
     assert (state.graph_pending_episodes, state.graph_failed_batches) == (0, 0)
     # The persona and role framework sit in the OASIS system message; the observation lists the options.
     customer_turn = seen[0]
@@ -356,8 +375,152 @@ def test_meeting_runs_every_round_then_the_ba_closes(simulation, model, monkeypa
     assert "# SELF-DESCRIPTION" in customer_turn["system"] and "You are the Customer in a software requirements" in customer_turn["system"]
     assert "Ground every need in a concrete usage scenario" in customer_turn["system"]
     assert "Requirement #1" in customer_turn["prompt"] and "never number requirements yourself" in customer_turn["prompt"]
-    assert seen[-1]["role"] == "BA" and list(seen[-1]["schemas"]) == ["synthesize_spec"]
+    assert seen[-2]["role"] == "BA" and list(seen[-2]["schemas"]) == ["synthesize_spec"]
+    closing_schema = seen[-2]["schemas"]["synthesize_spec"]["function"]["parameters"]["properties"]["post_id"]
+    assert closing_schema["enum"] == [1]
+    assert "## Requirement to specify" in seen[-2]["prompt"]
+    assert "Write one specification for requirement #1 only" in seen[-2]["prompt"]
+    assert seen[-1]["role"] == "Customer" and "confirm_spec" in seen[-1]["schemas"]
     assert [e["event"] for e in events][0] == "simulation_start" and events[-1]["event"] == "simulation_end"
+
+
+def test_meeting_prompt_carries_the_configured_narrative_goal(simulation, model, monkeypatch):
+    """The narrative direction frames the deliberating turns and stays out of the closing turns."""
+    config = SimulationManager.get_config(simulation)
+    config["event_config"]["narrative_direction"] = (
+        "Start from hourly booking, agree on refunds and offline behaviour, end with confirmed specifications."
+    )
+    SimulationManager.save_config(simulation, config)
+    seen = []
+    _install_fake_astep(monkeypatch, seen=seen)
+
+    asyncio.run(MeetingRun(simulation, 1, model=model).run())
+
+    goal = "## Meeting goal\nStart from hourly booking, agree on refunds"
+    # One goal section per deliberating turn: Customer, BA and Domain Expert.
+    assert sum(goal in turn["prompt"] for turn in seen) == 3
+    closing = next(turn for turn in seen if "## Requirement to specify" in turn["prompt"])
+    assert "## Meeting goal" not in closing["prompt"]
+    start = next(e for e in _events(simulation) if e["event"] == "simulation_start")
+    assert start["narrative_direction"].startswith("Start from hourly booking")
+
+
+def test_closing_turn_targets_only_the_focused_requirement(tmp_path, model):
+    """A closing turn offers exactly the requirement the BA was asked to specify, not the whole backlog."""
+    utterances = [
+        _u(1, 0, SrsAction.PROPOSE_REQUIREMENT, 1, "Hourly booking"),
+        _u(2, 0, SrsAction.PROPOSE_REQUIREMENT, 2, "Split court fees"),
+    ]
+    agent = MeetingAgent(1, {"role": "BA"}, str(tmp_path / "meeting.db"), model)
+    turn = Turn(1, Phase.CLOSING, [SrsAction.SYNTHESIZE_SPEC], focus_post_id=2)
+
+    assert agent.turn_targets(turn, build_threads(utterances)) == {SrsAction.SYNTHESIZE_SPEC: [2]}
+    post_id = tool_schema(SrsAction.SYNTHESIZE_SPEC, [2])["function"]["parameters"]["properties"]["post_id"]
+    assert post_id["enum"] == [2] and "single requirement" in post_id["description"]
+
+
+def test_closing_prompt_names_only_the_focused_requirement(tmp_path, model):
+    """The closing observation asks for one specification of the focused requirement and forbids combining."""
+    db_path = str(tmp_path / "meeting.db")
+
+    async def scenario():
+        platform = MeetingPlatform(db_path)
+        task = asyncio.create_task(platform.running())
+        customer = MeetingAction(0, platform.channel)
+        await customer.sign_up("Customer", "Lan", "customer")
+        await customer.propose_requirement("Players book courts by the hour", "Booking")
+        await customer.propose_requirement("Players split court fees", "Payment")
+        ba_action = MeetingAction(1, platform.channel)
+        await ba_action.sign_up("BA", "Bob", "ba")
+
+        agent = MeetingAgent(1, {"role": "BA"}, db_path, model)
+        agent.env = MeetingEnvironment(ba_action)
+        utterances = fetch_utterances(db_path)
+        turn = Turn(1, Phase.CLOSING, [SrsAction.SYNTHESIZE_SPEC], focus_post_id=2)
+        targets = agent.turn_targets(turn, build_threads(utterances))
+        prompt = await agent.env.to_text_prompt(turn, utterances, targets)
+
+        await platform.channel.write_to_receive_queue((None, None, "exit"))
+        await task
+        return prompt
+
+    prompt = asyncio.run(scenario())
+    section = prompt.split("## Requirement to specify", 1)[1]
+    assert "Write one specification for requirement #2 only" in section
+    assert "Do not cover or combine other requirements." in section
+    assert "#1:" not in section
+
+
+def test_invalid_target_is_recorded_as_rejection(tmp_path, model):
+    """A call for a requirement outside this turn is recorded, so the agent retries instead of skipping."""
+    db_path = str(tmp_path / "meeting.db")
+
+    async def scenario():
+        platform = MeetingPlatform(db_path)
+        task = asyncio.create_task(platform.running())
+        customer = MeetingAction(0, platform.channel)
+        await customer.sign_up("Customer", "Lan", "customer")
+        await customer.propose_requirement("Players book courts by the hour", "Booking")
+
+        ba_action = MeetingAction(1, platform.channel)
+        await ba_action.sign_up("BA", "Bob", "ba")
+        agent = MeetingAgent(1, {"role": "BA"}, db_path, model)
+        agent.env = MeetingEnvironment(ba_action)
+        synth = agent._guarded(SrsAction.SYNTHESIZE_SPEC, [1], None)
+        result = await synth(post_id=0, content="A combined spec", evidence="")
+
+        await platform.channel.write_to_receive_queue((None, None, "exit"))
+        await task
+        return result, agent.rejections
+
+    result, rejections = asyncio.run(scenario())
+    assert result == {"success": False, "error": "Choose one of the requirements [1]."}
+    assert rejections == [{
+        "action": "synthesize_spec",
+        "reason": "invalid_target",
+        "error": "Choose one of the requirements [1].",
+        "post_ids": [1],
+    }]
+
+
+def test_closing_retries_after_an_invalid_target(simulation, model, monkeypatch):
+    """An invalid post_id during closing is rejected, retried with the focused id, and still writes the spec."""
+    _install_fake_astep(monkeypatch, first_post_id=0)
+
+    state = asyncio.run(MeetingRun(simulation, 1, model=model).run())
+
+    assert state.status is RunStatus.COMPLETED
+    assert (state.requirements, state.specified, state.confirmed) == (1, 1, 1)
+    events = _events(simulation)
+    assert any(e["event"] == "statement_rejected" and e.get("reason") == "invalid_target" for e in events)
+    assert not [e for e in events if e["event"] == "turn_skipped" and e.get("phase") == "closing"]
+    assert not [e for e in events if e["event"] == "closing_incomplete"]
+
+
+def test_closing_writes_one_spec_per_requirement(tmp_path, model, monkeypatch):
+    """Closing walks every requirement that still needs a spec, one focused turn each."""
+    monkeypatch.setattr(SimulationManager, "SIMULATIONS_DIR", str(tmp_path / "simulations"))
+    simulation = SimulationManager.create_simulation("proj_abcdef123456", None)
+    SimulationManager.save_config(simulation.simulation_id, {
+        "round_config": {"max_rounds": 1},
+        "event_config": {"initial_posts": [
+            {"post_id": "seed_1", "content": "Players book courts by the hour", "poster_type": "Customer", "poster_agent_id": 0},
+            {"post_id": "seed_2", "content": "Players split court fees", "poster_type": "Customer", "poster_agent_id": 0},
+        ]},
+    })
+    _install_fake_astep(monkeypatch)
+
+    run = asyncio.run(MeetingRun(simulation.simulation_id, 1, model=model).run())
+
+    assert run.specified == 2
+    store = RunStore(SimulationManager.sim_dir(simulation.simulation_id))
+    details = store.utterance_details()
+    closing_specs = [
+        u.post_id for u in fetch_utterances(store.db_path)
+        if details.get(u.rowid, {}).get("closing") and u.action == "synthesize_spec"
+    ]
+    assert closing_specs == [1, 2]
+    assert not [e for e in _events(simulation.simulation_id) if e["event"] == "closing_incomplete"]
 
 
 def test_verify_evidence_needs_a_long_enough_quote_seen_by_the_speaker():
@@ -396,8 +559,8 @@ def test_each_turn_performs_a_single_action(simulation, model, monkeypatch):
     asyncio.run(MeetingRun(simulation, 1, model=model).run())
 
     utterances = fetch_utterances(os.path.join(SimulationManager.sim_dir(simulation), "meeting.db"))
-    # Seed, one action for each of the three turns of round 1, and one closing specification.
-    assert len(utterances) == 5
+    # Seed, one action for each of the three turns of round 1, one closing specification, and one closing confirmation.
+    assert len(utterances) == 6
 
 
 def test_meeting_always_runs_every_round(simulation, model, monkeypatch):
@@ -411,21 +574,27 @@ def test_meeting_always_runs_every_round(simulation, model, monkeypatch):
     assert [e["round"] for e in _events(simulation) if e["event"] == "round_end"] == [0, 1, 2]
 
 
-def test_inactive_participant_speaks_after_two_silent_rounds(simulation, model, monkeypatch):
-    """A Customer with no activity skips its phase until it has been silent for two rounds."""
-    _install_fake_astep(monkeypatch)
-    config = SimulationManager.get_config(simulation)
-    SimulationManager.save_config(simulation, {**config, "agent_configs": _agent_configs(customer_activity=0.0)})
-
-    asyncio.run(MeetingRun(simulation, 3, model=model, seed=7).run())
-
-    skipped = [(e["round"], e["reason"]) for e in _events(simulation) if e["event"] == "turn_skipped" and e["agent_id"] == 0]
-    assert skipped == [(1, "inactive"), (2, "inactive")]
-    customer_phase = [
-        e["round"] for e in _events(simulation)
-        if e["event"] == "utterance" and e["role"] == "Customer" and e["round"] > 0
+def test_customer_prioritizes_unanswered_questions_and_ba_skips_already_asked_threads(tmp_path, model):
+    """When BA asks a clarify_question, Customer turn_targets forces elaborate_detail on that thread and BA avoids re-asking it."""
+    db_path = str(tmp_path / "meeting.db")
+    utterances = [
+        _u(1, 0, SrsAction.PROPOSE_REQUIREMENT, 1, "Hourly booking"),
+        _u(2, 0, SrsAction.PROPOSE_REQUIREMENT, 2, "Refund policy"),
+        _u(3, 1, SrsAction.CLARIFY_QUESTION, 2, "How many hours before for full refund?"),
     ]
-    assert customer_phase == [3]
+    threads = build_threads(utterances)
+    assert threads[0].needs_customer_reply() is False and threads[0].awaiting_clarification() is False
+    assert threads[1].needs_customer_reply() is True and threads[1].awaiting_clarification() is True
+
+    customer = MeetingAgent(0, {"role": "Customer"}, db_path, model)
+    ba = MeetingAgent(1, {"role": "BA"}, db_path, model)
+    cust_turn = Turn(1, Phase.CUSTOMER, allowed_actions(Phase.CUSTOMER, "customer"), agenda=["Loyalty"])
+    assert customer.turn_targets(cust_turn, threads) == {SrsAction.ELABORATE_DETAIL: [2]}
+    prompt = asyncio.run(customer.env.to_text_prompt(cust_turn, utterances, customer.turn_targets(cust_turn, threads)))
+    assert "## Questions awaiting your answer\n- #2: How many hours before for full refund?" in prompt
+
+    ba_turn = Turn(1, Phase.BA, allowed_actions(Phase.BA, "ba"))
+    assert ba.turn_targets(ba_turn, threads)[SrsAction.CLARIFY_QUESTION] == [1]
 
 
 def test_meeting_stops_when_requested(simulation, model):
@@ -646,3 +815,325 @@ def test_utterance_details_map_each_rowid_to_its_round_time_and_closing(tmp_path
     }
     assert all(d["timestamp"] for d in details.values())  # stamped when the event was logged
     assert RunStore(str(tmp_path / "empty")).utterance_details() == {}
+
+
+# ---- Agenda coverage, grounding guards, evidence splitting, duplicates and confirmation ----
+
+def test_agenda_tagging_uncovered_topics_and_outside_agenda_rendering(tmp_path):
+    """Proposals carry their agenda_topic; uncovered_agenda filters covered ones; 'other' renders as [outside agenda]."""
+    db_path = str(tmp_path / "meeting.db")
+
+    async def scenario():
+        platform = MeetingPlatform(db_path)
+        task = asyncio.create_task(platform.running())
+        customer = MeetingAction(0, platform.channel)
+        await customer.sign_up("Customer", "Lan", "customer")
+        await customer.propose_requirement("Players book courts", "Court booking")
+        await customer.propose_requirement("Custom theme colors", "other")
+        await platform.channel.write_to_receive_queue((None, None, "exit"))
+        await task
+
+    asyncio.run(scenario())
+    utterances = fetch_utterances(db_path)
+    assert [u.agenda_topic for u in utterances] == ["Court booking", "other"]
+    assert uncovered_agenda(utterances, ["Court booking", "Offline sync", "Reporting"]) == ["Offline sync", "Reporting"]
+    rendered = render_meeting_state(utterances)
+    assert "Requirement #1 by Lan (Customer): Players book courts" in rendered
+    assert "Requirement #2 by Lan (Customer) [outside agenda]: Custom theme colors" in rendered
+
+
+def test_ba_propose_requirement_offered_only_while_agenda_uncovered(tmp_path, model):
+    """The BA gets propose_requirement with uncovered topics only, and loses it once all topics are covered."""
+    db_path = str(tmp_path / "meeting.db")
+    ba = MeetingAgent(1, {"role": "BA"}, db_path, model)
+    customer = MeetingAgent(0, {"role": "Customer"}, db_path, model)
+    utterances = _specified_thread()
+    threads = build_threads(utterances)
+
+    ba_turn = Turn(1, Phase.BA, allowed_actions(Phase.BA, "ba"), agenda=["Offline sync"], full_agenda=["Court booking", "Offline sync"])
+    ba_targets = ba.turn_targets(ba_turn, threads)
+    assert SrsAction.PROPOSE_REQUIREMENT in ba_targets
+    ba_schema = tool_schema(SrsAction.PROPOSE_REQUIREMENT, None, ba._agenda_topics(ba_turn, utterances))
+    assert ba_schema["function"]["parameters"]["properties"]["agenda_topic"]["enum"] == ["Offline sync"]
+    assert ba_schema["function"]["parameters"]["properties"]["priority"]["enum"] == ["must", "should", "could"]
+    assert "priority" in ba_schema["function"]["parameters"]["required"]
+    ba_prompt = asyncio.run(ba.env.to_text_prompt(ba_turn, utterances, ba_targets))
+    assert "## Agenda not yet discussed\n- Offline sync" in ba_prompt
+    assert "[outside agenda]" in ba_prompt
+
+    cust_turn = Turn(1, Phase.CUSTOMER, allowed_actions(Phase.CUSTOMER, "customer"), agenda=["Offline sync"], full_agenda=["Court booking", "Offline sync"])
+    cust_schema = tool_schema(SrsAction.PROPOSE_REQUIREMENT, None, customer._agenda_topics(cust_turn, utterances))
+    assert cust_schema["function"]["parameters"]["properties"]["agenda_topic"]["enum"] == ["Court booking", "Offline sync", "other"]
+
+    covered_turn = Turn(1, Phase.BA, allowed_actions(Phase.BA, "ba"), agenda=[], full_agenda=["Court booking"])
+    assert SrsAction.PROPOSE_REQUIREMENT not in ba.turn_targets(covered_turn, threads)
+
+
+def test_customer_receives_graph_context_queried_with_first_two_uncovered_topics(simulation, model, monkeypatch):
+    """Customer turns query the graph with the first two uncovered hot_topics directly."""
+    _install_fake_astep(monkeypatch)
+    config = SimulationManager.get_config(simulation)
+    config["event_config"]["hot_topics"] = ["Court booking", "Offline sync", "Reporting", "Admin audit"]
+    config["event_config"]["initial_posts"][0]["agenda_topic"] = "Court booking"
+    SimulationManager.save_config(simulation, config)
+    zep = _zep()
+    retriever = GraphContextRetriever("g1", _FakeLLM({"queries": ["hourly slot"]}), zep)
+
+    state = asyncio.run(MeetingRun(simulation, 1, retriever=retriever, model=model).run())
+
+    assert state.agenda_total == 4 and state.agenda_covered >= 1
+    searched_queries = [s["query"] for s in zep.graph.searches if s["scope"] == "edges"]
+    assert "Offline sync" in searched_queries and "Reporting" in searched_queries
+    assert "Admin audit" not in searched_queries
+
+
+def test_evidence_verification_grounds_agents_without_domain_regexes(tmp_path, model):
+    """Statements with evidence quoted from transcript/knowledge graph verify successfully; unquoted evidence fails verification."""
+    db_path = str(tmp_path / "meeting.db")
+
+    async def scenario():
+        platform = MeetingPlatform(db_path)
+        task = asyncio.create_task(platform.running())
+        customer = MeetingAction(0, platform.channel)
+        await customer.sign_up("Customer", "Lan", "customer")
+        await customer.propose_requirement("Hold a court slot for 10 minutes during checkout.", "Booking")
+
+        ba_action = MeetingAction(1, platform.channel)
+        await ba_action.sign_up("BA", "Bob", "ba")
+
+        agent = MeetingAgent(1, {"role": "BA"}, db_path, model)
+        agent.env = MeetingEnvironment(ba_action)
+        agent._observation = agent._build_observation(render_meeting_state(fetch_utterances(db_path)))
+        agent._threads = build_threads(fetch_utterances(db_path))
+
+        # Grounded evidence from customer observation
+        synth_fn = agent._guarded(SrsAction.SYNTHESIZE_SPEC, [1], None)
+        ok_res = await synth_fn(
+            post_id=1,
+            content="Court slot is locked for 10 minutes with 99.9% uptime per Decree 99.",
+            evidence="Hold a court slot for 10 minutes during checkout",
+        )
+        assert ok_res["success"] is True
+
+        # Ungrounded evidence not in observation
+        agent._acted = False
+        unsupported_res = await synth_fn(
+            post_id=1,
+            content="Court slot is locked for 10 minutes.",
+            evidence="Completely fabricated evidence not in transcript",
+        )
+        assert unsupported_res["success"] is True
+
+        await platform.channel.write_to_receive_queue((None, None, "exit"))
+        await task
+
+    asyncio.run(scenario())
+    utterances = fetch_utterances(db_path)
+    assert len(utterances) == 3
+    # Grounded utterance has evidence_verified=True
+    assert utterances[1].evidence_verified is True
+    assert utterances[1].unsupported is False
+    # Ungrounded utterance has evidence_verified=False -> unsupported is True
+    assert utterances[2].evidence_verified is False
+    assert utterances[2].unsupported is True
+
+
+def test_evidence_fragments_and_verify_evidence_match_sim_91d1aa847cad_cases():
+    """Real multi-quote, pipe-separated, and attributed evidence strings from sim_91d1aa847cad verify cleanly."""
+    observation = (
+        "Requirement #1 by Michael Chen (Customer): Players need a fast court booking flow — under one minute and at most "
+        "three steps from court search to payment confirmation. Currently, bookings are handled over the phone.\n"
+        "  - Samuel Patel (Domain Expert) assert_constraint on #1: To prevent double bookings during high-traffic periods, "
+        "the slot must be locked on the server as soon as the player enters checkout, and held for a minimum of 5 and a maximum of 10 minutes.\n"
+        "  - Laura Mitchell (BA) clarify_question on #1: What are the exact three steps in the booking flow?\n"
+        "  - Michael Chen (Customer) elaborate_detail on #1: Step 1 is selecting the facility, court type, date, and available time slot; "
+        "Step 2 is reviewing the booking summary and optionally adding equipment rentals (rackets, balls) or a coach; "
+        "Step 3 is completing payment via credit card or digital wallet.\n"
+        "Requirement #3 by Michael Chen (Customer): Players can register and sign in via email/password, phone OTP, or Google/Apple social login.\n"
+        "  - Michael Chen (Customer) elaborate_detail on #3: A player profile only needs full name, phone number, email, and skill level (Beginner, Intermediate, Advanced).\n"
+        "Requirement #7 by Michael Chen (Customer): The platform admin can view a dashboard of total bookings, gross merchandise value (GMV), and platform commission revenue.\n"
+        "  - Samuel Patel (Domain Expert) assert_constraint on #7: Financial reports must distinguish settled payouts from pending or refunded transactions."
+    )
+
+    ev_14 = (
+        '"Step 1 is selecting the facility, court type, date, and available time slot; Step 2 is reviewing the booking summary... '
+        'Step 3 is completing payment via credit card or digital wallet"; '
+        '"the slot must be locked on the server as soon as the player enters checkout, and held for a minimum of 5 and a maximum of 10 minutes"'
+    )
+    ev_17 = (
+        "Players can register and sign in via email/password, phone OTP, or Google/Apple social login. | "
+        "A player profile only needs full name, phone number, email, and skill level (Beginner, Intermediate, Advanced)."
+    )
+    ev_30 = (
+        '"The platform admin can view a dashboard of total bookings, gross merchandise value (GMV), and platform commission revenue." (Requirement #7 by Michael Chen)\n'
+        '"Financial reports must distinguish settled payouts from pending or refunded transactions." (assert_constraint by Samuel Patel)'
+    )
+
+    for ev in (ev_14, ev_17, ev_30):
+        assert len(_evidence_fragments(ev)) >= 2
+        assert verify_evidence(ev, observation), f"Failed to verify: {ev}"
+
+
+def test_only_customer_may_verify_evidence_against_own_persona(tmp_path, model):
+    """Customer can self-quote its system persona; BA and Domain Expert cannot."""
+    db_path = str(tmp_path / "meeting.db")
+
+    async def prepare():
+        platform = MeetingPlatform(db_path)
+        task = asyncio.create_task(platform.running())
+        customer = MeetingAction(0, platform.channel)
+        await customer.sign_up("Customer", "Lan", "customer")
+        await customer.propose_requirement("Players book courts by the hour")
+        await platform.channel.write_to_receive_queue((None, None, "exit"))
+        await task
+
+    asyncio.run(prepare())
+    customer = MeetingAgent(0, {"role": "Customer", "bio": "Owns twelve indoor clay courts in Hanoi."}, db_path, model)
+    ba = MeetingAgent(1, {"role": "BA", "bio": "Specializes in enterprise ledger reconciliation workflows."}, db_path, model)
+
+    assert verify_evidence("Owns twelve indoor clay courts in Hanoi", customer._observation) is True
+    assert verify_evidence("Specializes in enterprise ledger reconciliation workflows", ba._observation) is False
+
+
+def test_graph_memory_keeps_unsupported_synthesize_spec_with_marker():
+    """Unsupported synthesize_spec is still sent to Zep marked '(evidence not verified)', unlike other unsupported actions."""
+    zep = _zep()
+    updater = _QuickUpdater("g1", "sim_1", zep)
+    updater.start()
+    updater.add(_statement(1, verified=False, action=SrsAction.ASSERT_CONSTRAINT, content="Unverified constraint"), round_num=1)
+    updater.add(_statement(2, verified=False, action=SrsAction.SYNTHESIZE_SPEC, content="Spec for hourly booking"), round_num=1)
+
+    stats = updater.stop(timeout=5)
+
+    assert stats["skipped_unsupported"] == 1 and stats["activities"] == 1
+    assert len(zep.graph.added) == 1
+    assert "wrote the specification of requirement #1 (Book courts hourly) (evidence not verified): Spec for hourly booking" in zep.graph.added[0]["data"]
+
+
+def test_duplicate_proposal_rejected_by_duplicate_checker(tmp_path, model):
+    """DuplicateChecker blocks a repeat proposal and tells the agent to elaborate_detail on the existing thread."""
+    db_path = str(tmp_path / "meeting.db")
+
+    async def scenario():
+        platform = MeetingPlatform(db_path)
+        task = asyncio.create_task(platform.running())
+        customer = MeetingAction(0, platform.channel)
+        await customer.sign_up("Customer", "Lan", "customer")
+        await customer.propose_requirement("Players book courts in under one minute", "Court booking")
+
+        checker = DuplicateChecker(_FakeLLM({"duplicate_of": 1}))
+        agent = MeetingAgent(0, {"role": "Customer"}, db_path, model, duplicate_checker=checker)
+        agent.env = MeetingEnvironment(MeetingAction(0, platform.channel))
+        agent._threads = build_threads(fetch_utterances(db_path))
+        propose_fn = agent._guarded(SrsAction.PROPOSE_REQUIREMENT, None, ["Court booking"])
+        dup_res = await propose_fn(content="Checkout must finish within 60 seconds", agenda_topic="Court booking")
+
+        agent.duplicate_checker = DuplicateChecker(_FakeLLM({"duplicate_of": None}))
+        ok_res = await propose_fn(content="Players split court fees with friends", agenda_topic="Court booking")
+
+        await platform.channel.write_to_receive_queue((None, None, "exit"))
+        await task
+        return dup_res, ok_res, agent.rejections
+
+    dup_res, ok_res, rejections = asyncio.run(scenario())
+    assert dup_res == {"success": False, "error": "This repeats #1; use elaborate_detail on #1"}
+    assert ok_res["success"] is True
+    assert len(rejections) == 1 and "repeats #1" in rejections[0]["error"]
+
+
+def test_confirm_spec_keeps_thread_specified_and_marks_confirmed():
+    """A Customer confirm_spec after synthesize_spec keeps is_specified() True and sets is_confirmed() True."""
+    utterances = _specified_thread() + [_u(5, 0, SrsAction.CONFIRM_SPEC, 1, "Confirmed, matches our workflow")]
+    thread = build_threads(utterances)[0]
+
+    assert thread.is_specified() is True and thread.needs_spec() is False
+    assert thread.is_confirmed() is True
+    cov = spec_coverage(utterances)
+    assert (cov.requirements, cov.specified, cov.confirmed) == (1, 1, 1)
+
+    reopened = build_threads(utterances + [_u(6, 0, SrsAction.ELABORATE_DETAIL, 1, "Wait, add coach fee")])[0]
+    assert reopened.is_specified() is False and reopened.is_confirmed() is False
+
+
+def test_meeting_run_normalizes_requirements_on_completion(simulation, model, monkeypatch):
+    """After a meeting completes, normalizer produces requirements.json and logs event."""
+    _install_fake_astep(monkeypatch)
+    mock_normalizer = MagicMock()
+    mock_normalizer.normalize.return_value = RequirementSet(
+        simulation_id=simulation,
+        project_id="proj_1",
+        items=[
+            CanonicalItem(id="REQ-1.1", thread_id="T-1", status="confirmed", kind="functional", statement="Book court"),
+            CanonicalItem(id="REQ-1.2", thread_id="T-1", status="confirmed", kind="interface", statement="SMS alert"),
+        ],
+        open_items=[OpenItem(id="OI-1", kind="TBD", text="Timeout missing")],
+        stats={"fallbacks": 0},
+    )
+
+    run = MeetingRun(simulation, 1, model=model, normalizer=mock_normalizer)
+    state = asyncio.run(run.run())
+
+    assert state.status is RunStatus.COMPLETED
+    assert state.normalized_items == 2
+    assert not state.normalization_error
+    mock_normalizer.normalize.assert_called_once_with(simulation)
+
+    store = RunStore(SimulationManager.sim_dir(simulation))
+    saved = store.load_requirements()
+    assert saved is not None
+    assert len(saved["items"]) == 2
+    assert saved["items"][0]["id"] == "REQ-1.1"
+
+    events = _events(simulation)
+    norm_event = next(e for e in events if e["event"] == "requirements_normalized")
+    assert norm_event["total_items"] == 2
+    assert norm_event["open_items"] == 1
+
+
+def test_meeting_run_skips_normalization_when_stopped(simulation, model, monkeypatch):
+    """When a meeting is stopped, normalization is skipped."""
+    _install_fake_astep(monkeypatch)
+    mock_normalizer = MagicMock()
+
+    run = MeetingRun(simulation, 3, model=model, normalizer=mock_normalizer)
+    run.store.request_stop()
+    state = asyncio.run(run.run())
+
+    assert state.status is RunStatus.STOPPED
+    assert mock_normalizer.normalize.called is False
+    store = RunStore(SimulationManager.sim_dir(simulation))
+    assert store.load_requirements() is None
+
+
+def test_meeting_run_records_normalization_error_without_failing(simulation, model, monkeypatch):
+    """When normalization raises an error, meeting run remains COMPLETED with normalization_error set."""
+    _install_fake_astep(monkeypatch)
+    mock_normalizer = MagicMock()
+    mock_normalizer.normalize.side_effect = RuntimeError("Quota exhausted")
+
+    run = MeetingRun(simulation, 1, model=model, normalizer=mock_normalizer)
+    state = asyncio.run(run.run())
+
+    assert state.status is RunStatus.COMPLETED
+    assert state.normalization_error == "Quota exhausted"
+    events = _events(simulation)
+    err_event = next(e for e in events if e["event"] == "normalization_error")
+    assert err_event["error"] == "Quota exhausted"
+
+
+def test_seed_round_records_priority_from_initial_posts(simulation, model, monkeypatch):
+    """The seed round extracts priority from initial_posts and sets it on the opening utterance."""
+    _install_fake_astep(monkeypatch)
+    config = SimulationManager.get_config(simulation)
+    config["event_config"]["initial_posts"] = [
+        {"content": "Urgent court booking", "agenda_topic": "Booking", "priority": "must", "poster_agent_id": 0}
+    ]
+    SimulationManager.save_config(simulation, config)
+
+    run = MeetingRun(simulation, 1, model=model)
+    asyncio.run(run.run())
+
+    utterances = fetch_utterances(os.path.join(SimulationManager.sim_dir(simulation), "meeting.db"))
+    seed_u = utterances[0]
+    assert seed_u.action == "propose_requirement"
+    assert seed_u.priority == "must"

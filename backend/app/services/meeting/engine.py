@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import asdict
 import logging
 import os
-import random
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.services.meeting.oasis_logs import use_simulation_log_dir
@@ -15,25 +13,29 @@ from oasis import AgentGraph, LLMAction, ManualAction
 
 from app.config import Config
 from app.models.simulation_model import SimulationManager
-from app.services.meeting.agent import MeetingAgent, Turn, create_meeting_model
+from app.services.meeting.agent import DuplicateChecker, MeetingAgent, Turn, create_meeting_model
 from app.services.meeting.graph import GraphContextRetriever, GraphMemoryUpdater
 from app.services.meeting.ipc import CommandServer, CommandStatus, CommandType
 from app.services.meeting.platform import MeetingPlatform
 from app.services.meeting.roles import complete_profile
 from app.services.meeting.run_state import RunState, RunStatus, RunStore
 from app.services.meeting.srs import PHASE_ROLE_GROUP, ROUND_PHASES, Phase, SrsAction, allowed_actions
-from app.services.meeting.transcript import SpecCoverage, Utterance, build_threads, fetch_utterances, spec_coverage
-from app.services.simulation_config_generator import agent_config_by_rule, agent_role
+from app.services.requirements import RequirementNormalizer
+from app.services.meeting.transcript import (
+    SpecCoverage,
+    Utterance,
+    build_threads,
+    fetch_utterances,
+    spec_coverage,
+    uncovered_agenda,
+)
 from app.utils.llm_client import LLMClient
 from app.utils.timestamps import utc_now_iso
 
 logger = logging.getLogger(__name__)
 
-# Phases whose speaker gets knowledge-graph context retrieved from the previous turn.
-CONTEXT_PHASES = frozenset({Phase.BA, Phase.DOMAIN_EXPERT})
-
-# A participant left silent by its activity level for this many rounds speaks in the next one.
-MAX_SILENT_ROUNDS = 2
+# Phases whose speaker gets knowledge-graph context retrieved from the previous turn and uncovered agenda.
+CONTEXT_PHASES = frozenset({Phase.CUSTOMER, Phase.BA, Phase.DOMAIN_EXPERT})
 
 # How often the environment kept open after the meeting checks for commands.
 COMMAND_POLL_SECONDS = 0.5
@@ -41,19 +43,17 @@ COMMAND_POLL_SECONDS = 0.5
 
 def build_agent_graph(
     profiles: List[Dict[str, Any]],
-    agent_configs: List[Dict[str, Any]],
     db_path: str,
     model: Any,
+    duplicate_checker: Optional[Any] = None,
 ) -> Tuple[AgentGraph, List[MeetingAgent]]:
     """Agent graph built from the profile list, as OASIS generate_reddit_agent_graph does from its profile file."""
-    configs = {item.get("agent_id"): item for item in agent_configs if isinstance(item, dict)}
     graph = AgentGraph()
     agents: List[MeetingAgent] = []
     # OASIS addresses agents by graph index, so agent ids run 0..N-1 in profile order.
     for index, raw in enumerate(profiles):
         profile = complete_profile(raw)
-        config = configs.get(raw.get("agent_id")) or asdict(agent_config_by_rule(index, agent_role(profile)))
-        agent = MeetingAgent(index, profile, config, db_path, model)
+        agent = MeetingAgent(index, profile, db_path, model, duplicate_checker=duplicate_checker)
         graph.add_agent(agent)
         agents.append(agent)
     return graph, agents
@@ -70,8 +70,9 @@ class MeetingRun:
         store: Optional[RunStore] = None,
         retriever: Optional[GraphContextRetriever] = None,
         graph_memory: Optional[GraphMemoryUpdater] = None,
+        duplicate_checker: Optional[Any] = None,
+        normalizer: Optional[RequirementNormalizer] = None,
         model: Any = None,
-        seed: Optional[Any] = None,
         wait_for_commands: bool = False,
     ) -> None:
         self.simulation_id = simulation_id
@@ -80,17 +81,30 @@ class MeetingRun:
         self.store = store or RunStore(SimulationManager.sim_dir(simulation_id))
         self.retriever = retriever
         self.graph_memory = graph_memory
+        self.duplicate_checker = duplicate_checker
+        self.normalizer = normalizer
         self.model = model
         self.state = RunState(simulation_id=simulation_id, total_rounds=max_rounds)
         self.cursor = 0
-        # Seeded per simulation so a rerun draws the same speakers.
-        self.rng = random.Random(simulation_id if seed is None else seed)
-        self.silent_rounds: Dict[int, int] = {}
+        self.agenda: List[str] = []
+        # The configured narrative direction: what the workshop should settle.
+        self.goal: str = ""
 
     def _save(self, **fields: Any) -> None:
         for key, value in fields.items():
             setattr(self.state, key, value)
         self.store.save_state(self.state)
+
+    def _log_rejections(self, agent: MeetingAgent, round_num: int, phase: Phase) -> None:
+        for rejection in agent.rejections:
+            self.store.append_event(
+                "statement_rejected",
+                round=round_num,
+                agent_id=agent.social_agent_id,
+                role=agent.role,
+                phase=phase.value,
+                **rejection,
+            )
 
     def _collect(self, round_num: int) -> List[Utterance]:
         """Utterances written since the last turn; logs each one and feeds it to the graph memory."""
@@ -104,18 +118,10 @@ class MeetingRun:
             self._save(utterance_count=self.state.utterance_count + len(new))
         return new
 
-    def _speakers(self, phase: Phase, agents: List[MeetingAgent]) -> List[Tuple[MeetingAgent, bool]]:
-        """Agents of a phase and whether each takes its turn, drawn from its activity level."""
+    def _speakers(self, phase: Phase, agents: List[MeetingAgent]) -> List[MeetingAgent]:
+        """Agents belonging to the role group that speaks in this phase."""
         group = PHASE_ROLE_GROUP[phase]
-        speakers: List[Tuple[MeetingAgent, bool]] = []
-        for agent in agents:
-            if agent.role_group != group:
-                continue
-            silent = self.silent_rounds.get(agent.social_agent_id, 0)
-            activity = agent.agent_config.get("activity_level")
-            activity = 1.0 if activity is None else float(activity)
-            speakers.append((agent, silent >= MAX_SILENT_ROUNDS or self.rng.random() < activity))
-        return speakers
+        return [agent for agent in agents if agent.role_group == group]
 
     async def _seed(self, env: Any, agents: List[MeetingAgent], config: Dict[str, Any], profiles: List[Dict[str, Any]]) -> None:
         """Round 0: each seed post opens a requirement thread for its poster."""
@@ -125,68 +131,179 @@ class MeetingRun:
             content = str(seed.get("content") or "").strip()
             if not content:
                 continue
+            topic = str(seed.get("agenda_topic") or "").strip()
+            priority = str(seed.get("priority") or "should").strip()
             agent = agents[index_by_profile_id.get(seed.get("poster_agent_id"), 0)]
-            await env.step({agent: ManualAction(SrsAction.PROPOSE_REQUIREMENT.value, {"content": content})})
+            await env.step({
+                agent: ManualAction(
+                    SrsAction.PROPOSE_REQUIREMENT.value,
+                    {"content": content, "agenda_topic": topic, "priority": priority},
+                )
+            })
         self._collect(0)
-        self.store.append_event("round_end", round=0)
+        coverage = self._coverage()
+        self.store.append_event(
+            "round_end",
+            round=0,
+            requirements=coverage.requirements,
+            specified=coverage.specified,
+            confirmed=coverage.confirmed,
+            agenda_total=self.state.agenda_total,
+            agenda_covered=self.state.agenda_covered,
+        )
 
     async def _run_round(self, env: Any, agents: List[MeetingAgent], round_num: int) -> bool:
         """Run one round; returns False when a stop was requested mid-round."""
         previous: List[Utterance] = fetch_utterances(self.store.db_path, max(0, self.cursor - 3), self.cursor)
         for phase in ROUND_PHASES:
-            for agent, active in self._speakers(phase, agents):
+            for agent in self._speakers(phase, agents):
                 if self.store.stop_requested():
                     return False
                 agent_id = agent.social_agent_id
-                if not active:
-                    self.silent_rounds[agent_id] = self.silent_rounds.get(agent_id, 0) + 1
-                    self.store.append_event("turn_skipped", round=round_num, agent_id=agent_id, phase=phase.value, reason="inactive")
-                    continue
+                uncovered = uncovered_agenda(fetch_utterances(self.store.db_path), self.agenda)
+                topics = tuple(uncovered[:2]) if phase is Phase.CUSTOMER else ()
                 context = ""
-                if phase in CONTEXT_PHASES and self.retriever is not None and previous:
-                    context = await asyncio.to_thread(self.retriever.retrieve, previous)
+                if phase in CONTEXT_PHASES and self.retriever is not None and (previous or topics):
+                    if topics:
+                        context = await asyncio.to_thread(self.retriever.retrieve, previous, topics)
+                    else:
+                        context = await asyncio.to_thread(self.retriever.retrieve, previous)
                     self.store.append_event("graph_context", round=round_num, agent_id=agent_id, chars=len(context))
-                agent.turn = Turn(round_num, phase, allowed_actions(phase, agent.role_group), context)
+                agent.turn = Turn(
+                    round_num,
+                    phase,
+                    allowed_actions(phase, agent.role_group),
+                    context,
+                    agenda=tuple(uncovered),
+                    full_agenda=tuple(self.agenda),
+                    goal=self.goal,
+                )
                 self._save(phase=phase.value, speaker=agent.display_name)
                 await env.step({agent: LLMAction()})
+                self._log_rejections(agent, round_num, phase)
                 agent.turn = None
                 new = self._collect(round_num)
                 if new:
                     previous = new
-                    self.silent_rounds[agent_id] = 0
                 else:
                     reason = agent.skip_reason or "no_action"
                     self.store.append_event("turn_skipped", round=round_num, agent_id=agent_id, phase=phase.value, reason=reason)
         return True
 
     def _coverage(self) -> SpecCoverage:
-        """Requirements raised so far and how many end with a specification, saved as run progress."""
-        coverage = spec_coverage(fetch_utterances(self.store.db_path))
-        self._save(requirements=coverage.requirements, specified=coverage.specified)
+        """Requirements raised so far, specifications, confirmations and agenda progress, saved as run progress."""
+        utterances = fetch_utterances(self.store.db_path)
+        coverage = spec_coverage(utterances)
+        uncovered = uncovered_agenda(utterances, self.agenda)
+        self._save(
+            requirements=coverage.requirements,
+            specified=coverage.specified,
+            confirmed=coverage.confirmed,
+            agenda_total=len(self.agenda),
+            agenda_covered=len(self.agenda) - len(uncovered),
+        )
         return coverage
 
-    async def _close(self, env: Any, agents: List[MeetingAgent]) -> bool:
-        """After the last round the BA writes every missing or outdated specification; False when stopped."""
-        ba = next((agent for agent in agents if agent.role_group == PHASE_ROLE_GROUP[Phase.CLOSING]), None)
-        if ba is None:
-            return True
-        pending = sum(1 for thread in build_threads(fetch_utterances(self.store.db_path)) if thread.needs_spec())
-        self.store.append_event("closing_start", requirements_without_spec=pending)
-        # One specification per turn; the bound keeps a BA that never writes one from looping.
-        for _ in range(pending):
+    def _pending_spec_ids(self) -> List[int]:
+        """Requirements whose thread has no current specification, in thread order."""
+        return [
+            thread.post_id
+            for thread in build_threads(fetch_utterances(self.store.db_path))
+            if thread.needs_spec()
+        ]
+
+    async def _write_specs(self, env: Any, ba: MeetingAgent) -> bool:
+        """One closing turn per requirement still missing a specification; False when stopped."""
+        for post_id in self._pending_spec_ids():
             if self.store.stop_requested():
                 return False
-            ba.turn = Turn(self.max_rounds, Phase.CLOSING, allowed_actions(Phase.CLOSING, ba.role_group))
+            if post_id not in self._pending_spec_ids():
+                continue  # an earlier turn already specified it
+            ba.turn = Turn(
+                self.max_rounds,
+                Phase.CLOSING,
+                allowed_actions(Phase.CLOSING, ba.role_group),
+                focus_post_id=post_id,
+            )
             self._save(phase=Phase.CLOSING.value, speaker=ba.display_name)
             await env.step({ba: LLMAction()})
+            self._log_rejections(ba, self.max_rounds, Phase.CLOSING)
             ba.turn = None
             if not self._collect(self.max_rounds):
-                self.store.append_event("turn_skipped", round=self.max_rounds, agent_id=ba.social_agent_id,
-                                        phase=Phase.CLOSING.value, reason=ba.skip_reason or "no_action")
+                self.store.append_event(
+                    "turn_skipped",
+                    round=self.max_rounds,
+                    agent_id=ba.social_agent_id,
+                    phase=Phase.CLOSING.value,
+                    post_id=post_id,
+                    reason=ba.skip_reason or "no_action",
+                )
                 if ba.skip_reason == "no_valid_action":
                     break
+        return True
+
+    async def _close(self, env: Any, agents: List[MeetingAgent]) -> bool:
+        """After the last round the Customer answers open questions, the BA writes every missing or outdated specification, then the Customer reviews; False when stopped."""
+        ba = next((agent for agent in agents if agent.role_group == PHASE_ROLE_GROUP[Phase.CLOSING]), None)
+        customer = next((agent for agent in agents if agent.role_group == PHASE_ROLE_GROUP[Phase.CLOSING_REVIEW]), None)
+        pending = sum(1 for thread in build_threads(fetch_utterances(self.store.db_path)) if thread.needs_spec()) if ba else 0
+        self.store.append_event("closing_start", requirements_without_spec=pending)
+        if customer is not None:
+            unanswered = sum(
+                1 for thread in build_threads(fetch_utterances(self.store.db_path))
+                if thread.needs_customer_reply()
+            )
+            for _ in range(unanswered):
+                if self.store.stop_requested():
+                    return False
+                customer.turn = Turn(self.max_rounds, Phase.CUSTOMER, [SrsAction.ELABORATE_DETAIL])
+                self._save(phase=Phase.CUSTOMER.value, speaker=customer.display_name)
+                await env.step({customer: LLMAction()})
+                self._log_rejections(customer, self.max_rounds, Phase.CUSTOMER)
+                customer.turn = None
+                if not self._collect(self.max_rounds):
+                    self.store.append_event("turn_skipped", round=self.max_rounds, agent_id=customer.social_agent_id,
+                                            phase=Phase.CUSTOMER.value, reason=customer.skip_reason or "no_action")
+                    if customer.skip_reason == "no_valid_action":
+                        break
+        if ba is not None and not await self._write_specs(env, ba):
+            return False
+
+        if customer is not None:
+            unconfirmed = sum(
+                1 for thread in build_threads(fetch_utterances(self.store.db_path))
+                if thread.is_specified() and not thread.is_confirmed()
+            )
+            for _ in range(unconfirmed):
+                if self.store.stop_requested():
+                    return False
+                customer.turn = Turn(
+                    self.max_rounds, Phase.CLOSING_REVIEW, allowed_actions(Phase.CLOSING_REVIEW, customer.role_group)
+                )
+                self._save(phase=Phase.CLOSING_REVIEW.value, speaker=customer.display_name)
+                await env.step({customer: LLMAction()})
+                self._log_rejections(customer, self.max_rounds, Phase.CLOSING_REVIEW)
+                customer.turn = None
+                if not self._collect(self.max_rounds):
+                    self.store.append_event("turn_skipped", round=self.max_rounds, agent_id=customer.social_agent_id,
+                                            phase=Phase.CLOSING_REVIEW.value, reason=customer.skip_reason or "no_action")
+                    if customer.skip_reason == "no_valid_action":
+                        break
+
+        if ba is not None and not await self._write_specs(env, ba):
+            return False
+
+        remaining = self._pending_spec_ids()
+        if remaining:
+            self.store.append_event("closing_incomplete", missing=remaining)
+
         coverage = self._coverage()
-        self.store.append_event("closing_end", requirements=coverage.requirements, specified=coverage.specified)
+        self.store.append_event(
+            "closing_end",
+            requirements=coverage.requirements,
+            specified=coverage.specified,
+            confirmed=coverage.confirmed,
+        )
         return True
 
     async def _serve_commands(self) -> None:
@@ -214,19 +331,41 @@ class MeetingRun:
         if config is None:
             raise ValueError(f"Simulation config not found: {self.simulation_id}")
         profiles = SimulationManager.get_agents(self.simulation_id)
+        event_config = config.get("event_config") or {}
+        self.agenda = [
+            str(topic).strip()
+            for topic in (event_config.get("hot_topics") or [])
+            if isinstance(topic, str) and topic.strip()
+        ]
+        self.goal = str(event_config.get("narrative_direction") or "").strip()
         use_simulation_log_dir(self.store.oasis_log_dir)
 
         if os.path.exists(self.store.db_path):
             os.remove(self.store.db_path)
-        self._save(status=RunStatus.RUNNING, pid=os.getpid(), started_at=utc_now_iso(), error=None, end_reason=None)
+        self._save(
+            status=RunStatus.RUNNING,
+            pid=os.getpid(),
+            started_at=utc_now_iso(),
+            error=None,
+            end_reason=None,
+            agenda_total=len(self.agenda),
+            agenda_covered=0,
+        )
         self.store.append_event(
-            "simulation_start", total_rounds=self.max_rounds, agents=len(profiles), graph_memory=self.graph_memory is not None
+            "simulation_start",
+            total_rounds=self.max_rounds,
+            agents=len(profiles),
+            graph_memory=self.graph_memory is not None,
+            narrative_direction=self.goal,
         )
         if self.graph_memory is not None:
             self.graph_memory.start()
 
         graph, agents = build_agent_graph(
-            profiles, config.get("agent_configs") or [], self.store.db_path, self.model or create_meeting_model()
+            profiles,
+            self.store.db_path,
+            self.model or create_meeting_model(),
+            duplicate_checker=self.duplicate_checker,
         )
         env = oasis.make(agent_graph=graph, platform=MeetingPlatform(self.store.db_path))
         await env.reset()
@@ -257,7 +396,13 @@ class MeetingRun:
                 coverage = self._coverage()
                 memory = self.graph_memory.stats() if self.graph_memory is not None else {}
                 self.store.append_event(
-                    "round_end", round=round_num, requirements=coverage.requirements, specified=coverage.specified,
+                    "round_end",
+                    round=round_num,
+                    requirements=coverage.requirements,
+                    specified=coverage.specified,
+                    confirmed=coverage.confirmed,
+                    agenda_total=self.state.agenda_total,
+                    agenda_covered=self.state.agenda_covered,
                     graph_items_sent=memory.get("items_sent"),
                 )
                 if self.store.pause_requested() and not self.store.stop_requested():
@@ -285,6 +430,22 @@ class MeetingRun:
                     graph_pending_episodes=ingestion.get("unprocessed_episodes", 0),
                     graph_failed_batches=ingestion.get("failed_batches", 0),
                 )
+            if self.normalizer is not None and self.state.status is not RunStatus.FAILED and end_reason != "stopped":
+                self._save(phase="normalizing", speaker=None)
+                try:
+                    req_set = await asyncio.to_thread(self.normalizer.normalize, self.simulation_id)
+                    self.store.save_requirements(req_set.to_dict())
+                    self._save(normalized_items=len(req_set.items))
+                    self.store.append_event(
+                        "requirements_normalized",
+                        total_items=len(req_set.items),
+                        open_items=len(req_set.open_items),
+                        fallbacks=req_set.stats.get("fallbacks", 0),
+                    )
+                except Exception as norm_err:
+                    logger.warning("Requirements normalization failed for %s: %s", self.simulation_id, norm_err)
+                    self._save(normalization_error=str(norm_err))
+                    self.store.append_event("normalization_error", error=str(norm_err))
             if self.state.status is not RunStatus.FAILED:
                 final = RunStatus.STOPPED if end_reason == "stopped" else RunStatus.COMPLETED
                 self._save(status=final, end_reason=end_reason, phase=None, speaker=None, completed_at=utc_now_iso())
@@ -294,18 +455,23 @@ class MeetingRun:
 
 
 def build_graph_services(simulation_id: str, llm_client: LLMClient, graph_memory: bool) -> Dict[str, Any]:
-    """Zep retriever, plus the live graph memory when enabled, for the simulation's graph; nothing without Zep."""
+    """Duplicate checker, normalizer, plus the Zep retriever and live graph memory when Zep is configured."""
+    services: Dict[str, Any] = {
+        "duplicate_checker": DuplicateChecker(llm_client),
+        "normalizer": RequirementNormalizer(llm_client),
+    }
     state = SimulationManager.get_simulation(simulation_id)
     config = SimulationManager.get_config(simulation_id) or {}
     graph_id = config.get("graph_id") or (state.graph_id if state else None)
     if not graph_id or not Config.ZEP_API_KEY:
-        return {}
+        return services
     from app.utils.zep_client import get_zep_client
 
     zep_client = get_zep_client()
-    services: Dict[str, Any] = {"retriever": GraphContextRetriever(graph_id, llm_client, zep_client)}
+    services["retriever"] = GraphContextRetriever(graph_id, llm_client, zep_client)
     if graph_memory:
         services["graph_memory"] = GraphMemoryUpdater(graph_id, simulation_id, zep_client)
+    services["normalizer"] = RequirementNormalizer(llm_client, zep_client=zep_client, graph_id=graph_id)
     return services
 
 

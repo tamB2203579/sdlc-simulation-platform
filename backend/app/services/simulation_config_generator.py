@@ -9,7 +9,6 @@ from typing import Any, Callable, Dict, List, Optional
 from app.config import Config
 from app.models.project_model import ProjectManager
 from app.models.simulation_config_model import (
-    AgentActivityConfig,
     EventConfig,
     RoundConfig,
     SeedPost,
@@ -21,7 +20,7 @@ from app.utils.timestamps import utc_now_iso
 
 logger = logging.getLogger(__name__)
 
-MAX_HOT_TOPICS = 5
+MAX_HOT_TOPICS = 12
 COMPLEXITY_LEVELS = ("low", "medium", "high")
 
 # Context budgets (characters), truncated per generation step.
@@ -87,24 +86,43 @@ def _event_config_schema(roles: List[str]) -> Dict[str, Any]:
             "hot_topics": {
                 "type": "array",
                 "items": {"type": "string"},
-                "description": f"Up to {MAX_HOT_TOPICS} requirement areas to discuss.",
+                "description": (
+                    f"Meeting agenda of up to {MAX_HOT_TOPICS} requirement areas covering every module and "
+                    "feature area in the brief and knowledge graph."
+                ),
             },
             "narrative_direction": {
                 "type": "string",
-                "description": "What the discussion should clarify and agree on.",
+                "description": (
+                    "How the workshop should unfold in 2-4 sentences: the assumption the opening posts "
+                    "start from, the areas the roles must reach agreement on, and the outcome the meeting "
+                    "should reach."
+                ),
             },
             "initial_posts": {
                 "type": "array",
                 "items": {
                     "type": "object",
                     "additionalProperties": False,
-                    "required": ["content", "poster_type"],
+                    "required": ["content", "poster_type", "agenda_topic", "priority"],
                     "properties": {
                         "content": {
                             "type": "string",
-                            "description": "A requirement statement in the poster role's own words, plain prose.",
+                            "description": (
+                                "A requirement statement in the poster role's own words, plain prose, "
+                                "opening the thread named in agenda_topic."
+                            ),
                         },
                         "poster_type": {"type": "string", "enum": roles},
+                        "agenda_topic": {
+                            "type": "string",
+                            "description": "The hot_topics entry this statement opens.",
+                        },
+                        "priority": {
+                            "type": "string",
+                            "enum": ["must", "should", "could"],
+                            "description": "Priority of this opening requirement: must, should, or could.",
+                        },
                     },
                 },
             },
@@ -116,54 +134,10 @@ def _event_config_schema(roles: List[str]) -> Dict[str, Any]:
     }
 
 
-AGENT_CONFIG_CONTEXT_LENGTH = 4000
-
-# Rule-based activity per role alias group, used when the LLM gives none.
-_ROLE_ACTIVITY_RULES: Dict[Optional[str], Dict[str, Any]] = {
-    "customer": {"activity_level": 0.85},
-    "ba": {"activity_level": 0.95},
-    "domainexpert": {"activity_level": 0.75},
-    None: {"activity_level": 0.8},
-}
-
-
-def _agent_configs_schema(agent_ids: List[int]) -> Dict[str, Any]:
-    """Structured-output schema for per-participant activity settings."""
-    return {
-        "type": "object",
-        "additionalProperties": False,
-        "required": ["agent_configs"],
-        "properties": {
-            "agent_configs": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "additionalProperties": False,
-                    "required": ["agent_id", "activity_level"],
-                    "properties": {
-                        "agent_id": {"type": "integer", "enum": agent_ids},
-                        "activity_level": {"type": "number", "description": "Chance to speak in its own phase, 0.3 to 1.0."},
-                    },
-                },
-            },
-        },
-    }
-
-
-def _clamp(value: Any, low: float, high: float, default: float) -> float:
-    if not isinstance(value, (int, float)) or isinstance(value, bool):
-        return default
-    return round(max(low, min(high, float(value))), 2)
-
-
-def agent_config_by_rule(agent_id: int, role: str) -> AgentActivityConfig:
-    """Default activity settings for a participant from its role."""
-    rule = _ROLE_ACTIVITY_RULES.get(role_group(normalize_role(role)), _ROLE_ACTIVITY_RULES[None])
-    return AgentActivityConfig(agent_id=agent_id, role=role, **rule)
-
-
 class SimulationConfigGenerator:
     """Generates simulation round configurations and seed requirement proposals using LiteLLM."""
+
+    MAX_HOT_TOPICS = MAX_HOT_TOPICS
 
     def __init__(self, llm_client: Optional[LLMClient] = None) -> None:
         self.llm_client = llm_client or LLMClient()
@@ -313,12 +287,24 @@ class SimulationConfigGenerator:
         role_list = ", ".join(f'"{r}"' for r in roles)
 
         system_prompt = (
-            "Write the opening posts of a requirements-analysis discussion between AI agents playing "
+            "Write the opening of a requirements-analysis workshop between AI agents playing "
             "requirements-analysis roles. The project context is domain knowledge, not the participants.\n"
             f"Any of these roles may open the discussion: {role_list}.\n"
-            "Each post is a requirement-related statement its role voices from its own perspective, "
-            "each on a different functional area, in plain prose with no Markdown.\n"
-            "Write all text in the language of the source text; keep poster_type exactly as listed."
+            "1. hot_topics: the meeting agenda, one topic per module and feature area in the brief and "
+            f"knowledge graph, capped at {MAX_HOT_TOPICS}.\n"
+            "2. narrative_direction: how the workshop should unfold, in 2-4 plain sentences. State the "
+            "assumption the opening posts start from, the areas where the roles must reach agreement "
+            "(scope, behaviour in abnormal states, constraints and thresholds, external systems), and the "
+            "outcome the meeting should reach. Describe the discussion rather than the product: do not "
+            "restate the opening posts, and do not assert facts the brief or knowledge graph does not "
+            "support.\n"
+            "3. initial_posts: 3 or 4 opening seed posts that start the workshop, each on a different "
+            "functional area and tagged with its agenda_topic from hot_topics, leaving the remaining "
+            "topics to be raised during the workshop. Each post is a requirement-related statement its "
+            "role voices from its own perspective, in plain prose with no Markdown, and it opens a thread "
+            "that narrative_direction expects the meeting to settle.\n"
+            "Write all text in the language of the source text; keep poster_type and agenda_topic exactly "
+            "as listed."
         )
 
         res = self.llm_client.chat_json_with_retry(
@@ -329,6 +315,12 @@ class SimulationConfigGenerator:
             json_schema=_event_config_schema(roles),
             schema_name="event_config",
         )
+
+        hot_topics = [
+            topic.strip()
+            for topic in res.get("hot_topics") or []
+            if isinstance(topic, str) and topic.strip()
+        ][:MAX_HOT_TOPICS]
 
         initial_posts: List[Dict[str, Any]] = []
         for post in res.get("initial_posts") or []:
@@ -346,72 +338,26 @@ class SimulationConfigGenerator:
                         roles[0],
                     )
                 poster_type = roles[0]
-            initial_posts.append({"content": content, "poster_type": poster_type})
+            raw_topic = str(post.get("agenda_topic") or "").strip()
+            agenda_topic = raw_topic if raw_topic in hot_topics else "other"
+            raw_priority = str(post.get("priority") or "").lower().strip()
+            priority = raw_priority if raw_priority in ("must", "should", "could") else "should"
+            initial_posts.append({
+                "content": content,
+                "poster_type": poster_type,
+                "agenda_topic": agenda_topic,
+                "priority": priority,
+            })
 
         if not initial_posts:
             raise LLMResponseError("LLM returned no usable initial_posts")
 
-        hot_topics = [
-            topic.strip()
-            for topic in res.get("hot_topics") or []
-            if isinstance(topic, str) and topic.strip()
-        ]
         return {
-            "hot_topics": hot_topics[:MAX_HOT_TOPICS],
+            "hot_topics": hot_topics,
             "narrative_direction": str(res.get("narrative_direction") or "").strip(),
             "initial_posts": initial_posts,
             "reasoning": str(res.get("reasoning") or "").strip(),
         }
-
-    def _generate_agent_configs(self, context: str, agents: List[Dict[str, Any]]) -> List[AgentActivityConfig]:
-        """Per-participant activity level from personas, falling back to role rules."""
-        participants = [
-            agent for agent in agents
-            if isinstance(agent, dict) and isinstance(agent.get("agent_id"), int) and not isinstance(agent.get("agent_id"), bool)
-        ]
-        if not participants:
-            return []
-        agent_ids = [agent["agent_id"] for agent in participants]
-        roster = "\n".join(
-            f"- agent_id {agent['agent_id']}: {agent_role(agent)} {agent.get('name') or ''}. "
-            f"{str(agent.get('bio') or '')[:300]} {str(agent.get('persona') or '')[:600]}".rstrip()
-            for agent in participants
-        )
-        system_prompt = (
-            "Decide how each participant of a requirements-analysis meeting behaves, from its role and persona. "
-            "activity_level is the chance it speaks in its own phase of a round (0.3 to 1.0). As a guide: the "
-            "Business Analyst drives the meeting and speaks most; the Customer speaks often about needs; the "
-            "Domain Expert speaks less, when a rule or constraint is at stake."
-        )
-        llm_configs: Dict[int, Dict[str, Any]] = {}
-        try:
-            res = self.llm_client.chat_json_with_retry(
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": f"## Participants\n{roster}\n\n## Project\n{context[:AGENT_CONFIG_CONTEXT_LENGTH]}"},
-                ],
-                json_schema=_agent_configs_schema(agent_ids),
-                schema_name="agent_configs",
-            )
-            for item in res.get("agent_configs") or []:
-                if isinstance(item, dict) and item.get("agent_id") in agent_ids:
-                    llm_configs[item["agent_id"]] = item
-        except Exception as exc:
-            logger.warning("LLM agent config generation failed, using role rules: %s", exc)
-
-        configs: List[AgentActivityConfig] = []
-        for agent in participants:
-            rule = agent_config_by_rule(agent["agent_id"], agent_role(agent))
-            item = llm_configs.get(agent["agent_id"])
-            if item is None:
-                configs.append(rule)
-                continue
-            configs.append(AgentActivityConfig(
-                agent_id=rule.agent_id,
-                role=rule.role,
-                activity_level=_clamp(item.get("activity_level"), 0.3, 1.0, rule.activity_level),
-            ))
-        return configs
 
     @staticmethod
     def assign_initial_post_agents(
@@ -472,6 +418,8 @@ class SimulationConfigGenerator:
                 "content": content,
                 "poster_type": poster_type,
                 "poster_agent_id": poster_agent_id,
+                "agenda_topic": str(item.get("agenda_topic") or "").strip(),
+                "priority": str(item.get("priority") or "should").strip(),
             })
 
         return assigned
@@ -509,11 +457,6 @@ class SimulationConfigGenerator:
             agents=agents,
         )
 
-        if progress_callback:
-            progress_callback("Configuring how each participant takes part...", 90)
-
-        agent_configs = self._generate_agent_configs(context, agents)
-
         reasoning_parts = [f"Rounds: {round_config.get('reasoning', '')}"]
         if raw_event_config.get("reasoning"):
             reasoning_parts.append(f"Seeds: {raw_event_config['reasoning']}")
@@ -531,7 +474,6 @@ class SimulationConfigGenerator:
                 narrative_direction=raw_event_config["narrative_direction"],
             ),
             agents=agents,
-            agent_configs=agent_configs,
             llm_model=getattr(self.llm_client, "model", Config.LLM_MODEL_NAME),
             generated_at=now,
             updated_at=now,

@@ -74,8 +74,22 @@ class MeetingPlatform(Platform):
     def _record(self, agent_id: int, action: SrsAction, info: Dict[str, Any], now: str) -> None:
         self.pl_utils._record_trace(agent_id, action.value, info, now)
 
-    async def propose_requirement(self, agent_id: int, content: str) -> Dict[str, Any]:
+    async def propose_requirement(self, agent_id: int, message: Any) -> Dict[str, Any]:
         """Open a requirement thread as a post."""
+        if isinstance(message, tuple):
+            if len(message) == 3:
+                content, agenda_topic, priority = message
+            elif len(message) == 2:
+                content, agenda_topic = message
+                priority = "should"
+            else:
+                content = str(message[0]) if message else ""
+                agenda_topic, priority = "", "should"
+        else:
+            content, agenda_topic, priority = str(message), "", "should"
+        priority = str(priority or "should").lower().strip()
+        if priority not in ("must", "should", "could"):
+            priority = "should"
         now = self._now()
         self.pl_utils._execute_db_command(
             "INSERT INTO post (user_id, content, created_at, num_likes, num_dislikes, num_shares) "
@@ -84,7 +98,13 @@ class MeetingPlatform(Platform):
             commit=True,
         )
         post_id = self.db_cursor.lastrowid
-        self._record(agent_id, SrsAction.PROPOSE_REQUIREMENT, {"content": content, "post_id": post_id}, now)
+        info: Dict[str, Any] = {
+            "content": content,
+            "post_id": post_id,
+            "agenda_topic": agenda_topic,
+            "priority": priority,
+        }
+        self._record(agent_id, SrsAction.PROPOSE_REQUIREMENT, info, now)
         return {"success": True, "post_id": post_id}
 
     async def _reply(
@@ -131,6 +151,10 @@ class MeetingPlatform(Platform):
         """Write the specification of a requirement thread."""
         return await self._reply(agent_id, SrsAction.SYNTHESIZE_SPEC, *message)
 
+    async def confirm_spec(self, agent_id: int, message: Tuple[int, str]) -> Dict[str, Any]:
+        """Confirm the latest specification of a requirement thread."""
+        return await self._reply(agent_id, SrsAction.CONFIRM_SPEC, *message)
+
 
 class MeetingAction(SocialAction):
     """Agent-side SRS actions sent to the MeetingPlatform over the OASIS channel."""
@@ -144,11 +168,12 @@ class MeetingAction(SocialAction):
             self.assert_constraint,
             self.challenge_assumption,
             self.synthesize_spec,
+            self.confirm_spec,
         )]
 
-    async def propose_requirement(self, content: str) -> Dict[str, Any]:
+    async def propose_requirement(self, content: str, agenda_topic: str = "", priority: str = "should") -> Dict[str, Any]:
         """Open a new requirement thread."""
-        return await self.perform_action(content, SrsAction.PROPOSE_REQUIREMENT.value)
+        return await self.perform_action((content, agenda_topic, priority), SrsAction.PROPOSE_REQUIREMENT.value)
 
     async def clarify_question(self, post_id: int, content: str) -> Dict[str, Any]:
         """Ask a probing question about a requirement."""
@@ -177,3 +202,7 @@ class MeetingAction(SocialAction):
     ) -> Dict[str, Any]:
         """Write the specification of a requirement, with the quoted evidence and whether it was found."""
         return await self.perform_action((post_id, content, evidence, evidence_verified), SrsAction.SYNTHESIZE_SPEC.value)
+
+    async def confirm_spec(self, post_id: int, content: str) -> Dict[str, Any]:
+        """Confirm the latest specification of a requirement matches your need."""
+        return await self.perform_action((post_id, content), SrsAction.CONFIRM_SPEC.value)

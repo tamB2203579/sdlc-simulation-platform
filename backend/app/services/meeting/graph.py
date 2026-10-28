@@ -15,9 +15,11 @@ from app.services.meeting.srs import SrsAction
 from app.services.meeting.transcript import Utterance
 from app.utils.llm_client import LLMClient
 from app.utils.timestamps import utc_now_iso
-from app.utils.zep_client import ZEP_INGESTION_WAIT_TIMEOUT_SECONDS, call_zep_read_with_retry
+from app.utils.zep_client import call_zep_read_with_retry
 
 logger = logging.getLogger(__name__)
+
+MEETING_INGESTION_WAIT_SECONDS = 15.0
 
 
 # ---- Reading graph context for the next speaker ----
@@ -79,14 +81,19 @@ class GraphContextRetriever:
             queries = []
         return (queries or [utterances[-1].content])[:MAX_QUERIES]
 
-    def retrieve(self, utterances: Sequence[Utterance]) -> str:
-        """Facts and entities related to the utterances, as a prompt section; empty on failure."""
-        if not self.graph_id or not utterances:
+    def retrieve(self, utterances: Sequence[Utterance], topics: Sequence[str] = ()) -> str:
+        """Facts and entities related to the utterances and agenda topics, as a prompt section; empty on failure."""
+        topic_queries = [t.strip() for t in topics if isinstance(t, str) and t.strip()]
+        if not self.graph_id or (not utterances and not topic_queries):
             return ""
         facts: List[str] = []
         entities: List[str] = []
         seen: set = set()
-        for query in self.search_queries(utterances):
+        queries = list(dict.fromkeys([
+            *(self.search_queries(utterances) if utterances else []),
+            *topic_queries,
+        ]))
+        for query in queries:
             try:
                 result = hybrid_search(
                     self.zep_client, self.graph_id, query, EDGE_LIMIT, NODE_LIMIT, operation="meeting graph search"
@@ -120,6 +127,7 @@ _ACTION_PHRASES: Dict[str, str] = {
     SrsAction.ASSERT_CONSTRAINT.value: "stated a constraint on",
     SrsAction.CHALLENGE_ASSUMPTION.value: "challenged an assumption of",
     SrsAction.SYNTHESIZE_SPEC.value: "wrote the specification of",
+    SrsAction.CONFIRM_SPEC.value: "confirmed the specification of",
 }
 _TOPIC_CHARS = 160
 
@@ -140,7 +148,8 @@ class MeetingActivity:
             said = f"proposed requirement #{u.post_id}: {u.content}"
         else:
             phrase = _ACTION_PHRASES.get(u.action, u.action)
-            said = f"{phrase} requirement #{u.post_id} ({topic}): {u.content}"
+            unverified = " (evidence not verified)" if u.unsupported else ""
+            said = f"{phrase} requirement #{u.post_id} ({topic}){unverified}: {u.content}"
         return f"[{self.timestamp}] [meeting round {self.round_num}] {u.speaker} ({u.role}) {said}"
 
 
@@ -185,8 +194,8 @@ class GraphMemoryUpdater:
         self._worker.start()
 
     def add(self, utterance: Utterance, round_num: int, timestamp: Optional[str] = None) -> None:
-        """Queue an utterance; statements without verified evidence never reach the graph."""
-        if utterance.unsupported:
+        """Queue an utterance; unsupported statements other than specifications never reach the graph."""
+        if utterance.unsupported and utterance.action != SrsAction.SYNTHESIZE_SPEC.value:
             self._stats["skipped_unsupported"] += 1
             return
         with self._accept_lock:
@@ -290,7 +299,7 @@ class GraphMemoryUpdater:
         self._pending_episodes = list(pending)
         return len(pending)
 
-    def stop(self, timeout: float = ZEP_INGESTION_WAIT_TIMEOUT_SECONDS) -> Dict[str, Any]:
+    def stop(self, timeout: float = MEETING_INGESTION_WAIT_SECONDS) -> Dict[str, Any]:
         """Drain the queue, send the tail batch, wait for Zep ingestion and return the run's figures."""
         deadline = time.time() + timeout
         with self._accept_lock:

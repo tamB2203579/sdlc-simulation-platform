@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass, field
 import json
 import os
 import sqlite3
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from app.services.meeting.srs import SRS_ACTION_VALUES, SrsAction
 
@@ -39,6 +39,8 @@ class Utterance:
     post_content: str = ""
     evidence: str = ""
     evidence_verified: Optional[bool] = None  # None when the action needs no evidence
+    agenda_topic: str = ""
+    priority: str = ""
 
     @property
     def unsupported(self) -> bool:
@@ -87,8 +89,20 @@ def fetch_utterances(db_path: str, after_rowid: int = 0, until_rowid: Optional[i
             post_content=post_content or "",
             evidence=str(info.get("evidence") or ""),
             evidence_verified=bool(verified) if verified is not None else None,
+            agenda_topic=str(info.get("agenda_topic") or ""),
+            priority=str(info.get("priority") or ""),
         ))
     return utterances
+
+
+def uncovered_agenda(utterances: Iterable[Utterance], agenda: Sequence[str]) -> List[str]:
+    """Agenda topics that no requirement proposal has covered yet, in agenda order."""
+    covered = {
+        u.agenda_topic
+        for u in utterances
+        if u.action == SrsAction.PROPOSE_REQUIREMENT.value and u.agenda_topic
+    }
+    return [topic for topic in agenda if topic and topic not in covered]
 
 
 @dataclass
@@ -99,6 +113,11 @@ class RequirementThread:
     proposal: Utterance
     replies: List[Utterance] = field(default_factory=list)
 
+    @property
+    def priority(self) -> str:
+        """Requirement priority stated by the proposer (must | should | could)."""
+        return self.proposal.priority or "should"
+
     def latest_spec_index(self) -> Optional[int]:
         """Index in replies of the latest synthesize_spec, if any."""
         for index in range(len(self.replies) - 1, -1, -1):
@@ -107,13 +126,36 @@ class RequirementThread:
         return None
 
     def is_specified(self) -> bool:
-        """True when the thread has a specification and nothing has been said after the latest one."""
+        """True when the thread has a specification and only confirmations, if anything, follow the latest one."""
         spec_index = self.latest_spec_index()
-        return spec_index is not None and spec_index == len(self.replies) - 1
+        return spec_index is not None and all(
+            reply.action == SrsAction.CONFIRM_SPEC.value for reply in self.replies[spec_index + 1 :]
+        )
+
+    def is_confirmed(self) -> bool:
+        """True when the latest specification is followed by a confirmation and no later discussion."""
+        spec_index = self.latest_spec_index()
+        tail = self.replies[spec_index + 1 :] if spec_index is not None else []
+        return bool(tail) and all(reply.action == SrsAction.CONFIRM_SPEC.value for reply in tail)
 
     def needs_spec(self) -> bool:
         """True when there is no specification yet, or the discussion went on after the latest one."""
         return not self.is_specified()
+
+    def needs_customer_reply(self) -> bool:
+        """True when a clarifying question was asked after the Customer's last statement on this thread."""
+        last_customer_idx = -1
+        for idx, reply in enumerate(self.replies):
+            if reply.role.lower() == "customer":
+                last_customer_idx = idx
+        return any(
+            reply.action == SrsAction.CLARIFY_QUESTION.value
+            for reply in self.replies[last_customer_idx + 1 :]
+        )
+
+    def awaiting_clarification(self) -> bool:
+        """True when the latest reply on the thread is already an unanswered clarify_question."""
+        return bool(self.replies) and self.replies[-1].action == SrsAction.CLARIFY_QUESTION.value
 
 
 def build_threads(utterances: Iterable[Utterance]) -> List[RequirementThread]:
@@ -129,11 +171,15 @@ def build_threads(utterances: Iterable[Utterance]) -> List[RequirementThread]:
     return list(threads.values())
 
 
-def render_meeting_state(utterances: Iterable[Utterance], max_chars: int = 12000) -> str:
+def render_meeting_state(utterances: Iterable[Utterance], max_chars: int = 80000) -> str:
     """Requirement threads as plain text for an agent prompt, keeping the newest text when trimmed."""
     blocks: List[str] = []
     for thread in build_threads(utterances):
-        lines = [f"Requirement #{thread.post_id} by {thread.proposal.speaker} ({thread.proposal.role}): {thread.proposal.content}"]
+        tag = " [outside agenda]" if thread.proposal.agenda_topic == "other" else ""
+        lines = [
+            f"Requirement #{thread.post_id} by {thread.proposal.speaker} ({thread.proposal.role}){tag}: "
+            f"{thread.proposal.content}"
+        ]
         lines.extend(f"  - {reply.to_line()}" for reply in thread.replies)
         blocks.append("\n".join(lines))
     text = "\n\n".join(blocks) or "No requirements have been raised yet."
@@ -144,13 +190,18 @@ def render_meeting_state(utterances: Iterable[Utterance], max_chars: int = 12000
 
 @dataclass(frozen=True)
 class SpecCoverage:
-    """How many requirement threads have an up-to-date specification."""
+    """How many requirement threads have an up-to-date specification and how many are confirmed."""
 
     requirements: int
     specified: int
+    confirmed: int = 0
 
 
 def spec_coverage(utterances: Iterable[Utterance]) -> SpecCoverage:
-    """Requirement threads raised so far and how many of them end with a specification."""
+    """Requirement threads raised so far, how many end with a specification, and how many are confirmed."""
     threads = build_threads(utterances)
-    return SpecCoverage(requirements=len(threads), specified=sum(1 for thread in threads if thread.is_specified()))
+    return SpecCoverage(
+        requirements=len(threads),
+        specified=sum(1 for thread in threads if thread.is_specified()),
+        confirmed=sum(1 for thread in threads if thread.is_confirmed()),
+    )

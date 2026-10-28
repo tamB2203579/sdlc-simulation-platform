@@ -518,8 +518,8 @@ def get_run_status(sim_id: str):
     if status is None:
         return jsonify({"success": False, "error": "No run found for this simulation"}), 404
     reqs = status.get("requirements", 0)
-    specs = status.get("specified", 0)
-    status["consensus_index"] = round(specs / max(1, reqs), 2) if reqs > 0 else 0.0
+    confirmed = status.get("confirmed", 0)
+    status["consensus_index"] = round(confirmed / max(1, reqs), 2) if reqs > 0 else 0.0
     return jsonify({"success": True, "data": status})
 
 
@@ -538,6 +538,20 @@ def get_run_status_detail(sim_id: str):
         "utterances": [{**u.to_dict(), **details.get(u.rowid, {})} for u in utterances],
         "next_rowid": utterances[-1].rowid if utterances else after_rowid,
     }})
+
+
+@simulation_bp.get("/<sim_id>/requirements")
+def get_simulation_requirements(sim_id: str):
+    """Return the normalized canonical requirement set, or 404 if not normalized yet."""
+    if not SimulationManager.is_valid_simulation_id(sim_id):
+        return jsonify({"success": False, "error": "Invalid simulation ID"}), 404
+    if SimulationManager.get_simulation(sim_id) is None:
+        return jsonify({"success": False, "error": "Simulation not found"}), 404
+    store = RunStore(SimulationManager.sim_dir(sim_id))
+    requirements = store.load_requirements()
+    if requirements is None:
+        return jsonify({"success": False, "error": "Requirements not normalized yet"}), 404
+    return jsonify({"success": True, "data": requirements})
 
 
 # 7. Raw Meeting Data (OASIS SQLite tables)
