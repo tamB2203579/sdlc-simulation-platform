@@ -304,3 +304,19 @@ def test_diagram_api_409_without_requirements(report_client):
     state = ReportManager.create_report(sim_id, project_id, None, "nasa")  # no content yet
     resp = report_client.post(f"/api/report/{state.report_id}/diagrams/generate", json={"type": "use_case"})
     assert resp.status_code == 409
+
+
+def test_update_diagram_saves_drawio_and_svg(report_client):
+    report_id = _report_with_requirements()
+    ReportManager.save_diagrams(report_id, [{"diagram_id": "diag_000000000000", "type": "use_case",
+                                             "mermaid": "flowchart LR\n A-->B", "drawio_xml": "", "svg": ""}])
+
+    resp = report_client.put(f"/api/report/{report_id}/diagrams/diag_000000000000",
+                             json={"drawio_xml": "<mxGraphModel/>", "svg": "<svg/>"})
+    assert resp.status_code == 200
+    updated = resp.get_json()["data"]
+    assert updated["drawio_xml"] == "<mxGraphModel/>" and updated["svg"] == "<svg/>"
+    assert ReportManager.get_diagrams(report_id)[0]["svg"] == "<svg/>"
+
+    missing = report_client.put(f"/api/report/{report_id}/diagrams/diag_zzzzzzzzzzzz", json={"svg": "x"})
+    assert missing.status_code == 404
