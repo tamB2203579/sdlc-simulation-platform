@@ -39,11 +39,13 @@ def _register_blueprints(app: Flask) -> None:
     from app.api.agent_routes import agent_bp
     from app.api.graph_routes import graph_bp
     from app.api.project_routes import project_bp
+    from app.api.report_routes import report_bp
     from app.api.simulation_routes import simulation_bp
 
     app.register_blueprint(agent_bp)
     app.register_blueprint(graph_bp)
     app.register_blueprint(project_bp)
+    app.register_blueprint(report_bp)
     app.register_blueprint(simulation_bp)
 
 

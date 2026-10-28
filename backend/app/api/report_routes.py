@@ -1,0 +1,134 @@
+"""Report API routes: SRS compilation, realtime streaming, retrieval (Module 5.0, Step 4)."""
+
+from __future__ import annotations
+
+import threading
+from typing import Any, Dict
+
+from flask import Blueprint, jsonify, request
+
+from app.models.report_model import ReportManager, ReportStatus, VALID_STANDARDS, DEFAULT_STANDARD
+from app.models.simulation_model import SimulationManager, SimulationStatus
+from app.models.task_model import task_manager, TaskStatus
+from app.services.report.generator import generate_and_save_report
+from app.utils.logger import get_logger
+
+logger = get_logger(__name__)
+
+report_bp = Blueprint("report", __name__, url_prefix="/api/report")
+
+# A report may only be compiled once the meeting has finished.
+_REPORTABLE_STATUSES = frozenset({SimulationStatus.COMPLETED, SimulationStatus.STOPPED})
+
+
+def _generate_task(report_id: str, task_id: str) -> None:
+    """Background SRS compilation; failures are surfaced to the task and the report state."""
+    try:
+        task_manager.update(task_id, status=TaskStatus.PROCESSING, message="Generating SRS...", progress=5)
+        generate_and_save_report(
+            report_id,
+            progress_callback=lambda msg, pct: task_manager.update(task_id, message=msg, progress=pct),
+        )
+        task_manager.complete(task_id, result={"report_id": report_id}, message="SRS generated.")
+    except Exception as exc:  # noqa: BLE001 - report state already marked failed by the generator
+        logger.exception("Report generation task failed for %s", report_id)
+        task_manager.fail(task_id, error=str(exc), message=f"Generation failed: {exc}")
+
+
+@report_bp.post("/generate")
+def generate_report():
+    """Start async SRS compilation for a finished simulation; returns report_id + task_id immediately."""
+    data = request.get_json(silent=True) or {}
+    sim_id = str(data.get("simulation_id") or "").strip()
+    if not SimulationManager.is_valid_simulation_id(sim_id):
+        return jsonify({"success": False, "error": "A valid simulation_id is required"}), 400
+
+    sim = SimulationManager.get_simulation(sim_id)
+    if sim is None:
+        return jsonify({"success": False, "error": "Simulation not found"}), 404
+    if sim.status not in _REPORTABLE_STATUSES:
+        return jsonify({"success": False, "error": "The meeting has not finished yet"}), 409
+
+    standard = str(data.get("standard") or DEFAULT_STANDARD).lower()
+    if standard not in VALID_STANDARDS:
+        return jsonify({"success": False, "error": f"standard must be one of {list(VALID_STANDARDS)}"}), 400
+
+    graph_id = data.get("graph_id") or sim.graph_id
+    state = ReportManager.create_report(sim_id, sim.project_id, graph_id, standard)
+
+    task = task_manager.create("report_generate")
+    state.generate_task_id = task.task_id
+    ReportManager.save_state(state)
+
+    threading.Thread(target=_generate_task, args=(state.report_id, task.task_id), daemon=True).start()
+    return jsonify({"success": True, "data": {
+        "report_id": state.report_id,
+        "task_id": task.task_id,
+        "status": state.status.value,
+    }}), 202
+
+
+def _realtime_payload(state) -> Dict[str, Any]:
+    """State + whatever document exists so far, for the Step 4 streaming view."""
+    content = ReportManager.get_content(state.report_id) or {}
+    return {
+        "report_id": state.report_id,
+        "simulation_id": state.simulation_id,
+        "status": state.status.value,
+        "current_stage": state.current_stage,
+        "progress": state.progress,
+        "is_generating": state.status == ReportStatus.GENERATING,
+        "error": state.error,
+        "standard": state.standard,
+        "version": state.version,
+        "markdown_content": content.get("markdown_content", ""),
+        "sections": content.get("sections", []),
+        "requirements": content.get("requirements", []),
+    }
+
+
+@report_bp.get("/<report_id>/realtime")
+def report_realtime(report_id: str):
+    """Compilation progress plus the document built so far (markdown, sections, requirements)."""
+    if not ReportManager.is_valid_report_id(report_id):
+        return jsonify({"success": False, "error": "Invalid report ID"}), 404
+    state = ReportManager.get_state(report_id)
+    if state is None:
+        return jsonify({"success": False, "error": "Report not found"}), 404
+    return jsonify({"success": True, "data": _realtime_payload(state)})
+
+
+@report_bp.get("/by-simulation/<sim_id>")
+def report_by_simulation(sim_id: str):
+    """Latest report for a simulation (Step 4 checks this before generating)."""
+    if not SimulationManager.is_valid_simulation_id(sim_id):
+        return jsonify({"success": False, "error": "Invalid simulation ID"}), 404
+    state = ReportManager.by_simulation(sim_id)
+    if state is None:
+        return jsonify({"success": False, "error": "No report for this simulation"}), 404
+    return jsonify({"success": True, "data": {
+        "report_id": state.report_id,
+        "simulation_id": state.simulation_id,
+        "status": state.status.value,
+        "standard": state.standard,
+        "version": state.version,
+    }})
+
+
+@report_bp.get("/<report_id>")
+def get_report(report_id: str):
+    """Full report document: markdown, sections, requirements, rtm and open items."""
+    if not ReportManager.is_valid_report_id(report_id):
+        return jsonify({"success": False, "error": "Invalid report ID"}), 404
+    state = ReportManager.get_state(report_id)
+    if state is None:
+        return jsonify({"success": False, "error": "Report not found"}), 404
+    content = ReportManager.get_content(report_id) or {}
+    return jsonify({"success": True, "data": {
+        **content,
+        "report_id": report_id,
+        "status": state.status.value,
+        "standard": state.standard,
+        "version": state.version,
+        "error": state.error,
+    }})
