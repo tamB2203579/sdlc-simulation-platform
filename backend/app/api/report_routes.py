@@ -5,12 +5,13 @@ from __future__ import annotations
 import threading
 from typing import Any, Dict
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, Response, jsonify, request
 
 from app.models.report_model import ReportManager, ReportStatus, VALID_STANDARDS, DEFAULT_STANDARD
 from app.models.simulation_model import SimulationManager, SimulationStatus
 from app.models.task_model import task_manager, TaskStatus
 from app.services.report.diagrams import DIAGRAM_TYPES, generate_and_save_diagram
+from app.services.report.export import ExportError, ExportUnavailable, export_report
 from app.services.report.generator import generate_and_save_report
 from app.utils.logger import get_logger
 from app.utils.timestamps import utc_now_iso
@@ -194,6 +195,31 @@ def update_diagram(report_id: str, diagram_id: str):
     target["updated_at"] = utc_now_iso()
     ReportManager.save_diagrams(report_id, diagrams)
     return jsonify({"success": True, "data": target})
+
+
+# --- S3-05: multi-format export ---
+
+@report_bp.get("/<report_id>/export")
+def export_report_route(report_id: str):
+    """Download the SRS as md | pdf | docx | drawio | zip (optionally a specific version)."""
+    if not ReportManager.is_valid_report_id(report_id):
+        return jsonify({"success": False, "error": "Invalid report ID"}), 404
+    fmt = (request.args.get("format") or "md").lower()
+    version = request.args.get("version", type=int)
+    diagram_id = request.args.get("diagram_id")
+    try:
+        result = export_report(report_id, fmt, version=version, diagram_id=diagram_id)
+    except ExportUnavailable as exc:
+        return jsonify({"success": False, "error": str(exc)}), 501
+    except ExportError as exc:
+        msg = str(exc)
+        status = 409 if "compil" in msg else 400 if "Unsupported" in msg else 404
+        return jsonify({"success": False, "error": msg}), status
+    return Response(
+        result.data,
+        mimetype=result.mimetype,
+        headers={"Content-Disposition": f'attachment; filename="{result.filename}"'},
+    )
 
 
 @report_bp.get("/<report_id>")
