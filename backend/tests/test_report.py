@@ -206,3 +206,101 @@ def test_generate_then_realtime_and_fetch(report_client):
 def test_by_simulation_404_without_report(report_client):
     sim_id = _finished_sim_id()
     assert report_client.get(f"/api/report/by-simulation/{sim_id}").status_code == 404
+
+
+# ---- S3-02: diagram engine ----
+
+class _FakeDiagramLLM:
+    model = "fake-diagram"
+
+    def chat_json(self, messages, json_schema=None, schema_name="", max_tokens=None):
+        return {"title": "Use Cases", "mermaid": "flowchart LR\n  Player-->Book", "linked_req_ids": ["SRS-X-001", "bogus"]}
+
+
+def _report_with_requirements() -> str:
+    sim_id, project_id = _finished_simulation()
+    state = ReportManager.create_report(sim_id, project_id, None, "nasa")
+    ReportManager.save_content(state.report_id, {
+        "report_id": state.report_id,
+        "title": "Court Booking SRS",
+        "requirements": [
+            {"req_id": "SRS-X-001", "kind": "functional", "statement": "book a court", "actors": ["Player"]},
+            {"req_id": "SRS-X-002", "kind": "quality", "statement": "respond fast"},
+        ],
+    })
+    return state.report_id
+
+
+def test_generate_diagram_stores_mermaid_and_validates_links(report_dirs):
+    from app.services.report.diagrams import generate_diagram
+
+    report_id = _report_with_requirements()
+    rec = generate_diagram(report_id, "use_case", llm_client=_FakeDiagramLLM())
+
+    assert rec["type"] == "use_case" and rec["mermaid"].startswith("flowchart LR")
+    assert rec["linked_req_ids"] == ["SRS-X-001"]  # 'bogus' dropped as not a real req id
+    assert ReportManager.get_diagrams(report_id)[0]["diagram_id"] == rec["diagram_id"]
+
+
+def test_generate_diagram_replaces_same_type_and_keeps_others(report_dirs):
+    from app.services.report.diagrams import generate_diagram
+
+    report_id = _report_with_requirements()
+    generate_diagram(report_id, "use_case", llm_client=_FakeDiagramLLM())
+    generate_diagram(report_id, "use_case", llm_client=_FakeDiagramLLM())  # redraw
+    generate_diagram(report_id, "architecture", llm_client=_FakeDiagramLLM())
+
+    diagrams = ReportManager.get_diagrams(report_id)
+    assert [d["type"] for d in diagrams] == ["use_case", "architecture"]  # one per type, ordered
+
+
+def test_generate_diagram_falls_back_when_llm_fails(report_dirs):
+    from app.services.report.diagrams import generate_diagram
+
+    class _BrokenLLM:
+        model = "broken"
+
+        def chat_json(self, *a, **k):
+            raise RuntimeError("down")
+
+    report_id = _report_with_requirements()
+    rec = generate_diagram(report_id, "architecture", llm_client=_BrokenLLM())
+    assert rec["mermaid"].startswith("flowchart TB")  # placeholder of the right dialect
+    assert rec["linked_req_ids"] == ["SRS-X-001", "SRS-X-002"]  # architecture covers all
+
+
+def _fake_gen_diagram(report_id, diagram_type, progress_callback=None, llm_client=None):
+    rec = {"diagram_id": "diag_000000000000", "report_id": report_id, "type": diagram_type,
+           "title": "T", "mermaid": "flowchart LR\n A-->B", "linked_req_ids": [],
+           "drawio_xml": "", "svg": "", "png": ""}
+    ReportManager.save_diagrams(report_id, [rec])
+    return rec
+
+
+def test_diagram_api_generate_status_and_list(report_client, monkeypatch):
+    monkeypatch.setattr("app.api.report_routes.generate_and_save_diagram", _fake_gen_diagram)
+    report_id = _report_with_requirements()
+
+    assert report_client.post(f"/api/report/{report_id}/diagrams/generate", json={"type": "nope"}).status_code == 400
+
+    resp = report_client.post(f"/api/report/{report_id}/diagrams/generate", json={"type": "use_case"})
+    assert resp.status_code == 202
+    task_id = resp.get_json()["data"]["task_id"]
+
+    deadline = time.time() + 5.0
+    while time.time() < deadline:
+        st = report_client.post(f"/api/report/{report_id}/diagrams/generate/status", json={"task_id": task_id})
+        if st.get_json()["data"]["status"] in ("completed", "failed"):
+            break
+        time.sleep(0.03)
+    assert st.get_json()["data"]["status"] == "completed"
+
+    diagrams = report_client.get(f"/api/report/{report_id}/diagrams").get_json()["data"]
+    assert len(diagrams) == 1 and diagrams[0]["type"] == "use_case"
+
+
+def test_diagram_api_409_without_requirements(report_client):
+    sim_id, project_id = _finished_simulation()
+    state = ReportManager.create_report(sim_id, project_id, None, "nasa")  # no content yet
+    resp = report_client.post(f"/api/report/{state.report_id}/diagrams/generate", json={"type": "use_case"})
+    assert resp.status_code == 409
