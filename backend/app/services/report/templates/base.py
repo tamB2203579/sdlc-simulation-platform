@@ -10,7 +10,7 @@ Step 4 editor turns into clickable badges for the two-way graph sync.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 import re
 from typing import Any, Callable, Dict, List
 
@@ -196,6 +196,18 @@ def rtm_table(ctx: RenderContext) -> str:
         f"| [{r['req_id']}] | {len(r.get('graph_node_ids') or [])} | {r.get('thread_id', '')} | "
         f"{', '.join('#' + str(x) for x in (r.get('source_rowids') or [])) or '—'} |"
         for r in ctx.rtm
+    ]
+    return header + "\n" + "\n".join(rows)
+
+
+def verification_matrix(ctx: RenderContext) -> str:
+    """Qualification/verification matrix: each requirement to its verification method."""
+    if not ctx.requirements:
+        return "_No requirements to verify._"
+    header = "| Requirement | Verification Method |\n|---|---|"
+    rows = [
+        f"| [{r['req_id']}] | {_VERIFICATION.get(r.get('verification_method', 'inspection'), 'Inspection')} |"
+        for r in ctx.requirements
     ]
     return header + "\n" + "\n".join(rows)
 
