@@ -138,7 +138,7 @@ def generate_diagram(
             messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
             json_schema=_diagram_schema(req_ids),
             schema_name="diagram",
-            max_tokens=2048,
+            max_tokens=6144,  # headroom for reasoning models that spend tokens before the JSON
         )
         mermaid = str(res.get("mermaid") or "").strip()
         title = str(res.get("title") or spec["title"]).strip() or spec["title"]
