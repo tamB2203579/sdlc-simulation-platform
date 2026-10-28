@@ -320,3 +320,96 @@ def test_update_diagram_saves_drawio_and_svg(report_client):
 
     missing = report_client.put(f"/api/report/{report_id}/diagrams/diag_zzzzzzzzzzzz", json={"svg": "x"})
     assert missing.status_code == 404
+
+
+# ---- S3-05: export ----
+
+def _completed_report_with_content() -> str:
+    sim_id, project_id = _finished_simulation()
+    state = ReportManager.create_report(sim_id, project_id, None, "nasa")
+    state.status = ReportStatus.COMPLETED
+    ReportManager.save_state(state)
+    ReportManager.save_content(state.report_id, {
+        "report_id": state.report_id,
+        "title": "Court Booking SRS",
+        "domain": "COURTB",
+        "markdown_content": "# Court Booking SRS\n\n## 1. Introduction\n\nThe system books courts.\n\n"
+                            "## 2. Requirements\n\n#### [SRS-COURTB-001] book a court\nThe system **SHALL** book a court.\n\n"
+                            "| Requirement | Method |\n|---|---|\n| [SRS-COURTB-001] | Test |\n",
+        "requirements": [{"req_id": "SRS-COURTB-001", "kind": "functional", "statement": "book a court"}],
+        "rtm": [{"req_id": "SRS-COURTB-001", "graph_node_ids": [], "source_rowids": []}],
+        "open_items": [],
+        "generated_at": "2026-10-28T00:00:00Z",
+    })
+    ReportManager.save_diagrams(state.report_id, [{
+        "diagram_id": "diag_000000000000", "type": "use_case", "title": "Use Cases",
+        "mermaid": "flowchart LR\n Player-->Book", "drawio_xml": "<mxGraphModel/>", "svg": "", "png": "",
+        "linked_req_ids": ["SRS-COURTB-001"],
+    }])
+    return state.report_id
+
+
+def test_export_md_includes_requirements_and_diagrams(report_dirs):
+    from app.services.report.export import export_md
+
+    res = export_md(_completed_report_with_content())
+    text = res.data.decode("utf-8")
+    assert res.filename.endswith(".md")
+    assert "[SRS-COURTB-001]" in text and "## Design Diagrams" in text and "flowchart LR" in text
+
+
+def test_export_docx_is_a_valid_office_file(report_dirs):
+    from app.services.report.export import export_docx
+
+    res = export_docx(_completed_report_with_content())
+    assert res.filename.endswith(".docx") and res.data[:2] == b"PK" and len(res.data) > 1000
+
+
+def test_export_zip_bundles_md_docx_and_manifest(report_dirs):
+    import io
+    import json
+    import zipfile
+    from app.services.report.export import export_zip
+
+    res = export_zip(_completed_report_with_content())
+    with zipfile.ZipFile(io.BytesIO(res.data)) as zf:
+        names = zf.namelist()
+        assert "srs.md" in names and "srs.docx" in names and "manifest.json" in names
+        assert "diagrams/use_case.drawio" in names and "diagrams/use_case.mmd" in names
+        manifest = json.loads(zf.read("manifest.json"))
+        assert manifest["standard"] == "nasa" and manifest["version"] == 1
+
+
+def test_export_drawio_single_and_bundle(report_dirs):
+    from app.services.report.export import export_drawio
+
+    rid = _completed_report_with_content()
+    one = export_drawio(rid, diagram_id="diag_000000000000")
+    assert one.filename.endswith(".drawio") and b"mxGraphModel" in one.data
+    allz = export_drawio(rid)
+    assert allz.filename.endswith(".zip")
+
+
+def test_export_unsupported_and_generating(report_dirs):
+    from app.services.report.export import export_report, ExportError
+
+    rid = _completed_report_with_content()
+    with pytest.raises(ExportError, match="Unsupported"):
+        export_report(rid, "xml")
+
+    sim_id, project_id = _finished_simulation()
+    gen = ReportManager.create_report(sim_id, project_id, None, "nasa")  # status generating, no content
+    with pytest.raises(ExportError, match="compil"):
+        export_report(gen.report_id, "md")
+
+
+def test_export_route_md_and_errors(report_client):
+    rid = _completed_report_with_content()
+    resp = report_client.get(f"/api/report/{rid}/export?format=md")
+    assert resp.status_code == 200
+    assert "attachment" in resp.headers.get("Content-Disposition", "")
+    assert b"[SRS-COURTB-001]" in resp.data
+
+    # Unknown version -> 404; PDF -> 200 if Chromium present else 501.
+    assert report_client.get(f"/api/report/{rid}/export?format=md&version=99").status_code == 404
+    assert report_client.get(f"/api/report/{rid}/export?format=pdf").status_code in (200, 501)
