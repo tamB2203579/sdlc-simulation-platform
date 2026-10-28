@@ -1,0 +1,151 @@
+"""Compile a simulation's meeting result into a standard SRS document, chapter by chapter.
+
+Pipeline: normalize the meeting into the standard-neutral ``RequirementSet`` (Tam's
+``RequirementNormalizer``) → assign ``[SRS-<DOMAIN>-NNN]`` ids + RTM → render the chosen standard
+template section by section, saving ``report.json`` after every section so the Step 4 UI can stream the
+document in. The neutral set is also persisted for S3-03/S3-04 to reuse.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from typing import Any, Callable, List, Optional
+
+from app.models.project_model import ProjectManager
+from app.models.report_model import ReportManager, ReportStatus
+from app.models.simulation_model import SimulationManager
+from app.services.report.identifiers import assign_srs_ids, build_rtm, domain_slug
+from app.services.report.templates import RenderContext, get_template
+from app.services.requirements import RequirementNormalizer
+from app.utils.json_store import write_json_atomic
+from app.utils.logger import get_logger
+from app.utils.timestamps import utc_now_iso
+
+logger = get_logger(__name__)
+
+ProgressCallback = Callable[[str, int], None]
+
+_SUBHEADING = re.compile(r"^###\s+(.*)$", re.MULTILINE)
+
+
+def _toc_entry(title: str, anchor: str, body: str) -> dict:
+    """A top-level chapter plus its ### subsections, for the outline tree."""
+    children = [
+        {"title": m.strip(), "anchor": _anchor(m.strip()), "level": 2}
+        for m in _SUBHEADING.findall(body)
+    ]
+    return {"title": title, "anchor": anchor, "level": 1, "children": children}
+
+
+def _anchor(title: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-") or "section"
+
+
+def generate_and_save_report(
+    report_id: str,
+    progress_callback: Optional[ProgressCallback] = None,
+    llm_client: Any = None,
+    zep_client: Any = None,
+) -> dict:
+    """Generate the SRS for a report and stream it into report.json; mark the report completed/failed."""
+    state = ReportManager.get_state(report_id)
+    if state is None:
+        raise ValueError(f"Report not found: {report_id}")
+
+    def report(message: str, progress: int) -> None:
+        state.current_stage = message
+        state.progress = max(0, min(100, progress))
+        ReportManager.save_state(state)
+        if progress_callback:
+            progress_callback(message, progress)
+
+    try:
+        sim = SimulationManager.get_simulation(state.simulation_id)
+        project = ProjectManager.get_project(state.project_id) if state.project_id else None
+        project_name = project.name if project else state.project_id
+        graph_id = state.graph_id or (sim.graph_id if sim else None)
+
+        # 1. Normalize the meeting into the standard-neutral requirement set.
+        report("Analyzing meeting results...", 8)
+        zep = zep_client
+        if zep is None and graph_id:
+            try:
+                from app.utils.zep_client import get_zep_client
+
+                zep = get_zep_client()
+            except Exception as exc:  # noqa: BLE001 - graph links are optional
+                logger.warning("Zep unavailable, requirements will have no graph links: %s", exc)
+        req_set = RequirementNormalizer(llm_client=llm_client, zep_client=zep, graph_id=graph_id).normalize(
+            state.simulation_id
+        )
+        write_json_atomic(
+            os.path.join(ReportManager.report_dir(report_id), "requirement_set.json"),
+            req_set.to_dict(),
+        )
+
+        # 2. Assign SRS ids + RTM (deterministic).
+        report("Assigning requirement identifiers...", 20)
+        domain = domain_slug(project_name)
+        requirements = assign_srs_ids(req_set, domain)
+        rtm = build_rtm(requirements)
+        open_items = [oi.to_dict() for oi in req_set.open_items]
+
+        template = get_template(state.standard)
+        ctx = RenderContext(
+            project_name=project_name,
+            domain=domain,
+            standard=state.standard,
+            project=req_set.project.to_dict(),
+            requirements=requirements,
+            rtm=rtm,
+            open_items=open_items,
+            llm=llm_client,
+        )
+
+        # 3. Render section by section, streaming into report.json after each.
+        title = f"{template.title} — {project_name}"
+        header = (
+            f"# {title}\n\n"
+            f"> Standard: {state.standard.upper()} · Domain: {domain} · Generated: {utc_now_iso()}\n"
+        )
+        parts: List[str] = [header]
+        toc: List[dict] = []
+        sections = template.sections()
+        span = 95 - 25  # progress window reserved for rendering
+        for idx, section in enumerate(sections):
+            report(f"Writing: {section.title}", 25 + int(span * idx / max(1, len(sections))))
+            body = section.render(ctx)
+            parts.append(f"## {section.title}\n\n{body}")
+            toc.append(_toc_entry(section.title, section.anchor, body))
+            content = {
+                "report_id": report_id,
+                "simulation_id": state.simulation_id,
+                "project_id": state.project_id,
+                "graph_id": graph_id,
+                "standard": state.standard,
+                "domain": domain,
+                "title": title,
+                "markdown_content": "\n\n".join(parts),
+                "sections": list(toc),
+                "requirements": requirements,
+                "rtm": rtm,
+                "open_items": open_items,
+                "generated_at": req_set.generated_at,
+                "updated_at": utc_now_iso(),
+            }
+            ReportManager.save_content(report_id, content)
+
+        # 4. Mark completed.
+        state.status = ReportStatus.COMPLETED
+        report("Completed.", 100)
+        logger.info("Report %s generated: %d requirements, standard=%s", report_id, len(requirements), state.standard)
+        return content
+    except Exception as exc:  # noqa: BLE001 - surface failure to state + caller
+        logger.exception("Report generation failed for %s", report_id)
+        latest = ReportManager.get_state(report_id) or state
+        latest.status = ReportStatus.FAILED
+        latest.error = str(exc)
+        latest.current_stage = "failed"
+        ReportManager.save_state(latest)
+        raise
