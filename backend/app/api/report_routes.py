@@ -13,6 +13,7 @@ from app.models.task_model import task_manager, TaskStatus
 from app.services.report.diagrams import DIAGRAM_TYPES, generate_and_save_diagram
 from app.services.report.generator import generate_and_save_report
 from app.utils.logger import get_logger
+from app.utils.timestamps import utc_now_iso
 
 logger = get_logger(__name__)
 
@@ -174,6 +175,25 @@ def list_diagrams(report_id: str):
     if ReportManager.get_state(report_id) is None:
         return jsonify({"success": False, "error": "Report not found"}), 404
     return jsonify({"success": True, "data": ReportManager.get_diagrams(report_id)})
+
+
+@report_bp.put("/<report_id>/diagrams/<diagram_id>")
+def update_diagram(report_id: str, diagram_id: str):
+    """Save edits to a diagram (Draw.io XML + rendered svg/png, or an edited Mermaid source)."""
+    if not ReportManager.is_valid_report_id(report_id):
+        return jsonify({"success": False, "error": "Invalid report ID"}), 404
+    data = request.get_json(silent=True) or {}
+    diagrams = ReportManager.get_diagrams(report_id)
+    target = next((d for d in diagrams if d.get("diagram_id") == diagram_id), None)
+    if target is None:
+        return jsonify({"success": False, "error": "Diagram not found"}), 404
+
+    for key in ("mermaid", "drawio_xml", "svg", "png", "title", "linked_req_ids"):
+        if key in data:
+            target[key] = data[key]
+    target["updated_at"] = utc_now_iso()
+    ReportManager.save_diagrams(report_id, diagrams)
+    return jsonify({"success": True, "data": target})
 
 
 @report_bp.get("/<report_id>")
