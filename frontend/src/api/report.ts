@@ -33,7 +33,10 @@ export interface Diagram {
   diagram_id: string;
   report_id: string;
   type: DiagramType;
+  /** Diagram source language: "plantuml" for use-case (real UML), "mermaid" otherwise. */
+  format?: "mermaid" | "plantuml";
   title: string;
+  /** Source code in `format` (the field keeps the name `mermaid` for back-compat). */
   mermaid: string;
   drawio_xml: string;
   svg: string;
