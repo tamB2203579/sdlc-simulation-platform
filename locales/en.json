@@ -388,9 +388,15 @@
   },
   "report": {
    "title": "Report",
-   "subtitle": "SRS editor",
+   "viewAria": "Report view",
+   "views": {
+    "srs": "SRS editor",
+    "diagram": "Diagram canvas"
+   },
    "placeholder": "The SRS editor lands here next.",
    "placeholderHint": "The report agent is already wired up; document editing is the next step.",
+   "diagramPlaceholder": "The diagram canvas lands here next.",
+   "diagramHint": "Requirements, actors and flows will be drawn on this canvas.",
    "comingSoon": "Coming next",
    "export": "Export"
   }
