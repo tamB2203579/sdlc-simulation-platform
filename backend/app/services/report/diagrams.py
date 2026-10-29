@@ -29,15 +29,24 @@ _SPEC: Dict[str, Dict[str, str]] = {
         "format": "plantuml",
         "header": "@startuml",
         "instruction": (
-            "Produce a UML use-case diagram in PlantUML, in this exact order:\n"
-            "1. Declare EVERY actor FIRST and OUTSIDE any rectangle: actor \"Patient\" as Patient.\n"
-            "2. Then open the system boundary and put ONLY use cases inside it:\n"
-            "   rectangle \"System Name\" {\n     usecase \"Book Appointment\" as UC1\n     ...\n   }\n"
-            "3. Associate an actor with a use case using a PLAIN line with NO arrowhead: Patient -- UC1.\n"
-            "4. include: base ..> included : <<include>>  (arrow points to the included use case).\n"
-            "   extend: extension ..> base : <<extend>>  (arrow points to the base use case).\n"
-            "Actors never go inside the rectangle. Derive actors from the requirement actors and use cases from "
-            "the functional requirements. End with @enduml."
+            "Produce a CLEAN, readable UML use-case diagram in PlantUML — not an exhaustive dump.\n"
+            "Scope rules:\n"
+            "- Actors are ONLY entities OUTSIDE the system: human user roles (Patient, Doctor, Receptionist, "
+            "Pharmacist, Administrator) and genuine third-party systems (payment gateway, email/SMS gateway, "
+            "external identity provider). NEVER make an internal component of the system into an actor — anything "
+            "named '... Service', '... UI', scheduler, audit log, internal API, or a module being built is part of "
+            "the system, not an actor; omit it.\n"
+            "- Show only the PRIMARY, user-goal-level use cases (aim for about 8-15). Fold low-level steps, "
+            "error/exception handling, retries and alternate flows into the main use case they belong to; do not "
+            "create a use case per requirement.\n"
+            "Syntax order:\n"
+            "1. Add 'left to right direction' after @startuml to keep it compact.\n"
+            "2. Declare every actor FIRST, OUTSIDE any rectangle: actor \"Patient\" as Patient.\n"
+            "3. Open the boundary and put ONLY use cases inside: rectangle \"System Name\" {{ usecase \"Book "
+            "Appointment\" as UC1 ... }}.\n"
+            "4. Associate actor to use case with a PLAIN line, NO arrowhead: Patient -- UC1.\n"
+            "5. include: base ..> included : <<include>>. extend: extension ..> base : <<extend>>. "
+            "Use include/extend sparingly for the few that matter. End with @enduml."
         ),
     },
     "architecture": {
