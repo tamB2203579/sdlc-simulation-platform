@@ -13,6 +13,14 @@ export const API_BASE_URL =
   "http://localhost:5000";
 
 /**
+ * PlantUML rendering server (encodes diagram text into an image URL). Defaults to the public server;
+ * set NEXT_PUBLIC_PLANTUML_URL to a self-hosted plantuml-server to keep diagram text private.
+ */
+export const PLANTUML_URL =
+  process.env.NEXT_PUBLIC_PLANTUML_URL?.replace(/\/$/, "") ??
+  "https://www.plantuml.com/plantuml";
+
+/**
  * Accepted upload formats. Mirrors the backend whitelist in
  * backend/app/config.py (ALLOWED_EXTENSION). Keep the two in sync.
  */

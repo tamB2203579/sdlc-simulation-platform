@@ -19,6 +19,7 @@ import {
   type Diagram,
   type DiagramType,
 } from "@/api/report";
+import { PLANTUML_URL } from "@/lib/constants";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -224,7 +225,7 @@ function EmptyHint({ icon, text }: { icon: React.ReactNode; text: string }) {
   );
 }
 
-/** Renders the diagram's Mermaid source to SVG client-side. */
+/** Renders a diagram: PlantUML (use-case, real UML) via the PlantUML server, else Mermaid client-side. */
 function MermaidPreview({
   diagram,
   t,
@@ -232,15 +233,31 @@ function MermaidPreview({
   diagram: Diagram;
   t: (key: string, vars?: Record<string, string | number>) => string;
 }) {
+  const isPlantuml = diagram.format === "plantuml";
   const [svg, setSvg] = useState<string>("");
   const [failed, setFailed] = useState(false);
   const [showList, setShowList] = useState(false);
+  const [plantumlUrl, setPlantumlUrl] = useState<string>("");
 
   useEffect(() => {
     let active = true;
+    setFailed(false);
+    setSvg("");
+    setPlantumlUrl("");
+    if (isPlantuml) {
+      (async () => {
+        try {
+          const encoder = (await import("plantuml-encoder")).default;
+          if (active) setPlantumlUrl(`${PLANTUML_URL}/svg/${encoder.encode(diagram.mermaid)}`);
+        } catch {
+          if (active) setFailed(true);
+        }
+      })();
+      return () => {
+        active = false;
+      };
+    }
     (async () => {
-      setFailed(false);
-      setSvg("");
       try {
         const mermaid = (await import("mermaid")).default;
         mermaid.initialize({ startOnLoad: false, theme: "neutral", securityLevel: "strict" });
@@ -259,13 +276,22 @@ function MermaidPreview({
     return () => {
       active = false;
     };
-  }, [diagram.diagram_id, diagram.mermaid]);
+  }, [diagram.diagram_id, diagram.mermaid, isPlantuml]);
 
   return (
     <div className="flex h-full flex-col gap-2">
       <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-border/80 bg-white p-4 dark:bg-muted/20">
         {failed ? (
           <pre className="whitespace-pre-wrap font-mono text-[11px] text-muted-foreground">{diagram.mermaid}</pre>
+        ) : isPlantuml ? (
+          plantumlUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={plantumlUrl} alt={diagram.title} className="mx-auto h-auto max-w-full" onError={() => setFailed(true)} />
+          ) : (
+            <div className="flex h-full items-center justify-center text-muted-foreground">
+              <Loader2 className="size-5 animate-spin" />
+            </div>
+          )
         ) : svg ? (
           <div className="mermaid-preview [&_svg]:mx-auto [&_svg]:h-auto [&_svg]:max-w-full" dangerouslySetInnerHTML={{ __html: svg }} />
         ) : (
