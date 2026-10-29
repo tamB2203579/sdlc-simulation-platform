@@ -348,5 +348,73 @@
    "demo": "Showing the demo transcript until a meeting run starts."
   },
   "phaseLabel": "PHASE 03 OF 05"
+ },
+ "step4": {
+  "phaseLabel": "PHASE 04 OF 05",
+  "title": "Report & Artifacts Synthesis",
+  "viewAria": "Workspace view",
+  "panes": {
+   "split": "All panes",
+   "graph": "Knowledge",
+   "chat": "Report agent",
+   "report": "Report"
+  },
+  "graph": {
+   "title": "Project knowledge graph",
+   "subtitle": "Entity-relation topology",
+   "empty": "No knowledge graph has been built for this project yet."
+  },
+  "chat": {
+   "title": "Report agent",
+   "subtitle": "Grounded in the meeting, the graph and the requirement set",
+   "emptyTitle": "Ask about this meeting",
+   "emptyDescription": "Answers cite the meeting statements, graph entities and requirement ids they rely on.",
+   "suggestions": {
+    "topics": "What did this meeting cover?",
+    "summary": "Summarise what was agreed and what is still open",
+    "constraints": "Which constraints were raised?"
+   },
+   "newChat": "New chat",
+   "history": "History",
+   "historyEmpty": "No saved chats for this simulation yet.",
+   "untitled": "Untitled chat",
+   "loading": "Loading conversation…",
+   "messageCount": "{count} messages",
+   "rename": "Rename",
+   "delete": "Delete",
+   "deleteConfirm": "Delete this chat?",
+   "save": "Save",
+   "cancel": "Cancel"
+  },
+  "report": {
+   "title": "Report",
+   "subtitle": "SRS editor",
+   "placeholder": "The SRS editor lands here next.",
+   "placeholderHint": "The report agent is already wired up; document editing is the next step.",
+   "comingSoon": "Coming next",
+   "export": "Export"
+  }
+ },
+ "agent": {
+  "placeholder": "Ask about the meeting…",
+  "hint": "Enter to send · Shift+Enter for a new line",
+  "send": "Send",
+  "stop": "Stop",
+  "retry": "Retry",
+  "dismiss": "Dismiss",
+  "thinking": "Thinking…",
+  "tool": {
+   "graph": "Searched the graph · {count} entities",
+   "transcript": "Read {count} statements",
+   "requirements": "Read {count} requirements",
+   "overview": "Loaded project overview",
+   "generic": "Used {name}",
+   "running": "Running…",
+   "failed": "Tool call failed"
+  },
+  "error": {
+   "stream": "The agent stopped unexpectedly.",
+   "tool": "A tool call failed."
+  }
  }
 }

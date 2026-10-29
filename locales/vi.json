@@ -348,5 +348,73 @@
    "demo": "Đang hiển thị dữ liệu demo cho tới khi cuộc họp bắt đầu."
   },
   "phaseLabel": "GIAI ĐOẠN 03 / 05"
+ },
+ "step4": {
+  "phaseLabel": "GIAI ĐOẠN 04 / 05",
+  "title": "Tổng hợp báo cáo & đặc tả",
+  "viewAria": "Chế độ xem",
+  "panes": {
+   "split": "Cả ba khung",
+   "graph": "Tri thức",
+   "chat": "Report agent",
+   "report": "Báo cáo"
+  },
+  "graph": {
+   "title": "Đồ thị tri thức dự án",
+   "subtitle": "Cấu trúc thực thể-quan hệ",
+   "empty": "Dự án này chưa dựng đồ thị tri thức."
+  },
+  "chat": {
+   "title": "Report agent",
+   "subtitle": "Dựa trên biên bản họp, đồ thị và bộ yêu cầu",
+   "emptyTitle": "Hỏi về buổi họp này",
+   "emptyDescription": "Câu trả lời dẫn nguồn theo lời thoại, thực thể đồ thị và mã yêu cầu.",
+   "suggestions": {
+    "topics": "Buổi họp này bàn về những gì?",
+    "summary": "Tóm tắt các yêu cầu đã chốt và điểm còn mở",
+    "constraints": "Những ràng buộc nào đã được nêu?"
+   },
+   "newChat": "Chat mới",
+   "history": "Lịch sử",
+   "historyEmpty": "Chưa có cuộc trò chuyện nào được lưu cho mô phỏng này.",
+   "untitled": "Hội thoại chưa có tiêu đề",
+   "loading": "Đang tải hội thoại…",
+   "messageCount": "{count} tin nhắn",
+   "rename": "Đổi tên",
+   "delete": "Xoá",
+   "deleteConfirm": "Xoá cuộc trò chuyện này?",
+   "save": "Lưu",
+   "cancel": "Huỷ"
+  },
+  "report": {
+   "title": "Báo cáo",
+   "subtitle": "Trình soạn SRS",
+   "placeholder": "Trình soạn SRS sẽ được dựng ở đây.",
+   "placeholderHint": "Report agent đã sẵn sàng; soạn thảo tài liệu là bước tiếp theo.",
+   "comingSoon": "Sắp có",
+   "export": "Xuất"
+  }
+ },
+ "agent": {
+  "placeholder": "Hỏi về buổi họp…",
+  "hint": "Enter để gửi · Shift+Enter để xuống dòng",
+  "send": "Gửi",
+  "stop": "Dừng",
+  "retry": "Thử lại",
+  "dismiss": "Đóng",
+  "thinking": "Đang xử lý…",
+  "tool": {
+   "graph": "Đã tra đồ thị · {count} thực thể",
+   "transcript": "Đã đọc {count} lời thoại",
+   "requirements": "Đã đọc {count} yêu cầu",
+   "overview": "Đã tải tổng quan dự án",
+   "generic": "Đã dùng {name}",
+   "running": "Đang chạy…",
+   "failed": "Gọi tool thất bại"
+  },
+  "error": {
+   "stream": "Agent dừng đột ngột.",
+   "tool": "Một lời gọi tool thất bại."
+  }
  }
 }

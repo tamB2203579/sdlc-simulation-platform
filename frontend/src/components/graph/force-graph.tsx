@@ -92,7 +92,7 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
   const zoomRef = useRef<ZoomBehavior<SVGSVGElement, unknown> | null>(null);
   const transformRef = useRef<ZoomTransform>(zoomIdentity);
   const fitAnimRef = useRef<number | null>(null);
-  const [size, setSize] = useState({ width: 0, height: 0 });
+  const sizeRef = useRef({ width: 0, height: 0 });
   const [, forceTick] = useState(0);
   const [transform, setTransform] = useState<ZoomTransform>(zoomIdentity);
   const [hovered, setHovered] = useState<string | null>(null);
@@ -144,22 +144,26 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
     return { nodes, links: processedLinks };
   }, [nodes, links]);
 
-  // Track the container size (SVG scales to fill its panel).
+  // Track the container size (SVG scales to fill its panel). The layout does
+  // not depend on it — see the simulation effect below.
   useEffect(() => {
     const svg = svgRef.current;
     if (!svg) return;
     const observer = new ResizeObserver((entries) => {
       const rect = entries[0].contentRect;
-      setSize({ width: rect.width, height: rect.height });
+      sizeRef.current = { width: rect.width, height: rect.height };
     });
     observer.observe(svg);
     return () => observer.disconnect();
   }, []);
 
-  // Run the force simulation; repaint React on every tick
-  // renderGraph, every new graph payload is laid out from scratch.
+  // Run the force simulation; repaint React on every tick.
+  //
+  // One layout per graph payload: showing, hiding or resizing a pane must not
+  // restart it. A restart re-heats the forces and the nodes drift for seconds,
+  // sliding out of the frame that "fit view" just centred on them.
   useEffect(() => {
-    if (!size.width || !size.height) return;
+    const { width, height } = sizeRef.current;
     const sim = forceSimulation(data.nodes)
       .force(
         "link",
@@ -169,25 +173,25 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
           .strength(0.45),
       )
       .force("charge", forceManyBody().strength(-320))
-      .force("center", forceCenter(size.width / 2, size.height / 2))
+      .force("center", forceCenter(width / 2, height / 2))
       .force("collide", forceCollide(NODE_RADIUS + 22))
       // Central gravity pulls disconnected node clusters into a cohesive layout
-      .force("x", forceX(size.width / 2).strength(0.055))
-      .force("y", forceY(size.height / 2).strength(0.055))
+      .force("x", forceX(width / 2).strength(0.055))
+      .force("y", forceY(height / 2).strength(0.055))
       .on("tick", () => forceTick((t) => t + 1));
     simRef.current = sim;
     return () => {
       sim.stop();
       simRef.current = null;
     };
-  }, [data, size.width, size.height]);
+  }, [data]);
 
   // Wire up d3-zoom for pan/zoom on the SVG background.
   useEffect(() => {
     const svg = svgRef.current;
     if (!svg) return;
     const behavior = zoom<SVGSVGElement, unknown>()
-      .scaleExtent([0.2, 3.5])
+      .scaleExtent([0.05, 3.5])
       .filter((event) => !(event.target as Element).closest("[data-node]"))
       .on("zoom", (event) => {
         transformRef.current = event.transform;
@@ -209,44 +213,53 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
   }, []);
 
   // Pan/zoom so the whole graph (every node and edge) fits in the viewport,
-  // gliding there over ~0.6s instead of snapping.
+  // gliding there over ~0.6s instead of snapping. The target is recomputed on
+  // every frame because the layout keeps moving for a moment after a pane
+  // reveals or resizes; the glide then lands on where the nodes really are.
   const fitView = useCallback(() => {
     const svg = svgRef.current;
     const behavior = zoomRef.current;
-    if (!svg || !behavior || !size.width || !size.height) return;
+    // Measure live rather than trusting the state: a pane that was just shown or
+    // resized already has its new box in the DOM before `size` catches up. A
+    // hidden pane reports 0×0, and an unplaced graph has no bounds to fit.
+    const rect = svg?.getBoundingClientRect();
+    if (!svg || !behavior || !rect?.width || !rect.height) return;
+    const width = rect.width;
+    const height = rect.height;
 
-    const xs: number[] = [];
-    const ys: number[] = [];
-    for (const n of data.nodes) {
-      if (n.x == null || n.y == null) continue;
-      xs.push(n.x);
-      ys.push(n.y);
-    }
-    if (xs.length === 0) return;
+    const targetNow = () => {
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      for (const n of data.nodes) {
+        if (n.x == null || n.y == null) continue;
+        if (n.x < minX) minX = n.x;
+        if (n.x > maxX) maxX = n.x;
+        if (n.y < minY) minY = n.y;
+        if (n.y > maxY) maxY = n.y;
+      }
+      if (!Number.isFinite(minX)) return null;
 
-    const minX = Math.min(...xs);
-    const maxX = Math.max(...xs);
-    const minY = Math.min(...ys);
-    const maxY = Math.max(...ys);
-    const graphW = Math.max(maxX - minX, 1);
-    const graphH = Math.max(maxY - minY, 1);
-
-    const pad = NODE_RADIUS + 60;
-    const k = Math.max(
-      0.2,
-      Math.min(
-        3.5,
-        (size.width - pad * 2) / graphW,
-        (size.height - pad * 2) / graphH,
-      ),
-    );
-    const cx = (minX + maxX) / 2;
-    const cy = (minY + maxY) / 2;
-    const target = {
-      k,
-      x: size.width / 2 - k * cx,
-      y: size.height / 2 - k * cy,
+      const graphW = Math.max(maxX - minX, 1);
+      const graphH = Math.max(maxY - minY, 1);
+      // A narrow pane must be able to show the whole graph, so the fit may zoom
+      // out past the scale a pinch gesture would allow.
+      const pad = NODE_RADIUS + 60;
+      const k = Math.max(
+        0.05,
+        Math.min(
+          3.5,
+          (width - pad * 2) / graphW,
+          (height - pad * 2) / graphH,
+        ),
+      );
+      const cx = (minX + maxX) / 2;
+      const cy = (minY + maxY) / 2;
+      return { k, x: width / 2 - k * cx, y: height / 2 - k * cy };
     };
+
+    if (!targetNow()) return;
 
     const start = transformRef.current;
     const duration = 600;
@@ -257,17 +270,20 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
     const step = (now: number) => {
       const p = Math.min(1, (now - t0) / duration);
       const e = easeOutCubic(p);
-      const next = zoomIdentity
-        .translate(
-          start.x + (target.x - start.x) * e,
-          start.y + (target.y - start.y) * e,
-        )
-        .scale(start.k + (target.k - start.k) * e);
-      select(svg).call(behavior.transform, next);
+      const target = targetNow();
+      if (target) {
+        const next = zoomIdentity
+          .translate(
+            start.x + (target.x - start.x) * e,
+            start.y + (target.y - start.y) * e,
+          )
+          .scale(start.k + (target.k - start.k) * e);
+        select(svg).call(behavior.transform, next);
+      }
       fitAnimRef.current = p < 1 ? requestAnimationFrame(step) : null;
     };
     fitAnimRef.current = requestAnimationFrame(step);
-  }, [data.nodes, size.width, size.height]);
+  }, [data.nodes]);
 
   useImperativeHandle(ref, () => ({ fitView }), [fitView]);
 

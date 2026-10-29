@@ -495,9 +495,8 @@ export function Step3Workspace({
   const handleNextStep = useCallback(async () => {
     setIsActionLoading(true);
     await closeOpenEnv();
-    if (mountedRef.current) setIsActionLoading(false);
-    toast.info("Step 4 (Report & Artifacts Synthesis) is coming soon!");
-  }, [closeOpenEnv]);
+    router.push(`/simulation/${simId}/report`);
+  }, [closeOpenEnv, router, simId]);
 
   const entityTypes = useMemo(() => entityTypeNames(project), [project]);
   const colorFn = useMemo(() => colorForType(entityTypes), [entityTypes]);
