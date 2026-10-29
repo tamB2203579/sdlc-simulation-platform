@@ -8,9 +8,12 @@
  * state will not move when the editor logic lands.
  */
 
-import { useState } from "react";
-import { FileText, Lock, Workflow, type LucideIcon } from "lucide-react";
+import { useEffect, useState } from "react";
+import { FileText, Workflow, type LucideIcon } from "lucide-react";
 
+import { getReportBySimulation } from "@/api/report";
+import { DesignModelsPanel } from "@/components/step4/design-models-panel";
+import { ExportArtifactsDropdown } from "@/components/step4/export-artifacts-dropdown";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -38,14 +41,30 @@ function Placeholder({ Icon, title, hint }: { Icon: LucideIcon; title: string; h
 export function ReportPane({
   className,
   inert,
+  simulationId,
 }: {
   className?: string;
   /** True while the pane is collapsed to zero width by a sibling view. */
   inert?: boolean;
+  /** Resolves the report for this simulation (diagrams + export need its id). */
+  simulationId?: string;
 }) {
   const { t } = useT();
   const [view, setView] = useState<ReportView>("srs");
+  const [reportId, setReportId] = useState<string | null>(null);
   const ViewIcon = VIEWS.find(({ id }) => id === view)?.Icon ?? FileText;
+
+  // Resolve the latest report for this simulation so diagrams + export can target it.
+  useEffect(() => {
+    if (!simulationId) return;
+    let active = true;
+    getReportBySimulation(simulationId)
+      .then((r) => active && setReportId(r.report_id))
+      .catch(() => active && setReportId(null));
+    return () => {
+      active = false;
+    };
+  }, [simulationId]);
 
   return (
     <section
@@ -100,15 +119,7 @@ export function ReportPane({
               );
             })}
           </div>
-          <button
-            type="button"
-            disabled
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground/70 disabled:cursor-not-allowed disabled:opacity-50"
-            title={t("step4.report.comingSoon")}
-          >
-            <Lock className="size-3" aria-hidden />
-            {t("step4.report.export")}
-          </button>
+          <ExportArtifactsDropdown reportId={reportId} />
         </div>
       </header>
 
@@ -120,25 +131,7 @@ export function ReportPane({
             hint={t("step4.report.placeholderHint")}
           />
         ) : (
-          <div className="relative h-full overflow-hidden rounded-xl border border-border/80 bg-muted/20">
-            <div
-              aria-hidden
-              className="pointer-events-none absolute inset-0 opacity-60 [background-image:radial-gradient(circle,var(--border)_1px,transparent_1px)] [background-size:18px_18px]"
-            />
-            <div className="relative flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
-              <span className="flex size-11 items-center justify-center rounded-full border border-border bg-background text-muted-foreground">
-                <Workflow className="size-5" aria-hidden />
-              </span>
-              <div className="space-y-1">
-                <p className="font-heading text-sm font-semibold">
-                  {t("step4.report.diagramPlaceholder")}
-                </p>
-                <p className="max-w-xs text-xs leading-relaxed text-muted-foreground">
-                  {t("step4.report.diagramHint")}
-                </p>
-              </div>
-            </div>
-          </div>
+          <DesignModelsPanel reportId={reportId} className="h-full" />
         )}
       </div>
     </section>

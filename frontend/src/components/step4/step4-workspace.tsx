@@ -236,6 +236,7 @@ export function Step4Workspace({ simulationId, initialProjectId }: Step4Workspac
           inert={view !== "split" && view !== "chat"}
         />
         <ReportPane
+          simulationId={simulationId}
           className={paneClass("report")}
           inert={view !== "split" && view !== "report"}
         />
