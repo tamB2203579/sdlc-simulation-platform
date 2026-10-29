@@ -15,6 +15,7 @@ from app.services.report.templates.base import (
     Section,
     SrsTemplate,
     by_kind,
+    curated_glossary,
     llm_narrative,
     open_items_md,
     project_grounding,
@@ -32,15 +33,15 @@ def _introduction(ctx: RenderContext) -> str:
     )
     prose = llm_narrative(
         ctx,
-        "Write the Introduction: purpose of this SRS, scope of the system, and its stakeholders.",
+        "Write a concise Introduction (one short paragraph): the purpose of this SRS and the scope of "
+        "the system. State what the system is for; do not restate the brief verbatim or list every term.",
         project_grounding(ctx),
         fallback,
     )
-    glossary = ctx.project.get("glossary") or []
-    gloss_md = "\n".join(f"- **{g.get('name')}:** {g.get('summary')}" for g in glossary if g.get("name"))
     out = [prose, "", f"**Reference documents:** {docs}"]
-    if gloss_md:
-        out += ["", "### Definitions & Acronyms", gloss_md]
+    gloss = curated_glossary(ctx.project)
+    if gloss:
+        out += ["", "### Definitions & Key Terms", *gloss]
     return "\n".join(out)
 
 
