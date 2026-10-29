@@ -399,6 +399,32 @@
    "diagramHint": "Yêu cầu, tác nhân và luồng xử lý sẽ được vẽ trên khung này.",
    "comingSoon": "Sắp có",
    "export": "Xuất"
+  },
+  "diagrams": {
+   "noReport": "Hãy sinh SRS trước để tạo sơ đồ.",
+   "loading": "Đang tải sơ đồ…",
+   "empty": "Chưa có sơ đồ — bấm tạo ở trên.",
+   "generate": "Tạo",
+   "redraw": "Vẽ lại",
+   "genFailed": "Không tạo được sơ đồ.",
+   "covers": "Bao phủ",
+   "save": "Lưu vào báo cáo",
+   "type": {
+    "use_case": "Use Case",
+    "architecture": "Kiến trúc",
+    "sequence": "Tuần tự"
+   },
+   "mode": {
+    "preview": "Xem",
+    "edit": "Chỉnh sửa"
+   }
+  },
+  "export": {
+   "md": "Markdown (.md)",
+   "pdf": "PDF",
+   "docx": "Word (.docx)",
+   "drawio": "Draw.io",
+   "zip": "Trọn bộ (.zip)"
   }
  },
  "agent": {

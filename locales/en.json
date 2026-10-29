@@ -399,6 +399,32 @@
    "diagramHint": "Requirements, actors and flows will be drawn on this canvas.",
    "comingSoon": "Coming next",
    "export": "Export"
+  },
+  "diagrams": {
+   "noReport": "Generate the SRS first to create diagrams.",
+   "loading": "Loading diagrams…",
+   "empty": "No diagram yet — generate one above.",
+   "generate": "Generate",
+   "redraw": "Redraw",
+   "genFailed": "Could not generate the diagram.",
+   "covers": "Covers",
+   "save": "Save to report",
+   "type": {
+    "use_case": "Use Case",
+    "architecture": "Architecture",
+    "sequence": "Sequence"
+   },
+   "mode": {
+    "preview": "Preview",
+    "edit": "Edit"
+   }
+  },
+  "export": {
+   "md": "Markdown (.md)",
+   "pdf": "PDF",
+   "docx": "Word (.docx)",
+   "drawio": "Draw.io",
+   "zip": "Full bundle (.zip)"
   }
  },
  "agent": {
