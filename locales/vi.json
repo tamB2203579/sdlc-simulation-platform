@@ -388,9 +388,15 @@
   },
   "report": {
    "title": "Báo cáo",
-   "subtitle": "Trình soạn SRS",
+   "viewAria": "Chế độ xem báo cáo",
+   "views": {
+    "srs": "Trình soạn SRS",
+    "diagram": "Khung sơ đồ"
+   },
    "placeholder": "Trình soạn SRS sẽ được dựng ở đây.",
    "placeholderHint": "Report agent đã sẵn sàng; soạn thảo tài liệu là bước tiếp theo.",
+   "diagramPlaceholder": "Khung sơ đồ sẽ được dựng ở đây.",
+   "diagramHint": "Yêu cầu, tác nhân và luồng xử lý sẽ được vẽ trên khung này.",
    "comingSoon": "Sắp có",
    "export": "Xuất"
   }
