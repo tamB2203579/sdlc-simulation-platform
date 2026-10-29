@@ -237,7 +237,7 @@ def test_generate_diagram_stores_mermaid_and_validates_links(report_dirs):
     report_id = _report_with_requirements()
     rec = generate_diagram(report_id, "use_case", llm_client=_FakeDiagramLLM())
 
-    assert rec["type"] == "use_case" and rec["mermaid"].startswith("flowchart LR")
+    assert rec["type"] == "use_case" and rec["format"] == "plantuml"  # use-case is real UML
     assert rec["linked_req_ids"] == ["SRS-X-001"]  # 'bogus' dropped as not a real req id
     assert ReportManager.get_diagrams(report_id)[0]["diagram_id"] == rec["diagram_id"]
 
@@ -265,7 +265,7 @@ def test_generate_diagram_falls_back_when_llm_fails(report_dirs):
 
     report_id = _report_with_requirements()
     rec = generate_diagram(report_id, "architecture", llm_client=_BrokenLLM())
-    assert rec["mermaid"].startswith("flowchart TB")  # placeholder of the right dialect
+    assert rec["format"] == "mermaid" and rec["mermaid"].startswith("flowchart TB")  # placeholder dialect
     assert rec["linked_req_ids"] == ["SRS-X-001", "SRS-X-002"]  # architecture covers all
 
 
