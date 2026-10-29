@@ -21,20 +21,24 @@ logger = get_logger(__name__)
 DIAGRAM_TYPES = ("use_case", "architecture", "sequence")
 
 # Mermaid dialect + authoring guidance per diagram type.
+# PlantUML renders proper UML use-case diagrams (stick-figure actors, ovals, system boundary);
+# Mermaid has no use-case diagram type, so the use_case view uses PlantUML and the others use Mermaid.
 _SPEC: Dict[str, Dict[str, str]] = {
     "use_case": {
         "title": "Use Case Diagram",
-        "header": "flowchart LR",
+        "format": "plantuml",
+        "header": "@startuml",
         "instruction": (
-            "Produce a UML use-case view as a Mermaid 'flowchart LR'. Put the system's use cases inside a "
-            "subgraph that names the system boundary; draw actors as nodes outside it; connect actors to the "
-            'use cases they participate in. Show <<include>> / <<extend>> as dashed pipe-labelled edges '
-            '(UC001 -.->|"include"| UC002). Derive actors from the requirement actors and use cases from the '
-            "functional requirements."
+            "Produce a UML use-case diagram in PlantUML. Wrap the use cases in a 'rectangle \"System name\" {{ ... }}' "
+            "boundary; declare each participant with 'actor \"Name\" as Alias'; declare use cases with "
+            "'usecase \"Label\" as UC1'; link actors to use cases with '-->'. Show include/extend as "
+            "'UC1 ..> UC2 : <<include>>' / '<<extend>>'. Derive actors from the requirement actors and use cases "
+            "from the functional requirements. End with @enduml."
         ),
     },
     "architecture": {
         "title": "System Architecture",
+        "format": "mermaid",
         "header": "flowchart TB",
         "instruction": (
             "Produce a system architecture view as a Mermaid 'flowchart TB': major components/modules as nodes, "
@@ -44,6 +48,7 @@ _SPEC: Dict[str, Dict[str, str]] = {
     },
     "sequence": {
         "title": "Sequence Diagram",
+        "format": "mermaid",
         "header": "sequenceDiagram",
         "instruction": (
             "Produce a Mermaid 'sequenceDiagram' for the single most important functional flow. Participants are "
@@ -52,6 +57,25 @@ _SPEC: Dict[str, Dict[str, str]] = {
         ),
     },
 }
+
+_MERMAID_RULES = (
+    "Follow these Mermaid syntax rules EXACTLY, or the diagram will not render:\n"
+    "1. Node ids are short, alphanumeric/underscore only (UC001, SvcAuth, Patient). No spaces or "
+    "punctuation in an id.\n"
+    '2. Put every display label in double quotes inside the shape: ID["Label (any text)"]. '
+    "Parentheses, colons and spaces are allowed ONLY inside the quotes.\n"
+    '3. Give actors and services an id + quoted label too (SchedulerUI["Scheduler UI"]); never write a '
+    "bare quoted name as a node.\n"
+    '4. Edge labels use the pipe form only: A -->|"label"| B  (dashed: A -.->|"include"| B). '
+    "NEVER write 'A --> B : label'.\n"
+    "5. Use the plain ASCII hyphen '-' only; never a unicode dash."
+)
+
+_PLANTUML_RULES = (
+    "Follow PlantUML syntax: the diagram starts with @startuml and ends with @enduml. Declare actors and "
+    "use cases with simple ASCII aliases (actor \"Patient\" as Patient; usecase \"Book Appointment\" as UC1). "
+    "Use only ASCII characters (plain hyphen '-'). Do not include skinparam or colors."
+)
 
 
 def _diagram_schema(req_ids: List[str]) -> Dict[str, Any]:
@@ -65,7 +89,7 @@ def _diagram_schema(req_ids: List[str]) -> Dict[str, Any]:
         "required": ["title", "mermaid", "linked_req_ids"],
         "properties": {
             "title": {"type": "string", "description": "Short diagram title."},
-            "mermaid": {"type": "string", "description": "Valid Mermaid source for the requested diagram type."},
+            "mermaid": {"type": "string", "description": "The diagram source code in the requested language (Mermaid or PlantUML)."},
             "linked_req_ids": {
                 "type": "array",
                 "items": linked_items,
@@ -117,22 +141,14 @@ def generate_diagram(
     requirements = content.get("requirements") or []
     req_ids = [r["req_id"] for r in requirements]
     spec = _SPEC[diagram_type]
+    fmt = spec["format"]
     llm = llm_client or LLMClient()
 
+    rules = _PLANTUML_RULES if fmt == "plantuml" else _MERMAID_RULES
     system = (
-        "You are a software design modeler. Output ONE valid Mermaid diagram grounded only in the given "
+        f"You are a software design modeler. Output ONE valid {fmt.upper()} diagram grounded only in the given "
         "requirements; do not invent components, actors or systems not implied by them. "
-        f"The diagram MUST start with '{spec['header']}'.\n"
-        "Follow these Mermaid syntax rules EXACTLY, or the diagram will not render:\n"
-        "1. Node ids are short, alphanumeric/underscore only (UC001, SvcAuth, Patient). No spaces or "
-        "punctuation in an id.\n"
-        '2. Put every display label in double quotes inside the shape: ID["Label (any text)"]. '
-        "Parentheses, colons and spaces are allowed ONLY inside the quotes.\n"
-        '3. Give actors and services an id + quoted label too (SchedulerUI["Scheduler UI"]); never write a '
-        "bare quoted name as a node.\n"
-        '4. Edge labels use the pipe form only: A -->|"label"| B  (dashed: A -.->|"include"| B). '
-        "NEVER write 'A --> B : label'.\n"
-        "5. Use the plain ASCII hyphen '-' only; never a unicode dash."
+        f"The diagram MUST start with '{spec['header']}'.\n" + rules
     )
     user = (
         f"{spec['instruction']}\n\n"
@@ -141,7 +157,7 @@ def generate_diagram(
     )
 
     title = spec["title"]
-    mermaid = ""
+    source = ""
     linked_ids: List[str] = []
     try:
         res = llm.chat_json(
@@ -150,14 +166,18 @@ def generate_diagram(
             schema_name="diagram",
             max_tokens=6144,  # headroom for reasoning models that spend tokens before the JSON
         )
-        mermaid = str(res.get("mermaid") or "").strip()
+        source = str(res.get("mermaid") or "").strip()
         title = str(res.get("title") or spec["title"]).strip() or spec["title"]
         linked_ids = [rid for rid in (res.get("linked_req_ids") or []) if rid in req_ids]
     except Exception as exc:  # noqa: BLE001 - surface as an empty diagram the user can regenerate
         logger.warning("Diagram generation failed for %s/%s: %s", report_id, diagram_type, exc)
 
-    if not mermaid:
-        mermaid = f"{spec['header']}\n  note[\"Diagram could not be generated — regenerate or edit in Draw.io\"]"
+    if not source:
+        source = (
+            "@startuml\nnote \"Diagram could not be generated — regenerate\" as N\n@enduml"
+            if fmt == "plantuml"
+            else f"{spec['header']}\n  note[\"Diagram could not be generated — regenerate or edit in Draw.io\"]"
+        )
     if not linked_ids:
         linked_ids = _fallback_linked_ids(requirements, diagram_type)
 
@@ -165,8 +185,9 @@ def generate_diagram(
         "diagram_id": f"diag_{uuid.uuid4().hex[:12]}",
         "report_id": report_id,
         "type": diagram_type,
+        "format": fmt,
         "title": title,
-        "mermaid": mermaid,
+        "mermaid": source,
         "drawio_xml": "",
         "svg": "",
         "png": "",

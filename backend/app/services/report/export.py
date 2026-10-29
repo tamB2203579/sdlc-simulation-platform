@@ -86,8 +86,9 @@ def _diagrams_markdown(diagrams: List[Dict[str, Any]]) -> str:
     blocks = ["## Design Diagrams"]
     for d in diagrams:
         covered = ", ".join(d.get("linked_req_ids") or []) or "—"
+        lang = "plantuml" if d.get("format") == "plantuml" else "mermaid"
         blocks.append(f"### {d.get('title', d.get('type', 'Diagram'))}  (covers {covered})")
-        blocks.append(f"```mermaid\n{d.get('mermaid', '').strip()}\n```")
+        blocks.append(f"```{lang}\n{d.get('mermaid', '').strip()}\n```")
     return "\n\n".join(blocks)
 
 
@@ -353,8 +354,9 @@ def export_zip(report_id: str, version: Optional[int] = None) -> ExportResult:
                     files.append(f"diagrams/{dtype}.png")
                 except Exception:  # noqa: BLE001
                     pass
-            zf.writestr(f"diagrams/{dtype}.mmd", d.get("mermaid", ""))
-            files.append(f"diagrams/{dtype}.mmd")
+            src_ext = "puml" if d.get("format") == "plantuml" else "mmd"
+            zf.writestr(f"diagrams/{dtype}.{src_ext}", d.get("mermaid", ""))
+            files.append(f"diagrams/{dtype}.{src_ext}")
 
         manifest = {
             "report_id": report_id,
