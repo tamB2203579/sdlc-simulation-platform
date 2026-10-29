@@ -407,7 +407,7 @@
    "generate": "Tạo",
    "redraw": "Vẽ lại",
    "genFailed": "Không tạo được sơ đồ.",
-   "covers": "Bao phủ",
+   "coversCount": "Bao phủ {n} yêu cầu",
    "save": "Lưu vào báo cáo",
    "type": {
     "use_case": "Use Case",
