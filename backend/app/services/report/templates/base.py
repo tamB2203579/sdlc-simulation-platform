@@ -28,6 +28,39 @@ def slug(title: str) -> str:
     return _SLUG_NON_WORD.sub("-", (title or "").lower()).strip("-") or "section"
 
 
+def truncate(text: str, limit: int) -> str:
+    """Collapse whitespace and cut to `limit` characters on a word boundary with an ellipsis."""
+    text = " ".join((text or "").split())
+    return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0] + "…"
+
+
+_NON_TERM = re.compile(r"^(requirement|req)\b", re.IGNORECASE)
+
+
+def curated_glossary(project: Dict[str, Any], limit: int = 12, maxlen: int = 140) -> List[str]:
+    """Short, de-duplicated domain terms for a Definitions section.
+
+    The raw graph glossary holds whole node summaries (and entries like "requirement #1"); dumping them
+    verbatim bloats the document. This keeps only concise named terms, one short line each.
+    """
+    seen: set = set()
+    out: List[str] = []
+    for g in project.get("glossary") or []:
+        name = str(g.get("name") or "").strip()
+        summary = truncate(str(g.get("summary") or ""), maxlen)
+        key = name.lower()
+        if not name or not summary or key in seen:
+            continue
+        # Skip non-term dumps: "requirement #1", sentence-like or over-long names.
+        if _NON_TERM.match(name) or len(name) > 40 or len(name.split()) > 5:
+            continue
+        seen.add(key)
+        out.append(f"- **{name}:** {summary}")
+        if len(out) >= limit:
+            break
+    return out
+
+
 @dataclass
 class RenderContext:
     """Everything a section needs to render, assembled once per report."""
@@ -91,7 +124,8 @@ def project_grounding(ctx: RenderContext) -> str:
         kinds[r["kind"]] = kinds.get(r["kind"], 0) + 1
     coverage = ", ".join(f"{n} {k}" for k, n in kinds.items()) or "no requirements"
     glossary = "; ".join(
-        f"{g.get('name')}: {g.get('summary')}" for g in (p.get("glossary") or [])[:15] if g.get("name")
+        f"{g.get('name')}: {truncate(str(g.get('summary') or ''), 80)}"
+        for g in (p.get("glossary") or [])[:10] if g.get("name")
     )
     return (
         f"Project: {ctx.project_name}\n"
@@ -120,24 +154,30 @@ def by_kind(requirements: List[Dict[str, Any]], kind: str) -> List[Dict[str, Any
 
 
 def _attr_lines(req: Dict[str, Any]) -> List[str]:
-    """Attribute bullet lines shared by the standard templates."""
+    """Compact attribute lines shared by the standard templates (one meta line, extras only if present)."""
     lines: List[str] = []
     if req.get("rationale"):
-        lines.append(f"- **Rationale:** {req['rationale']}")
-    lines.append(f"- **Priority / Criticality:** {_CRITICALITY.get(req.get('priority', 'unknown'), 'TBD')}")
-    lines.append(f"- **Verification Method:** {_VERIFICATION.get(req.get('verification_method', 'inspection'), 'Inspection')}")
+        lines.append(f"- **Why:** {truncate(req['rationale'], 220)}")
+    lines.append(
+        f"- **Priority:** {_CRITICALITY.get(req.get('priority', 'unknown'), 'TBD')}"
+        f" · **Verification:** {_VERIFICATION.get(req.get('verification_method', 'inspection'), 'Inspection')}"
+        f" · **Kind:** {req.get('kind', 'functional')}"
+    )
     if req.get("actors"):
         lines.append(f"- **Actors:** {', '.join(req['actors'])}")
+    extras: List[str] = []
     if req.get("states_modes"):
-        lines.append(f"- **States / Modes:** {', '.join(req['states_modes'])}")
+        extras.append("states: " + ", ".join(req["states_modes"]))
     if req.get("categories"):
-        lines.append(f"- **Categories:** {', '.join(req['categories'])}")
-    for c in req.get("constraints") or []:
-        lines.append(f"- **Constraint:** {c.get('text', '')}")
-    for iface in req.get("interfaces") or []:
-        lines.append(f"- **Interface:** {iface.get('name', '')} — {iface.get('purpose', '')}")
+        extras.append("tags: " + ", ".join(req["categories"]))
     if req.get("data_entities"):
-        lines.append(f"- **Data entities:** {', '.join(req['data_entities'])}")
+        extras.append("data: " + ", ".join(req["data_entities"]))
+    if extras:
+        lines.append("- " + " · ".join(extras))
+    for c in req.get("constraints") or []:
+        lines.append(f"- **Constraint:** {truncate(c.get('text', ''), 200)}")
+    for iface in req.get("interfaces") or []:
+        lines.append(f"- **Interface:** {iface.get('name', '')} — {truncate(iface.get('purpose', ''), 120)}")
     return lines
 
 
@@ -160,9 +200,18 @@ def _traceability_md(req: Dict[str, Any]) -> str:
     return f"- **Traceability:** thread {req.get('thread_id', '?')} · {node_part}"
 
 
+def _shall_statement(statement: str) -> str:
+    """Render the statement as a SHALL requirement, avoiding a double 'The system shall' when the
+    normalized statement already contains its own SHALL wording."""
+    text = (statement or "").strip()
+    if "shall" in text.lower()[:60]:
+        return text
+    return f"The system **SHALL** {text}"
+
+
 def render_requirement(req: Dict[str, Any], *, story: bool = False) -> str:
     """One requirement block. The bracketed id in the heading drives the UI badge / graph sync."""
-    head = f"#### [{req['req_id']}] {req.get('statement', '')[:70].rstrip()}"
+    head = f"#### [{req['req_id']}] {truncate(req.get('statement', ''), 70)}"
     if story:
         actor = (req.get("actors") or ["a user"])[0]
         body = [
@@ -171,7 +220,7 @@ def render_requirement(req: Dict[str, Any], *, story: bool = False) -> str:
             + (f" **so that** {req['rationale']}." if req.get("rationale") else "."),
         ]
     else:
-        body = [head, f"The system **SHALL** {req.get('statement', '')}"]
+        body = [head, _shall_statement(req.get("statement", ""))]
     body.extend(_attr_lines(req))
     ac = _acceptance_md(req)
     if ac:
