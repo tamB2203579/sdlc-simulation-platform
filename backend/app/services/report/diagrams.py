@@ -29,11 +29,15 @@ _SPEC: Dict[str, Dict[str, str]] = {
         "format": "plantuml",
         "header": "@startuml",
         "instruction": (
-            "Produce a UML use-case diagram in PlantUML. Wrap the use cases in a 'rectangle \"System name\" {{ ... }}' "
-            "boundary; declare each participant with 'actor \"Name\" as Alias'; declare use cases with "
-            "'usecase \"Label\" as UC1'; link actors to use cases with '-->'. Show include/extend as "
-            "'UC1 ..> UC2 : <<include>>' / '<<extend>>'. Derive actors from the requirement actors and use cases "
-            "from the functional requirements. End with @enduml."
+            "Produce a UML use-case diagram in PlantUML, in this exact order:\n"
+            "1. Declare EVERY actor FIRST and OUTSIDE any rectangle: actor \"Patient\" as Patient.\n"
+            "2. Then open the system boundary and put ONLY use cases inside it:\n"
+            "   rectangle \"System Name\" {\n     usecase \"Book Appointment\" as UC1\n     ...\n   }\n"
+            "3. Associate an actor with a use case using a PLAIN line with NO arrowhead: Patient -- UC1.\n"
+            "4. include: base ..> included : <<include>>  (arrow points to the included use case).\n"
+            "   extend: extension ..> base : <<extend>>  (arrow points to the base use case).\n"
+            "Actors never go inside the rectangle. Derive actors from the requirement actors and use cases from "
+            "the functional requirements. End with @enduml."
         ),
     },
     "architecture": {
@@ -74,6 +78,8 @@ _MERMAID_RULES = (
 _PLANTUML_RULES = (
     "Follow PlantUML syntax: the diagram starts with @startuml and ends with @enduml. Declare actors and "
     "use cases with simple ASCII aliases (actor \"Patient\" as Patient; usecase \"Book Appointment\" as UC1). "
+    "Actors are declared OUTSIDE the rectangle; only use cases go inside it. Actor-to-use-case links use a "
+    "plain line '--' (no arrowhead); reserve '..>' for include/extend only. "
     "Use only ASCII characters (plain hyphen '-'). Do not include skinparam or colors."
 )
 
@@ -164,7 +170,7 @@ def generate_diagram(
             messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
             json_schema=_diagram_schema(req_ids),
             schema_name="diagram",
-            max_tokens=6144,  # headroom for reasoning models that spend tokens before the JSON
+            max_tokens=12288,  # headroom for reasoning models + large diagrams (avoid truncation)
         )
         source = str(res.get("mermaid") or "").strip()
         title = str(res.get("title") or spec["title"]).strip() or spec["title"]
