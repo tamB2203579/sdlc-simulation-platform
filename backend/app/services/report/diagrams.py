@@ -28,9 +28,9 @@ _SPEC: Dict[str, Dict[str, str]] = {
         "instruction": (
             "Produce a UML use-case view as a Mermaid 'flowchart LR'. Put the system's use cases inside a "
             "subgraph that names the system boundary; draw actors as nodes outside it; connect actors to the "
-            "use cases they participate in. Show <<include>> / <<extend>> as dashed edges (-.->) labelled "
-            "'include' / 'extend'. Derive actors from the requirement actors and use cases from the functional "
-            "requirements."
+            'use cases they participate in. Show <<include>> / <<extend>> as dashed pipe-labelled edges '
+            '(UC001 -.->|"include"| UC002). Derive actors from the requirement actors and use cases from the '
+            "functional requirements."
         ),
     },
     "architecture": {
@@ -120,9 +120,19 @@ def generate_diagram(
     llm = llm_client or LLMClient()
 
     system = (
-        "You are a software design modeler. Output a single valid Mermaid diagram grounded only in the given "
-        "requirements; do not invent components, actors or systems that are not implied by them. "
-        f"The diagram MUST start with '{spec['header']}'."
+        "You are a software design modeler. Output ONE valid Mermaid diagram grounded only in the given "
+        "requirements; do not invent components, actors or systems not implied by them. "
+        f"The diagram MUST start with '{spec['header']}'.\n"
+        "Follow these Mermaid syntax rules EXACTLY, or the diagram will not render:\n"
+        "1. Node ids are short, alphanumeric/underscore only (UC001, SvcAuth, Patient). No spaces or "
+        "punctuation in an id.\n"
+        '2. Put every display label in double quotes inside the shape: ID["Label (any text)"]. '
+        "Parentheses, colons and spaces are allowed ONLY inside the quotes.\n"
+        '3. Give actors and services an id + quoted label too (SchedulerUI["Scheduler UI"]); never write a '
+        "bare quoted name as a node.\n"
+        '4. Edge labels use the pipe form only: A -->|"label"| B  (dashed: A -.->|"include"| B). '
+        "NEVER write 'A --> B : label'.\n"
+        "5. Use the plain ASCII hyphen '-' only; never a unicode dash."
     )
     user = (
         f"{spec['instruction']}\n\n"

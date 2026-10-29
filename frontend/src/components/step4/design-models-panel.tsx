@@ -237,6 +237,12 @@ function MermaidPreview({ diagram, linkedLabel }: { diagram: Diagram; linkedLabe
       try {
         const mermaid = (await import("mermaid")).default;
         mermaid.initialize({ startOnLoad: false, theme: "neutral", securityLevel: "strict" });
+        // Validate first so invalid Mermaid shows the source cleanly instead of Mermaid's error graphic.
+        const ok = await mermaid.parse(diagram.mermaid, { suppressErrors: true });
+        if (!ok) {
+          if (active) setFailed(true);
+          return;
+        }
         const { svg } = await mermaid.render(`mmd-${diagram.diagram_id}-${Date.now()}`, diagram.mermaid);
         if (active) setSvg(svg);
       } catch {
