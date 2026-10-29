@@ -10,6 +10,7 @@ import sqlite3
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from app.services.meeting.srs import SRS_ACTION_VALUES, SrsAction
+from app.services.simulation_config_generator import normalize_role, role_group
 
 _ACTION_PLACEHOLDERS = ", ".join("?" for _ in SRS_ACTION_VALUES)
 
@@ -93,6 +94,51 @@ def fetch_utterances(db_path: str, after_rowid: int = 0, until_rowid: Optional[i
             priority=str(info.get("priority") or ""),
         ))
     return utterances
+
+
+def lookup_utterances(
+    db_path: str,
+    *,
+    roles: Optional[Sequence[str]] = None,
+    actions: Optional[Sequence[str]] = None,
+    post_id: Optional[int] = None,
+    query: Optional[str] = None,
+    after_rowid: int = 0,
+    until_rowid: Optional[int] = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> Tuple[List[Utterance], int]:
+    """Utterances matching the filters and how many matched before the limit, oldest first.
+
+    roles are role labels or aliases ("Customer", "BA", "Domain Expert"); query is a
+    case-insensitive substring search over the statement, its evidence and the requirement.
+    """
+    utterances = fetch_utterances(db_path, after_rowid=after_rowid, until_rowid=until_rowid)
+
+    role_groups = {
+        group
+        for group in (role_group(normalize_role(role)) for role in roles or [])
+        if group
+    }
+    action_values = set(actions or ())
+    needle = (query or "").strip().casefold()
+
+    matched: List[Utterance] = []
+    for utterance in utterances:
+        if role_groups and role_group(normalize_role(utterance.role)) not in role_groups:
+            continue
+        if action_values and utterance.action not in action_values:
+            continue
+        if post_id is not None and utterance.post_id != post_id:
+            continue
+        if needle and not any(
+            needle in part.casefold()
+            for part in (utterance.content, utterance.evidence, utterance.post_content, utterance.speaker)
+        ):
+            continue
+        matched.append(utterance)
+
+    return matched[offset : offset + limit], len(matched)
 
 
 def uncovered_agenda(utterances: Iterable[Utterance], agenda: Sequence[str]) -> List[str]:
