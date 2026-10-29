@@ -407,7 +407,7 @@
    "generate": "Generate",
    "redraw": "Redraw",
    "genFailed": "Could not generate the diagram.",
-   "covers": "Covers",
+   "coversCount": "Covers {n} requirements",
    "save": "Save to report",
    "type": {
     "use_case": "Use Case",

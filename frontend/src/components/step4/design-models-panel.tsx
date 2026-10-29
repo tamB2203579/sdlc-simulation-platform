@@ -9,7 +9,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2, RefreshCw, Workflow, Eye, PencilRuler, Save } from "lucide-react";
+import { Loader2, RefreshCw, Workflow, Eye, PencilRuler, Save, ChevronRight } from "lucide-react";
 
 import {
   diagramTaskStatus,
@@ -193,7 +193,7 @@ export function DesignModelsPanel({
         ) : !selected ? (
           <EmptyHint icon={<Workflow className="size-5" />} text={t("step4.diagrams.empty")} />
         ) : mode === "preview" ? (
-          <MermaidPreview diagram={selected} linkedLabel={t("step4.diagrams.covers")} />
+          <MermaidPreview diagram={selected} t={t} />
         ) : (
           <DrawioEditor
             diagram={selected}
@@ -225,9 +225,16 @@ function EmptyHint({ icon, text }: { icon: React.ReactNode; text: string }) {
 }
 
 /** Renders the diagram's Mermaid source to SVG client-side. */
-function MermaidPreview({ diagram, linkedLabel }: { diagram: Diagram; linkedLabel: string }) {
+function MermaidPreview({
+  diagram,
+  t,
+}: {
+  diagram: Diagram;
+  t: (key: string, vars?: Record<string, string | number>) => string;
+}) {
   const [svg, setSvg] = useState<string>("");
   const [failed, setFailed] = useState(false);
+  const [showList, setShowList] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -268,9 +275,19 @@ function MermaidPreview({ diagram, linkedLabel }: { diagram: Diagram; linkedLabe
         )}
       </div>
       {diagram.linked_req_ids.length > 0 && (
-        <p className="shrink-0 font-mono text-[11px] text-muted-foreground">
-          {linkedLabel}: {diagram.linked_req_ids.join(", ")}
-        </p>
+        <div className="shrink-0 font-mono text-[11px] text-muted-foreground">
+          <button
+            type="button"
+            onClick={() => setShowList((v) => !v)}
+            className="inline-flex cursor-pointer items-center gap-1 hover:text-foreground"
+          >
+            <ChevronRight className={cn("size-3 transition-transform", showList && "rotate-90")} aria-hidden />
+            {t("step4.diagrams.coversCount", { n: diagram.linked_req_ids.length })}
+          </button>
+          {showList && (
+            <p className="mt-1 leading-relaxed break-words">{diagram.linked_req_ids.join(", ")}</p>
+          )}
+        </div>
       )}
     </div>
   );
