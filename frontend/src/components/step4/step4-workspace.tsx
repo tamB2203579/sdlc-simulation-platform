@@ -6,10 +6,13 @@
  * Three independent panes:
  *   left   knowledge graph (read-only)
  *   centre report agent chat (streaming, read-only tools)
- *   right  placeholder frame for the SRS editor that comes next
+ *   right  SRS editor frame with a switch to the diagram canvas
  *
  * On `xl` and wider all three are side by side; below that the topbar switch
- * shows one pane at a time instead of stacking them vertically.
+ * shows one pane at a time instead of stacking them vertically. Switching a
+ * pane animates the widths (same easing as the Steps 1–3 track), so picking the
+ * middle pane slides both neighbours outward and picking an edge pane expands
+ * it across the row.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -34,6 +37,7 @@ import { cn } from "@/lib/utils";
 const EMPTY_GRAPH: GraphData = { nodes: [], links: [] };
 
 type Step4View = "split" | "graph" | "chat" | "report";
+type Step4Pane = "graph" | "chat" | "report";
 
 const VIEWS: { id: Step4View; Icon: LucideIcon }[] = [
   { id: "split", Icon: Columns3 },
@@ -41,6 +45,13 @@ const VIEWS: { id: Step4View; Icon: LucideIcon }[] = [
   { id: "chat", Icon: MessageSquare },
   { id: "report", Icon: FileText },
 ];
+
+/** Split-view proportions; a focused pane animates to full width. */
+const SPLIT_WIDTH: Record<Step4Pane, string> = {
+  graph: "xl:w-[26%]",
+  chat: "xl:w-[40%]",
+  report: "xl:w-[34%]",
+};
 
 interface Step4WorkspaceProps {
   simulationId: string;
@@ -122,25 +133,20 @@ export function Step4Workspace({ simulationId, initialProjectId }: Step4Workspac
     }
   }, [projectId]);
 
-  const paneVisibility = {
-    graph:
-      view === "split"
-        ? "hidden min-w-0 xl:flex xl:w-[26%]"
-        : view === "graph"
-          ? "flex w-full min-w-0"
-          : "hidden",
-    chat:
-      view === "split"
-        ? "flex w-full min-w-0 xl:w-[40%]"
-        : view === "chat"
-          ? "flex w-full min-w-0"
-          : "hidden",
-    report:
-      view === "split"
-        ? "hidden min-w-0 xl:flex xl:w-[34%]"
-        : view === "report"
-          ? "flex w-full min-w-0"
-          : "hidden",
+  const paneClass = (pane: Step4Pane): string => {
+    const split = view === "split";
+    const active = split || view === pane;
+    // Below xl there is no room for three panes: split shows the chat alone.
+    const shownBeneathXl = split ? pane === "chat" : active;
+
+    return cn(
+      "min-w-0 overflow-hidden transition-[width,opacity] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none",
+      shownBeneathXl ? "flex w-full" : "hidden",
+      // Kept in the flex row at xl so the widths can interpolate.
+      "xl:flex",
+      split ? SPLIT_WIDTH[pane] : active ? "xl:w-full" : "xl:w-0",
+      active ? "xl:opacity-100" : "xl:pointer-events-none xl:opacity-0",
+    );
   };
 
   return (
@@ -208,21 +214,31 @@ export function Step4Workspace({ simulationId, initialProjectId }: Step4Workspac
         </div>
       </header>
 
-      <main className="flex min-h-0 flex-1 gap-5 p-5">
+      <main
+        className={cn(
+          "flex min-h-0 flex-1 gap-5 p-5 transition-[gap] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none",
+          view !== "split" && "xl:gap-0",
+        )}
+      >
         <KnowledgePane
           graph={graph}
           project={project}
           loading={graphLoading}
           onRefresh={refreshGraph}
-          className={paneVisibility.graph}
+          className={paneClass("graph")}
+          inert={view !== "split" && view !== "graph"}
         />
         <ReportChatPane
           simulationId={simulationId}
           projectId={projectId || undefined}
           graphId={graphId || undefined}
-          className={paneVisibility.chat}
+          className={paneClass("chat")}
+          inert={view !== "split" && view !== "chat"}
         />
-        <ReportPane className={paneVisibility.report} />
+        <ReportPane
+          className={paneClass("report")}
+          inert={view !== "split" && view !== "report"}
+        />
       </main>
     </div>
   );
