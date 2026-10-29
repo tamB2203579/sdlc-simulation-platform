@@ -9,7 +9,18 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2, RefreshCw, Workflow, Eye, PencilRuler, Save, ChevronRight } from "lucide-react";
+import {
+  Loader2,
+  RefreshCw,
+  Workflow,
+  Eye,
+  PencilRuler,
+  Save,
+  ChevronRight,
+  ZoomIn,
+  ZoomOut,
+  Maximize2,
+} from "lucide-react";
 
 import {
   diagramTaskStatus,
@@ -216,6 +227,66 @@ function PanelShell({ children, className }: { children: React.ReactNode; classN
   return <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", className)}>{children}</div>;
 }
 
+/** Scrollable zoom + drag-pan frame for a diagram (buttons, ctrl/wheel zoom, drag to pan). */
+function ZoomPan({ children, className }: { children: React.ReactNode; className?: string }) {
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const drag = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
+  const clamp = (z: number) => Math.min(4, Math.max(0.2, z));
+
+  useEffect(() => {
+    const el = frameRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      setZoom((z) => clamp(z * (e.deltaY < 0 ? 1.12 : 0.89)));
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+
+  return (
+    <div
+      ref={frameRef}
+      className={cn("relative overflow-hidden rounded-xl border border-border/80 bg-white dark:bg-muted/20", className)}
+      onPointerDown={(e) => {
+        drag.current = { x: e.clientX, y: e.clientY, px: pan.x, py: pan.y };
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }}
+      onPointerMove={(e) => {
+        if (!drag.current) return;
+        setPan({ x: drag.current.px + (e.clientX - drag.current.x), y: drag.current.py + (e.clientY - drag.current.y) });
+      }}
+      onPointerUp={() => (drag.current = null)}
+      style={{ cursor: drag.current ? "grabbing" : "grab" }}
+    >
+      <div
+        className="origin-top-left p-4"
+        style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
+      >
+        {children}
+      </div>
+      <div className="absolute right-2 top-2 flex flex-col gap-1">
+        {[
+          { Icon: ZoomIn, fn: () => setZoom((z) => clamp(z * 1.2)) },
+          { Icon: ZoomOut, fn: () => setZoom((z) => clamp(z / 1.2)) },
+          { Icon: Maximize2, fn: () => { setZoom(1); setPan({ x: 0, y: 0 }); } },
+        ].map(({ Icon, fn }, i) => (
+          <button
+            key={i}
+            type="button"
+            onClick={fn}
+            className="inline-flex size-7 items-center justify-center rounded-md border border-border bg-card/90 text-muted-foreground shadow-sm hover:text-foreground"
+          >
+            <Icon className="size-3.5" aria-hidden />
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function EmptyHint({ icon, text }: { icon: React.ReactNode; text: string }) {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border/80 bg-muted/20 px-6 text-center text-muted-foreground">
@@ -278,28 +349,27 @@ function MermaidPreview({
     };
   }, [diagram.diagram_id, diagram.mermaid, isPlantuml]);
 
+  const ready = isPlantuml ? !!plantumlUrl : !!svg;
   return (
     <div className="flex h-full flex-col gap-2">
-      <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-border/80 bg-white p-4 dark:bg-muted/20">
-        {failed ? (
+      {failed ? (
+        <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-border/80 bg-white p-4 dark:bg-muted/20">
           <pre className="whitespace-pre-wrap font-mono text-[11px] text-muted-foreground">{diagram.mermaid}</pre>
-        ) : isPlantuml ? (
-          plantumlUrl ? (
+        </div>
+      ) : !ready ? (
+        <div className="flex min-h-0 flex-1 items-center justify-center rounded-xl border border-border/80 bg-white text-muted-foreground dark:bg-muted/20">
+          <Loader2 className="size-5 animate-spin" />
+        </div>
+      ) : (
+        <ZoomPan className="min-h-0 flex-1">
+          {isPlantuml ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={plantumlUrl} alt={diagram.title} className="mx-auto h-auto max-w-full" onError={() => setFailed(true)} />
+            <img src={plantumlUrl} alt={diagram.title} className="max-w-none select-none" draggable={false} onError={() => setFailed(true)} />
           ) : (
-            <div className="flex h-full items-center justify-center text-muted-foreground">
-              <Loader2 className="size-5 animate-spin" />
-            </div>
-          )
-        ) : svg ? (
-          <div className="mermaid-preview [&_svg]:mx-auto [&_svg]:h-auto [&_svg]:max-w-full" dangerouslySetInnerHTML={{ __html: svg }} />
-        ) : (
-          <div className="flex h-full items-center justify-center text-muted-foreground">
-            <Loader2 className="size-5 animate-spin" />
-          </div>
-        )}
-      </div>
+            <div className="[&_svg]:h-auto [&_svg]:max-w-none" dangerouslySetInnerHTML={{ __html: svg }} />
+          )}
+        </ZoomPan>
+      )}
       {diagram.linked_req_ids.length > 0 && (
         <div className="shrink-0 font-mono text-[11px] text-muted-foreground">
           <button
