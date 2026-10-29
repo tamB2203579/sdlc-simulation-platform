@@ -24,6 +24,8 @@ interface KnowledgePaneProps {
   loading?: boolean;
   onRefresh?: () => void | Promise<unknown>;
   className?: string;
+  /** True while the pane is collapsed to zero width by a sibling view. */
+  inert?: boolean;
 }
 
 export function KnowledgePane({
@@ -32,13 +34,14 @@ export function KnowledgePane({
   loading,
   onRefresh,
   className,
+  inert,
 }: KnowledgePaneProps) {
   const { t } = useT();
   const entityTypes = useMemo(() => entityTypeNames(project ?? null), [project]);
   const colorFn = useMemo(() => colorForType(entityTypes), [entityTypes]);
 
   return (
-    <section className={cn("min-h-0 flex-col", className)}>
+    <section className={cn("min-h-0 flex-col", className)} inert={inert}>
       <GraphPanel
         graph={graph}
         legendTypes={entityTypes}

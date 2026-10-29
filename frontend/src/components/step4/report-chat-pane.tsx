@@ -50,6 +50,8 @@ interface ReportChatPaneProps {
   projectId?: string;
   graphId?: string;
   className?: string;
+  /** True while the pane is collapsed to zero width by a sibling view. */
+  inert?: boolean;
 }
 
 /**
@@ -157,6 +159,7 @@ export function ReportChatPane({
   projectId,
   graphId,
   className,
+  inert,
 }: ReportChatPaneProps) {
   const { t, lang } = useT();
 
@@ -330,6 +333,7 @@ export function ReportChatPane({
         "min-h-0 flex-col overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10",
         className,
       )}
+      inert={inert}
     >
       <div
         ref={toolbarRef}
