@@ -544,3 +544,70 @@ def test_begin_recompile_of_an_empty_report_does_not_add_a_version(report_dirs):
 
     state = begin_recompile(failed.report_id)
     assert state.version == 1 and ReportManager.list_version_snapshots(failed.report_id) == []
+
+
+# ---- SRS rendering fixes (bugs 1-6) ----
+
+from app.services.report.identifiers import derive_domain  # noqa: E402
+from app.services.report.templates.base import (  # noqa: E402
+    clean_product_summary,
+    curated_glossary,
+    render_requirement,
+    requirement_line,
+    _short_title,
+)
+
+
+def test_requirement_line_no_double_shall_across_languages():
+    """A Vietnamese statement is rendered verbatim; an English one gets a single SHALL lead-in."""
+    vi = requirement_line("Hệ thống phải gửi thông báo nhắc lịch", "vi")
+    assert vi == "Hệ thống phải gửi thông báo nhắc lịch" and "SHALL" not in vi
+    en = requirement_line("allow a patient to book an appointment", "en")
+    assert en.count("SHALL") == 1 and en.startswith("The system")
+    assert requirement_line("The system shall log every change", "en") == "The system shall log every change"
+
+
+def test_short_title_has_no_ellipsis():
+    title = _short_title(
+        "The system shall provide a web and mobile interface that lets patients view available slots and book"
+    )
+    assert "…" not in title and len(title) <= 81
+
+
+def test_derive_domain_from_brief():
+    assert derive_domain("Unnamed Project", "Build MediTrack, a clinic platform") == "MEDITR"
+    assert derive_domain("Court Booking App", "") == "COURTB"
+    assert derive_domain("", "") == "SYS"
+
+
+def test_curated_glossary_drops_person_names():
+    project = {
+        "stakeholders": [{"name": "Maya Patel", "role": "Customer"}],
+        "glossary": [
+            {"name": "Dr. Maya Patel", "summary": "the clinic owner"},
+            {"name": "Sofia García, RN", "summary": "domain expert"},
+            {"name": "Appointment", "summary": "a scheduled visit"},
+        ],
+    }
+    out = "\n".join(curated_glossary(project))
+    assert "Appointment" in out and "Maya Patel" not in out and "Sofia" not in out
+
+
+def test_clean_product_summary_strips_meta():
+    cleaned = clean_product_summary(
+        "Build MediTrack, a clinic platform. Simulate a requirements workshop with a Customer and a BA. "
+        "The ontology captures the core actors."
+    )
+    assert "MediTrack" in cleaned
+    assert "workshop" not in cleaned.lower() and "ontology" not in cleaned.lower()
+
+
+def test_vietnamese_labels_in_rendered_requirement():
+    req = {
+        "req_id": "SRS-X-001", "statement": "Hệ thống phải đặt lịch", "kind": "functional",
+        "priority": "must", "verification_method": "test", "rationale": "người dùng cần",
+        "thread_id": "T-1", "graph_node_ids": [],
+    }
+    md = render_requirement(req, lang="vi")
+    assert "Lý do" in md and "Ưu tiên" in md and "Kiểm chứng" in md
+    assert "Priority" not in md and "Rationale" not in md
