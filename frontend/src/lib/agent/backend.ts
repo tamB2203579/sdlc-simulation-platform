@@ -56,6 +56,9 @@ export async function callBackend<T>(
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (cause) {
+    if (cause instanceof Error && cause.name === "TimeoutError") {
+      throw new BackendError(`The backend did not respond within ${timeoutMs / 1000} s`, 0, cause);
+    }
     throw new BackendError("The backend is unreachable", 0, cause);
   }
 
