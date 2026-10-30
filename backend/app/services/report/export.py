@@ -54,19 +54,9 @@ def _load(report_id: str, version: Optional[int]) -> Tuple[Any, Dict[str, Any], 
         raise ExportError("The SRS is still being compiled")
 
     if version is not None and version != state.version:
-        # S3-04 stores snapshots under versions/<n>.json; use one if present, else it does not exist.
-        import os
-
-        snap = ReportManager.report_dir(report_id)
-        path = os.path.join(snap, "versions", f"{version}.json")
-        snap_content = None
-        if os.path.exists(path):
-            from app.utils.json_store import read_json
-
-            snap_content = read_json(path)
-        if not isinstance(snap_content, dict):
+        content = ReportManager.get_version_snapshot(report_id, version)
+        if content is None:
             raise ExportError(f"Version {version} not found")
-        content = snap_content
     else:
         content = ReportManager.get_content(report_id) or {}
 

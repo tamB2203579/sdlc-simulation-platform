@@ -42,6 +42,30 @@ def _anchor(title: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-") or "section"
 
 
+_HEADING = re.compile(r"^(#{2,3})[ \t]+(.+?)[ \t]*#*[ \t]*$")
+_FENCE = re.compile(r"^\s*(```|~~~)")
+
+
+def outline_from_markdown(markdown: str, previous: Optional[List[dict]] = None) -> List[dict]:
+    """Rebuild the outline tree (## chapters, ### subsections) from edited markdown, keeping known anchors."""
+    known = {entry.get("title"): entry.get("anchor") for entry in previous or [] if entry.get("anchor")}
+    toc: List[dict] = []
+    in_fence = False
+    for line in markdown.splitlines():
+        if _FENCE.match(line):
+            in_fence = not in_fence
+            continue
+        match = None if in_fence else _HEADING.match(line)
+        if not match:
+            continue
+        title = match.group(2).strip()
+        if len(match.group(1)) == 2:
+            toc.append({"title": title, "anchor": known.get(title) or _anchor(title), "level": 1, "children": []})
+        elif toc:
+            toc[-1]["children"].append({"title": title, "anchor": _anchor(title), "level": 2})
+    return toc
+
+
 def generate_and_save_report(
     report_id: str,
     progress_callback: Optional[ProgressCallback] = None,
@@ -105,11 +129,7 @@ def generate_and_save_report(
 
         # 3. Render section by section, streaming into report.json after each.
         title = f"{template.title} — {project_name}"
-        header = (
-            f"# {title}\n\n"
-            f"> Standard: {state.standard.upper()} · Domain: {domain} · Generated: {utc_now_iso()}\n"
-        )
-        parts: List[str] = [header]
+        parts: List[str] = [f"# {title}\n"]
         toc: List[dict] = []
         sections = template.sections()
         span = 95 - 25  # progress window reserved for rendering
@@ -132,6 +152,8 @@ def generate_and_save_report(
                 "rtm": rtm,
                 "open_items": open_items,
                 "generated_at": req_set.generated_at,
+                "version": state.version,
+                "source": "compiled",
                 "updated_at": utc_now_iso(),
             }
             ReportManager.save_content(report_id, content)

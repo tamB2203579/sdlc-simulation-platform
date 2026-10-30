@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import time
 
 import pytest
@@ -97,7 +98,6 @@ def report_dirs(tmp_path, monkeypatch):
     monkeypatch.setattr(Config, "UPLOAD_FOLDER", str(tmp_path / "uploads"))
     monkeypatch.setattr(ProjectManager, "PROJECTS_DIR", str(tmp_path / "uploads" / "projects"))
     monkeypatch.setattr(SimulationManager, "SIMULATIONS_DIR", str(tmp_path / "uploads" / "simulations"))
-    monkeypatch.setattr(ReportManager, "REPORTS_DIR", str(tmp_path / "uploads" / "reports"))
 
 
 def _finished_simulation() -> tuple[str, str]:
@@ -143,7 +143,6 @@ def report_client(tmp_path, monkeypatch):
     monkeypatch.setattr(Config, "UPLOAD_FOLDER", str(tmp_path / "uploads"))
     monkeypatch.setattr(ProjectManager, "PROJECTS_DIR", str(tmp_path / "uploads" / "projects"))
     monkeypatch.setattr(SimulationManager, "SIMULATIONS_DIR", str(tmp_path / "uploads" / "simulations"))
-    monkeypatch.setattr(ReportManager, "REPORTS_DIR", str(tmp_path / "uploads" / "reports"))
     monkeypatch.setattr("app.api.report_routes.generate_and_save_report", _fake_generate)
     app = create_app()
     app.config.update(TESTING=True)
@@ -413,3 +412,135 @@ def test_export_route_md_and_errors(report_client):
     # Unknown version -> 404; PDF -> 200 if Chromium present else 501.
     assert report_client.get(f"/api/report/{rid}/export?format=md&version=99").status_code == 404
     assert report_client.get(f"/api/report/{rid}/export?format=pdf").status_code in (200, 501)
+
+
+# ---- Saved versions ----
+
+def test_outline_from_markdown_keeps_known_anchors_and_skips_fences():
+    from app.services.report.generator import outline_from_markdown
+
+    md = "# SRS\n\n## 1. Intro\n\n### Scope\n\n```\n## not a heading\n```\n\n## New Chapter\n"
+    toc = outline_from_markdown(md, [{"title": "1. Intro", "anchor": "introduction"}])
+    assert [(e["title"], e["anchor"]) for e in toc] == [("1. Intro", "introduction"), ("New Chapter", "new-chapter")]
+    assert toc[0]["children"] == [{"title": "Scope", "anchor": "scope", "level": 2}]
+
+
+def test_save_edited_version_snapshots_previous_and_bumps_version(report_dirs):
+    from app.services.report.versions import get_version, list_versions, save_edited_version
+
+    rid = _completed_report_with_content()
+    original = ReportManager.get_content(rid)["markdown_content"]
+
+    saved = save_edited_version(rid, original + "\n\n## Added\n", base_version=1)
+
+    assert saved["version"] == 2 and saved["source"] == "edited"
+    assert saved["sections"][-1]["title"] == "Added"
+    assert ReportManager.get_state(rid).version == 2
+    assert get_version(rid, 1)["markdown_content"] == original
+    assert get_version(rid, 2)["markdown_content"].endswith("## Added\n")
+    assert get_version(rid, 9) is None
+    assert [(v["version"], v["is_current"], v["source"]) for v in list_versions(rid)] == [
+        (2, True, "edited"), (1, False, "compiled"),
+    ]
+
+
+def test_save_edited_version_rejects_stale_base_and_ignores_unchanged_text(report_dirs):
+    from app.services.report.versions import VersionConflict, save_edited_version
+
+    rid = _completed_report_with_content()
+    save_edited_version(rid, "# v2", base_version=1)
+
+    with pytest.raises(VersionConflict) as conflict:
+        save_edited_version(rid, "# stale", base_version=1)
+    assert conflict.value.current_version == 2
+
+    again = save_edited_version(rid, "# v2", base_version=2)
+    assert again["version"] == 2 and ReportManager.list_version_snapshots(rid) == [1]
+
+
+def test_save_edited_version_refuses_while_compiling_and_bad_input(report_dirs):
+    from app.services.report.versions import ReportNotEditable, ReportNotFound, save_edited_version
+
+    sim_id, project_id = _finished_simulation()
+    compiling = ReportManager.create_report(sim_id, project_id, None, "nasa")
+    with pytest.raises(ReportNotEditable):
+        save_edited_version(compiling.report_id, "# x", base_version=1)
+    with pytest.raises(ReportNotFound):
+        save_edited_version("report_000000000000", "# x", base_version=1)
+    with pytest.raises(ValueError):
+        save_edited_version(_completed_report_with_content(), None, base_version=1)
+
+
+def test_export_reads_a_saved_version(report_dirs):
+    from app.services.report.export import export_md
+    from app.services.report.versions import save_edited_version
+
+    rid = _completed_report_with_content()
+    save_edited_version(rid, "# Edited SRS\n\n[SRS-COURTB-001] edited", base_version=1)
+
+    assert "edited" in export_md(rid).data.decode("utf-8")
+    assert "edited" not in export_md(rid, version=1).data.decode("utf-8")
+
+
+# ---- One report per standard ----
+
+def test_reports_live_in_the_simulation_folder_one_per_standard(report_dirs):
+    sim_id, project_id = _finished_simulation()
+    nasa = ReportManager.create_report(sim_id, project_id, None, "nasa")
+    ieee = ReportManager.create_report(sim_id, project_id, None, "ieee")
+    ReportManager.save_state(nasa)  # most recently active
+
+    assert ReportManager.report_dir(nasa.report_id) == os.path.join(Config.UPLOAD_FOLDER, "reports", sim_id, "nasa")
+    assert [s.report_id for s in ReportManager.list_by_simulation(sim_id)] == [nasa.report_id, ieee.report_id]
+    assert ReportManager.by_simulation(sim_id, "ieee").report_id == ieee.report_id
+    assert ReportManager.by_simulation(sim_id, "agile") is None
+    with pytest.raises(ValueError, match="already exists"):
+        ReportManager.create_report(sim_id, project_id, None, "nasa")
+
+
+def test_report_lookup_survives_a_lost_index(report_dirs):
+    rid = _completed_report_with_content()
+    os.remove(os.path.join(Config.UPLOAD_FOLDER, "reports", "index.json"))
+
+    assert ReportManager.get_state(rid).report_id == rid
+    assert ReportManager.get_content(rid)["title"] == "Court Booking SRS"
+    assert ReportManager.get_state("report_ffffffffffff") is None
+
+
+def test_version_snapshots_are_padded_and_indexed(report_dirs):
+    from app.services.report.versions import save_edited_version
+
+    rid = _completed_report_with_content()
+    save_edited_version(rid, "# v2", base_version=1)
+    save_edited_version(rid, "# v3", base_version=2)
+
+    versions_dir = os.path.join(ReportManager.report_dir(rid), "versions")
+    assert sorted(os.listdir(versions_dir)) == ["0001.json", "0002.json", "index.json"]
+    assert [(e["version"], e["source"]) for e in ReportManager.version_index(rid)] == [(1, "compiled"), (2, "edited")]
+
+
+def test_begin_recompile_keeps_history_and_diagrams(report_dirs):
+    from app.services.report.versions import begin_recompile, get_version, list_versions, save_edited_version
+
+    rid = _completed_report_with_content()
+    save_edited_version(rid, "# Edited by hand", base_version=1)
+
+    state = begin_recompile(rid)
+
+    assert state.status is ReportStatus.GENERATING and state.version == 3 and state.progress == 0
+    assert ReportManager.get_content(rid)["markdown_content"] == ""
+    assert get_version(rid, 2)["markdown_content"] == "# Edited by hand"
+    assert [v["version"] for v in list_versions(rid)] == [3, 2, 1]
+    assert ReportManager.get_diagrams(rid)[0]["diagram_id"] == "diag_000000000000"
+
+
+def test_begin_recompile_of_an_empty_report_does_not_add_a_version(report_dirs):
+    from app.services.report.versions import begin_recompile
+
+    sim_id, project_id = _finished_simulation()
+    failed = ReportManager.create_report(sim_id, project_id, None, "nasa")
+    failed.status = ReportStatus.FAILED
+    ReportManager.save_state(failed)
+
+    state = begin_recompile(failed.report_id)
+    assert state.version == 1 and ReportManager.list_version_snapshots(failed.report_id) == []
