@@ -82,14 +82,33 @@ def truncate(text: str, limit: int) -> str:
 
 
 _NON_TERM = re.compile(r"^(requirement|req)\b", re.IGNORECASE)
+_HONORIFIC = re.compile(r"^(dr|mr|mrs|ms|prof|mx|sir|madam)\.?\s", re.IGNORECASE)
+# A credential/degree after a comma, e.g. "Sofia García, RN, CPHIMS" or "..., PhD".
+_CREDENTIAL = re.compile(r",\s*([A-Z]{2,}|[A-Z][a-z]*\.)")
+
+
+def _is_person(name: str, stakeholder_names: set) -> bool:
+    """True when a glossary entry is actually a participant's name, not a domain term."""
+    low = name.lower()
+    if low in stakeholder_names:
+        return True
+    if _HONORIFIC.match(name) or _CREDENTIAL.search(name):
+        return True
+    return any(low in sn or sn in low for sn in stakeholder_names if sn)
 
 
 def curated_glossary(project: Dict[str, Any], limit: int = 12, maxlen: int = 140) -> List[str]:
     """Short, de-duplicated domain terms for a Definitions section.
 
-    The raw graph glossary holds whole node summaries (and entries like "requirement #1"); dumping them
-    verbatim bloats the document. This keeps only concise named terms, one short line each.
+    The raw graph glossary holds whole node summaries, entries like "requirement #1", and participant
+    names. Dumping them verbatim bloats the document and leaks person names; this keeps only concise
+    domain terms, one short line each.
     """
+    stakeholder_names = {
+        str(s.get("name") or "").strip().lower()
+        for s in (project.get("stakeholders") or [])
+        if s.get("name")
+    }
     seen: set = set()
     out: List[str] = []
     for g in project.get("glossary") or []:
@@ -98,8 +117,8 @@ def curated_glossary(project: Dict[str, Any], limit: int = 12, maxlen: int = 140
         key = name.lower()
         if not name or not summary or key in seen:
             continue
-        # Skip non-term dumps: "requirement #1", sentence-like or over-long names.
-        if _NON_TERM.match(name) or len(name) > 40 or len(name.split()) > 5:
+        # Skip non-term dumps, over-long names, and participant names.
+        if _NON_TERM.match(name) or len(name) > 40 or len(name.split()) > 5 or _is_person(name, stakeholder_names):
             continue
         seen.add(key)
         out.append(f"- **{name}:** {summary}")
