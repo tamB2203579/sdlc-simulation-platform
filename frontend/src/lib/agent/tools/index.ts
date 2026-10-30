@@ -10,7 +10,7 @@
 
 import type { AgentContext } from "../context";
 import { generateDiagramTool } from "./diagrams";
-import { knowledgeGraphTool } from "./knowledge-graph";
+import { insightForgeTool, panoramaSearchTool, quickSearchTool } from "./knowledge-graph";
 import { overviewTool } from "./overview";
 import { requirementsTool } from "./requirements";
 import { readSrsTool, rewriteSrsTool } from "./srs";
@@ -18,7 +18,9 @@ import { transcriptTool } from "./transcript";
 
 export function buildTools(context: AgentContext) {
   return {
-    query_knowledge_graph: knowledgeGraphTool(context),
+    quick_search: quickSearchTool(context),
+    insight_forge: insightForgeTool(context),
+    panorama_search: panoramaSearchTool(context),
     lookup_meeting_transcript: transcriptTool(context),
     lookup_requirements: requirementsTool(context),
     get_simulation_overview: overviewTool(context),

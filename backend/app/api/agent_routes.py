@@ -1,6 +1,6 @@
-"""Agent tool API routes: knowledge-graph queries and meeting transcript lookups.
+"""Agent tool API routes: knowledge-graph searches and meeting transcript lookups.
 
-Both endpoints return the project's usual ``{success, data}`` envelope. They are
+All endpoints return the project's usual ``{success, data}`` envelope. They are
 stateless reads meant to be registered as tools by an external AI agent.
 """
 
@@ -14,12 +14,7 @@ from flask import Blueprint, jsonify, request
 from app.config import Config
 from app.models.project_model import ProjectManager
 from app.models.simulation_model import SimulationManager
-from app.services.graph_search import (
-    SEARCH_RERANKERS,
-    expand_neighbors,
-    hybrid_search,
-    insight_search,
-)
+from app.services.graph_search import hybrid_search, insight_forge, panorama_search
 from app.services.meeting.run_state import RunStore
 from app.services.meeting.srs import SRS_ACTION_VALUES
 from app.services.meeting.transcript import Utterance, lookup_utterances
@@ -31,12 +26,12 @@ logger = get_logger(__name__)
 
 agent_bp = Blueprint("agent", __name__, url_prefix="/api/agent")
 
+DEFAULT_QUICK_LIMIT = 10
 DEFAULT_EDGE_LIMIT = 15
 DEFAULT_NODE_LIMIT = 10
 MAX_EDGE_LIMIT = 50
-MAX_NODE_LIMIT = 50
-
-SEARCH_MODES = ("hybrid", "insight")
+DEFAULT_PANORAMA_LIMIT = 50
+MAX_PANORAMA_LIMIT = 100
 
 DEFAULT_TRANSCRIPT_LIMIT = 50
 MAX_TRANSCRIPT_LIMIT = 500
@@ -92,16 +87,6 @@ def _optional_bounded_int(data: Dict[str, Any], field: str, maximum: int, *, min
     if data.get(field) is None:
         return None
     return _bounded_int(data, field, minimum, maximum, minimum=minimum)
-
-
-def _choice(data: Dict[str, Any], field: str, default: str, allowed: tuple[str, ...]) -> str:
-    """An optional string body field restricted to ``allowed``."""
-    value = data.get(field)
-    if value is None:
-        return default
-    if not isinstance(value, str) or value not in allowed:
-        raise ValueError(f"{field} must be one of: {', '.join(allowed)}")
-    return value
 
 
 def _boolean(data: Dict[str, Any], field: str, default: bool = False) -> bool:
@@ -170,35 +155,59 @@ def _utterance_payload(utterance: Utterance) -> Dict[str, Any]:
     return payload
 
 
-@agent_bp.post("/tools/query_knowledge_graph")
-def query_knowledge_graph():
-    """Hybrid search of a Zep graph's entities, edges and rule/constraint items.
+def _graph_request(data: Dict[str, Any]) -> tuple[str, str]:
+    """The graph to search and the trimmed query of a graph tool request."""
+    graph_id = _resolve_graph_id(data)
+    query = str(data.get("query") or "").strip()
+    if not query:
+        raise ValueError("query is required")
+    return graph_id, query
+
+
+def _project_background(data: Dict[str, Any]) -> str:
+    """The project's simulation requirement, used to steer sub-query generation."""
+    project_id = str(data.get("project_id") or "").strip()
+    simulation_id = str(data.get("simulation_id") or "").strip()
+    if not project_id and simulation_id:
+        state = SimulationManager.get_simulation(simulation_id)
+        project_id = state.project_id if state is not None else ""
+    project = ProjectManager.get_project(project_id) if project_id else None
+    return (project.simulation_requirement or "") if project is not None else ""
+
+
+def _graph_failure(error: Exception, graph_id: str, operation: str):
+    """The failure response for an error raised while reading a graph."""
+    if isinstance(error, ValueError):
+        return _failure(str(error), 400)
+    if getattr(error, "status_code", None) == 404:
+        return _failure(f"Knowledge graph {graph_id} not found", 404)
+    logger.exception("%s failed for graph %s", operation, graph_id)
+    return _failure(f"{operation} failed", 502)
+
+
+def _constraints(entities: List[Dict[str, Any]], edges: List[Dict[str, Any]]) -> Dict[str, Any]:
+    return {
+        "entities": [entity for entity in entities if _is_constraint_entity(entity)],
+        "edges": [edge for edge in edges if _is_constraint_edge(edge)],
+    }
+
+
+@agent_bp.post("/tools/quick_search")
+def quick_search():
+    """One hybrid search of a Zep graph's edges and entities, for a single specific fact.
 
     Body:
         graph_id: required unless simulation_id or project_id is given
         query: required natural-language search string
-        edge_limit: optional 0-50, defaults to 15 (0 skips the edge search)
-        node_limit: optional 1-50, defaults to 10
-        mode: optional "hybrid" (default) or "insight"; insight splits a complex question
-            into up to three LLM-generated sub-queries and merges the results
-        reranker: optional "rrf" (default) or "cross_encoder"
-        include_neighbors: optional boolean, defaults to false; adds the edges one hop
-            around the top entities and the seed edge endpoints
+        limit: optional 1-50 edges, defaults to 10
     """
     data = _json_body()
     if data is None:
         return _failure("A JSON object body is required.", 400)
 
     try:
-        graph_id = _resolve_graph_id(data)
-        query = str(data.get("query") or "").strip()
-        if not query:
-            raise ValueError("query is required")
-        edge_limit = _bounded_int(data, "edge_limit", DEFAULT_EDGE_LIMIT, MAX_EDGE_LIMIT, minimum=0)
-        node_limit = _bounded_int(data, "node_limit", DEFAULT_NODE_LIMIT, MAX_NODE_LIMIT)
-        mode = _choice(data, "mode", "hybrid", SEARCH_MODES)
-        reranker = _choice(data, "reranker", "rrf", SEARCH_RERANKERS)
-        include_neighbors = _boolean(data, "include_neighbors", False)
+        graph_id, query = _graph_request(data)
+        limit = _bounded_int(data, "limit", DEFAULT_QUICK_LIMIT, MAX_EDGE_LIMIT)
     except ValueError as error:
         return _failure(str(error), 400)
     except LookupError as error:
@@ -207,102 +216,145 @@ def query_knowledge_graph():
     if not Config.ZEP_API_KEY:
         return _failure("ZEP_API_KEY is not configured", 500)
 
-    neighbors = {
-        "requested": include_neighbors,
-        "seed_nodes": 0,
-        "edges_added": 0,
-        "truncated": False,
-    }
     try:
-        client = get_zep_client(Config.ZEP_API_KEY)
-        if mode == "insight":
-            insight = insight_search(
-                client,
-                graph_id,
-                query,
-                edge_limit,
-                node_limit,
-                reranker=reranker,
-                operation="agent graph insight",
-            )
-            result = insight.result
-            insight_meta = {
-                "sub_queries": insight.sub_queries,
-                "degraded": insight.degraded,
-                "truncated": insight.truncated,
-            }
-        else:
-            result = hybrid_search(
-                client,
-                graph_id,
-                query,
-                edge_limit,
-                node_limit,
-                reranker=reranker,
-                parallel=True,
-                operation="agent knowledge graph query",
-            )
-            insight_meta = {"sub_queries": [], "degraded": False, "truncated": False}
-        if include_neighbors:
-            seeds = [entity["uuid"] for entity in result.entities]
-            for edge in result.edges:
-                seeds.extend((edge["source_node_uuid"], edge["target_node_uuid"]))
-            expansion = expand_neighbors(
-                client, seeds, parallel=True, operation="agent graph neighborhood"
-            )
-            existing_keys = {edge["uuid"] or edge["fact"] for edge in result.edges}
-            existing_facts = {edge["fact"] for edge in result.edges if edge["fact"]}
-            added = 0
-            for edge in expansion.edges:
-                key = edge["uuid"] or edge["fact"]
-                if (
-                    not key
-                    or key in existing_keys
-                    or (edge["fact"] and edge["fact"] in existing_facts)
-                ):
-                    continue
-                existing_keys.add(key)
-                if edge["fact"]:
-                    existing_facts.add(edge["fact"])
-                result.edges.append(edge)
-                added += 1
-            neighbors = {
-                "requested": True,
-                "seed_nodes": len(expansion.seed_uuids),
-                "edges_added": added,
-                "truncated": expansion.truncated,
-            }
-    except ValueError as error:
-        return _failure(str(error), 400)
+        result = hybrid_search(
+            get_zep_client(Config.ZEP_API_KEY),
+            graph_id,
+            query,
+            limit,
+            DEFAULT_NODE_LIMIT,
+            reranker="cross_encoder",
+            parallel=True,
+            operation="agent quick search",
+        )
     except Exception as error:
-        if getattr(error, "status_code", None) == 404:
-            return _failure(f"Knowledge graph {graph_id} not found", 404)
-        logger.exception("Knowledge graph query failed for graph %s", graph_id)
-        return _failure("Knowledge graph query failed", 502)
-
-    constraint_entities = [entity for entity in result.entities if _is_constraint_entity(entity)]
-    constraint_edges = [edge for edge in result.edges if _is_constraint_edge(edge)]
+        return _graph_failure(error, graph_id, "Quick search")
 
     return jsonify({
         "success": True,
         "data": {
             "graph_id": graph_id,
             "query": query,
-            "mode": mode,
-            "insight": insight_meta,
+            "facts": result.facts,
             "entities": result.entities,
             "edges": result.edges,
-            "neighbors": neighbors,
-            "constraints": {
-                "entities": constraint_entities,
-                "edges": constraint_edges,
-            },
+            "constraints": _constraints(result.entities, result.edges),
+        },
+    })
+
+
+@agent_bp.post("/tools/insight_forge")
+def insight_forge_search():
+    """Deep search: LLM sub-queries, merged results, endpoint entities with their facts and relation chains.
+
+    Body:
+        graph_id: required unless simulation_id or project_id is given
+        query: required natural-language question
+        report_context: optional text about what the answer is for; it and the project's
+            simulation requirement steer sub-query generation
+    """
+    data = _json_body()
+    if data is None:
+        return _failure("A JSON object body is required.", 400)
+
+    try:
+        graph_id, query = _graph_request(data)
+        report_context = data.get("report_context")
+        if report_context is not None and not isinstance(report_context, str):
+            raise ValueError("report_context must be a string")
+    except ValueError as error:
+        return _failure(str(error), 400)
+    except LookupError as error:
+        return _failure(str(error), 404)
+
+    if not Config.ZEP_API_KEY:
+        return _failure("ZEP_API_KEY is not configured", 500)
+
+    context = "\n".join(part for part in (_project_background(data), report_context or "") if part.strip())
+    try:
+        result = insight_forge(
+            get_zep_client(Config.ZEP_API_KEY),
+            graph_id,
+            query,
+            DEFAULT_EDGE_LIMIT,
+            DEFAULT_NODE_LIMIT,
+            reranker="cross_encoder",
+            context=context,
+            operation="agent insight forge",
+        )
+    except Exception as error:
+        return _graph_failure(error, graph_id, "Insight forge")
+
+    return jsonify({
+        "success": True,
+        "data": {
+            "graph_id": graph_id,
+            "query": query,
+            "sub_queries": result.sub_queries,
+            "degraded": result.degraded,
+            "truncated": result.truncated,
+            "facts": result.facts,
+            "entities": result.entities,
+            "edges": result.edges,
+            "relationship_chains": result.relationship_chains,
+            "constraints": _constraints(result.entities, result.edges),
+        },
+    })
+
+
+@agent_bp.post("/tools/panorama_search")
+def panorama():
+    """Whole-graph view: current and historical facts plus matching entities, ranked by the query.
+
+    Body:
+        graph_id: required unless simulation_id or project_id is given
+        query: required; ranks the facts and entities, it does not filter them
+        include_expired: optional boolean, defaults to true
+        limit: optional 1-100 facts per list, defaults to 50
+    """
+    data = _json_body()
+    if data is None:
+        return _failure("A JSON object body is required.", 400)
+
+    try:
+        graph_id, query = _graph_request(data)
+        include_expired = _boolean(data, "include_expired", True)
+        limit = _bounded_int(data, "limit", DEFAULT_PANORAMA_LIMIT, MAX_PANORAMA_LIMIT)
+    except ValueError as error:
+        return _failure(str(error), 400)
+    except LookupError as error:
+        return _failure(str(error), 404)
+
+    if not Config.ZEP_API_KEY:
+        return _failure("ZEP_API_KEY is not configured", 500)
+
+    try:
+        result = panorama_search(
+            get_zep_client(Config.ZEP_API_KEY),
+            graph_id,
+            query,
+            include_expired=include_expired,
+            limit=limit,
+        )
+    except Exception as error:
+        return _graph_failure(error, graph_id, "Panorama search")
+
+    return jsonify({
+        "success": True,
+        "data": {
+            "graph_id": graph_id,
+            "query": query,
+            "active_facts": result.active_facts,
+            "historical_facts": result.historical_facts,
+            "entities": result.entities,
+            "entity_types": result.entity_types,
             "counts": {
-                "entities": len(result.entities),
-                "edges": len(result.edges),
-                "constraint_entities": len(constraint_entities),
-                "constraint_edges": len(constraint_edges),
+                "nodes": result.total_nodes,
+                "edges": result.total_edges,
+                "active_facts": result.active_count,
+                "historical_facts": result.historical_count,
             },
+            "truncated": result.truncated,
         },
     })
 
