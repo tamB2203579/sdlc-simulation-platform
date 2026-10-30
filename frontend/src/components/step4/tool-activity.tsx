@@ -12,37 +12,35 @@
 import {
   AlertTriangle,
   Check,
+  FileText,
   LayoutDashboard,
   ListChecks,
   Loader2,
   MessageSquareQuote,
+  PenLine,
   Search,
+  Workflow,
   type LucideIcon,
 } from "lucide-react";
 
+import type { ToolActivityProps } from "@/components/step4/types";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-
-export type ToolState =
-  | "input-streaming"
-  | "input-available"
-  | "output-available"
-  | "output-error";
-
-interface ToolActivityProps {
-  name: string;
-  state: ToolState;
-  input?: unknown;
-  output?: unknown;
-  errorText?: string;
-}
 
 const ICONS: Record<string, LucideIcon> = {
   query_knowledge_graph: Search,
   lookup_meeting_transcript: MessageSquareQuote,
   lookup_requirements: ListChecks,
   get_simulation_overview: LayoutDashboard,
+  read_srs: FileText,
+  rewrite_srs: PenLine,
+  generate_diagram: Workflow,
 };
+
+function stringField(value: unknown, key: string): string {
+  const field = asRecord(value)?.[key];
+  return typeof field === "string" ? field : "";
+}
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" ? (value as Record<string, unknown>) : null;
@@ -83,6 +81,16 @@ export function ToolActivity({ name, state, input, output, errorText }: ToolActi
     label = t("agent.tool.graph", { count: arrayLength(output, "entities") ?? 0 });
   } else if (name === "get_simulation_overview") {
     label = t("agent.tool.overview");
+  } else if (name === "read_srs") {
+    const title = stringField(output, "title");
+    label = title ? t("agent.tool.srsSection", { title }) : t("agent.tool.srsOutline");
+  } else if (name === "rewrite_srs") {
+    label = t("agent.tool.rewrite");
+  } else if (name === "generate_diagram") {
+    label =
+      stringField(output, "status") === "completed"
+        ? t("agent.tool.diagram", { title: stringField(output, "title") })
+        : t("agent.tool.diagramPending");
   } else {
     label = t("agent.tool.generic", { name });
   }
