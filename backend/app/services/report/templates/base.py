@@ -18,9 +18,56 @@ from app.utils.llm_client import LLMResponseError
 
 _SLUG_NON_WORD = re.compile(r"[^a-z0-9]+")
 
-# Meeting priority -> NASA-style precedence/criticality wording.
-_CRITICALITY = {"must": "Critical (Must)", "should": "Major (Should)", "could": "Minor (Could)", "unknown": "TBD"}
-_VERIFICATION = {"test": "Test", "demonstration": "Demonstration", "inspection": "Inspection", "analysis": "Analysis"}
+# Meeting priority -> precedence/criticality wording, per document language.
+_CRITICALITY = {
+    "en": {"must": "Critical (Must)", "should": "Major (Should)", "could": "Minor (Could)", "unknown": "TBD"},
+    "vi": {"must": "Bắt buộc", "should": "Nên có", "could": "Có thể", "unknown": "Chưa rõ"},
+}
+_VERIFICATION = {
+    "en": {"test": "Test", "demonstration": "Demonstration", "inspection": "Inspection", "analysis": "Analysis"},
+    "vi": {"test": "Kiểm thử", "demonstration": "Trình diễn", "inspection": "Rà soát", "analysis": "Phân tích"},
+}
+
+# UI labels per document language so the prose and the structural labels never mix languages.
+LABELS = {
+    "en": {
+        "rationale": "Rationale", "priority": "Priority", "verification": "Verification", "kind": "Kind",
+        "actors": "Actors", "states": "states", "tags": "tags", "data": "data", "constraint": "Constraint",
+        "interface": "Interface", "acceptance": "Acceptance criteria", "given": "Given", "when": "When",
+        "then": "Then", "traceability": "Traceability", "thread": "thread", "nodes": "graph node(s)",
+        "noGraph": "no graph link", "refDocs": "Reference documents", "definitions": "Definitions & Key Terms",
+        "reqCol": "Requirement", "graphCol": "Graph nodes", "threadCol": "Thread", "evidenceCol": "Meeting evidence",
+        "verifCol": "Verification Method", "noneCat": "_No requirements in this category._",
+        "noTrace": "_No requirements to trace._", "noVerify": "_No requirements to verify._",
+        "noOpen": "_No open items._", "subject": "the system", "modal": "SHALL",
+        "groups": {
+            "functional": "Functional Requirements", "interface": "Interface Requirements",
+            "data": "Data Requirements", "quality": "Quality & Performance Requirements",
+            "constraint": "Constraints",
+        },
+    },
+    "vi": {
+        "rationale": "Lý do", "priority": "Ưu tiên", "verification": "Kiểm chứng", "kind": "Loại",
+        "actors": "Tác nhân", "states": "trạng thái", "tags": "nhãn", "data": "dữ liệu", "constraint": "Ràng buộc",
+        "interface": "Giao diện", "acceptance": "Tiêu chí chấp nhận", "given": "Khi", "when": "Lúc",
+        "then": "Thì", "traceability": "Truy vết", "thread": "luồng", "nodes": "nút đồ thị",
+        "noGraph": "không liên kết đồ thị", "refDocs": "Tài liệu tham chiếu", "definitions": "Định nghĩa & thuật ngữ",
+        "reqCol": "Yêu cầu", "graphCol": "Nút đồ thị", "threadCol": "Luồng", "evidenceCol": "Bằng chứng họp",
+        "verifCol": "Phương pháp kiểm chứng", "noneCat": "_Không có yêu cầu trong mục này._",
+        "noTrace": "_Không có yêu cầu để truy vết._", "noVerify": "_Không có yêu cầu để kiểm chứng._",
+        "noOpen": "_Không có hạng mục tồn đọng._", "subject": "hệ thống", "modal": "phải",
+        "groups": {
+            "functional": "Yêu cầu chức năng", "interface": "Yêu cầu giao diện",
+            "data": "Yêu cầu dữ liệu", "quality": "Yêu cầu chất lượng & hiệu năng",
+            "constraint": "Ràng buộc",
+        },
+    },
+}
+
+
+def labels(lang: str) -> Dict[str, Any]:
+    """Label set for a document language, defaulting to English."""
+    return LABELS.get(lang, LABELS["en"])
 
 
 def slug(title: str) -> str:
@@ -72,6 +119,7 @@ class RenderContext:
     requirements: List[Dict[str, Any]]
     rtm: List[Dict[str, Any]]
     open_items: List[Dict[str, Any]]
+    lang: str = "en"  # document language ("en" | "vi"); labels follow it
     llm: Any = None  # LLMClient, or None to force deterministic prose
 
 
@@ -153,65 +201,89 @@ def by_kind(requirements: List[Dict[str, Any]], kind: str) -> List[Dict[str, Any
     return [r for r in requirements if r.get("kind") == kind]
 
 
-def _attr_lines(req: Dict[str, Any]) -> List[str]:
-    """Compact attribute lines shared by the standard templates (one meta line, extras only if present)."""
+_TITLE_CLAUSE = re.compile(r"[.;:]\s")
+# Vietnamese / English modal verbs that already make a statement a requirement sentence.
+_MODALS = ("shall", "must", "will", "phải", "cần", "có thể")
+
+
+def _short_title(statement: str) -> str:
+    """A meaningful short heading from a statement: its first clause, cut on a word boundary with no
+    mid-word ellipsis."""
+    text = " ".join((statement or "").split())
+    clause = _TITLE_CLAUSE.split(text, 1)[0]
+    if len(clause) > 80:
+        clause = clause[:80].rsplit(" ", 1)[0]
+    return clause
+
+
+def requirement_line(statement: str, lang: str) -> str:
+    """The requirement sentence. Normalized statements are already full sentences, so render them
+    verbatim; only add a '<subject> <modal>' lead-in when the statement lacks its own, in the document's
+    language (avoids 'The system SHALL Hệ thống phải ...')."""
+    text = (statement or "").strip()
+    low = text.lower()
+    lb = labels(lang)
+    if any(m in low[:90] for m in _MODALS) or low.startswith(lb["subject"]):
+        return text
+    subject = lb["subject"][:1].upper() + lb["subject"][1:]
+    return f"{subject} **{lb['modal']}** {text}"
+
+
+def _attr_lines(req: Dict[str, Any], lang: str) -> List[str]:
+    """Compact attribute lines (one meta line, extras only if present), in the document language."""
+    lb = labels(lang)
+    crit = _CRITICALITY.get(lang, _CRITICALITY["en"])
+    verif = _VERIFICATION.get(lang, _VERIFICATION["en"])
     lines: List[str] = []
     if req.get("rationale"):
-        lines.append(f"- **Why:** {truncate(req['rationale'], 220)}")
+        lines.append(f"- **{lb['rationale']}:** {truncate(req['rationale'], 220)}")
     lines.append(
-        f"- **Priority:** {_CRITICALITY.get(req.get('priority', 'unknown'), 'TBD')}"
-        f" · **Verification:** {_VERIFICATION.get(req.get('verification_method', 'inspection'), 'Inspection')}"
-        f" · **Kind:** {req.get('kind', 'functional')}"
+        f"- **{lb['priority']}:** {crit.get(req.get('priority', 'unknown'), crit['unknown'])}"
+        f" · **{lb['verification']}:** {verif.get(req.get('verification_method', 'inspection'), verif['inspection'])}"
+        f" · **{lb['kind']}:** {req.get('kind', 'functional')}"
     )
     if req.get("actors"):
-        lines.append(f"- **Actors:** {', '.join(req['actors'])}")
+        lines.append(f"- **{lb['actors']}:** {', '.join(req['actors'])}")
     extras: List[str] = []
     if req.get("states_modes"):
-        extras.append("states: " + ", ".join(req["states_modes"]))
+        extras.append(f"{lb['states']}: " + ", ".join(req["states_modes"]))
     if req.get("categories"):
-        extras.append("tags: " + ", ".join(req["categories"]))
+        extras.append(f"{lb['tags']}: " + ", ".join(req["categories"]))
     if req.get("data_entities"):
-        extras.append("data: " + ", ".join(req["data_entities"]))
+        extras.append(f"{lb['data']}: " + ", ".join(req["data_entities"]))
     if extras:
         lines.append("- " + " · ".join(extras))
     for c in req.get("constraints") or []:
-        lines.append(f"- **Constraint:** {truncate(c.get('text', ''), 200)}")
+        lines.append(f"- **{lb['constraint']}:** {truncate(c.get('text', ''), 200)}")
     for iface in req.get("interfaces") or []:
-        lines.append(f"- **Interface:** {iface.get('name', '')} — {truncate(iface.get('purpose', ''), 120)}")
+        lines.append(f"- **{lb['interface']}:** {iface.get('name', '')} — {truncate(iface.get('purpose', ''), 120)}")
     return lines
 
 
-def _acceptance_md(req: Dict[str, Any]) -> str:
+def _acceptance_md(req: Dict[str, Any], lang: str) -> str:
     """Given/When/Then acceptance criteria as a sub-block, or empty."""
     acs = req.get("acceptance_criteria") or []
     if not acs:
         return ""
+    lb = labels(lang)
     rows = [
-        f"  - *Given* {ac.get('given', '')} *When* {ac.get('when', '')} *Then* {ac.get('then', '')}"
+        f"  - *{lb['given']}* {ac.get('given', '')} *{lb['when']}* {ac.get('when', '')} *{lb['then']}* {ac.get('then', '')}"
         for ac in acs
     ]
-    return "- **Acceptance criteria:**\n" + "\n".join(rows)
+    return f"- **{lb['acceptance']}:**\n" + "\n".join(rows)
 
 
-def _traceability_md(req: Dict[str, Any]) -> str:
+def _traceability_md(req: Dict[str, Any], lang: str) -> str:
     """Traceability line linking the requirement to graph nodes and its meeting thread."""
+    lb = labels(lang)
     nodes = req.get("graph_node_ids") or []
-    node_part = f"{len(nodes)} graph node(s)" if nodes else "no graph link"
-    return f"- **Traceability:** thread {req.get('thread_id', '?')} · {node_part}"
+    node_part = f"{len(nodes)} {lb['nodes']}" if nodes else lb["noGraph"]
+    return f"- **{lb['traceability']}:** {lb['thread']} {req.get('thread_id', '?')} · {node_part}"
 
 
-def _shall_statement(statement: str) -> str:
-    """Render the statement as a SHALL requirement, avoiding a double 'The system shall' when the
-    normalized statement already contains its own SHALL wording."""
-    text = (statement or "").strip()
-    if "shall" in text.lower()[:60]:
-        return text
-    return f"The system **SHALL** {text}"
-
-
-def render_requirement(req: Dict[str, Any], *, story: bool = False) -> str:
+def render_requirement(req: Dict[str, Any], *, story: bool = False, lang: str = "en") -> str:
     """One requirement block. The bracketed id in the heading drives the UI badge / graph sync."""
-    head = f"#### [{req['req_id']}] {truncate(req.get('statement', ''), 70)}"
+    head = f"#### [{req['req_id']}] {_short_title(req.get('statement', ''))}"
     if story:
         actor = (req.get("actors") or ["a user"])[0]
         body = [
@@ -220,27 +292,30 @@ def render_requirement(req: Dict[str, Any], *, story: bool = False) -> str:
             + (f" **so that** {req['rationale']}." if req.get("rationale") else "."),
         ]
     else:
-        body = [head, _shall_statement(req.get("statement", ""))]
-    body.extend(_attr_lines(req))
-    ac = _acceptance_md(req)
+        body = [head, requirement_line(req.get("statement", ""), lang)]
+    body.extend(_attr_lines(req, lang))
+    ac = _acceptance_md(req, lang)
     if ac:
         body.append(ac)
-    body.append(_traceability_md(req))
+    body.append(_traceability_md(req, lang))
     return "\n".join(body)
 
 
-def render_requirement_group(requirements: List[Dict[str, Any]], *, story: bool = False) -> str:
+def render_requirement_group(
+    requirements: List[Dict[str, Any]], *, story: bool = False, lang: str = "en"
+) -> str:
     """Render a list of requirement records, or a placeholder when empty."""
     if not requirements:
-        return "_No requirements in this category._"
-    return "\n\n".join(render_requirement(r, story=story) for r in requirements)
+        return labels(lang)["noneCat"]
+    return "\n\n".join(render_requirement(r, story=story, lang=lang) for r in requirements)
 
 
 def rtm_table(ctx: RenderContext) -> str:
     """Requirements Traceability Matrix as a Markdown table (req ↔ graph nodes ↔ thread ↔ evidence)."""
+    lb = labels(ctx.lang)
     if not ctx.rtm:
-        return "_No requirements to trace._"
-    header = "| Requirement | Graph nodes | Thread | Meeting evidence |\n|---|---|---|---|"
+        return lb["noTrace"]
+    header = f"| {lb['reqCol']} | {lb['graphCol']} | {lb['threadCol']} | {lb['evidenceCol']} |\n|---|---|---|---|"
     rows = [
         f"| [{r['req_id']}] | {len(r.get('graph_node_ids') or [])} | {r.get('thread_id', '')} | "
         f"{', '.join('#' + str(x) for x in (r.get('source_rowids') or [])) or '—'} |"
@@ -251,11 +326,13 @@ def rtm_table(ctx: RenderContext) -> str:
 
 def verification_matrix(ctx: RenderContext) -> str:
     """Qualification/verification matrix: each requirement to its verification method."""
+    lb = labels(ctx.lang)
+    verif = _VERIFICATION.get(ctx.lang, _VERIFICATION["en"])
     if not ctx.requirements:
-        return "_No requirements to verify._"
-    header = "| Requirement | Verification Method |\n|---|---|"
+        return lb["noVerify"]
+    header = f"| {lb['reqCol']} | {lb['verifCol']} |\n|---|---|"
     rows = [
-        f"| [{r['req_id']}] | {_VERIFICATION.get(r.get('verification_method', 'inspection'), 'Inspection')} |"
+        f"| [{r['req_id']}] | {verif.get(r.get('verification_method', 'inspection'), verif['inspection'])} |"
         for r in ctx.requirements
     ]
     return header + "\n" + "\n".join(rows)
@@ -264,7 +341,7 @@ def verification_matrix(ctx: RenderContext) -> str:
 def open_items_md(ctx: RenderContext) -> str:
     """Open Work Items appendix (TBD / TBR), or a note that there are none."""
     if not ctx.open_items:
-        return "_No open items._"
+        return labels(ctx.lang)["noOpen"]
     rows = [
         f"- **{oi.get('id', '')}** ({oi.get('kind', 'TBD')}): {oi.get('text', '')}"
         + (f" _(ref {oi['item_id']})_" if oi.get("item_id") else "")
