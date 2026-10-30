@@ -16,6 +16,7 @@ from app.services.report.templates.base import (
     SrsTemplate,
     by_kind,
     curated_glossary,
+    labels,
     llm_narrative,
     open_items_md,
     project_grounding,
@@ -60,18 +61,11 @@ def _system_overview(ctx: RenderContext) -> str:
 
 
 def _csci_requirements(ctx: RenderContext) -> str:
-    blocks = [
-        "### Functional Requirements",
-        render_requirement_group(by_kind(ctx.requirements, "functional")),
-        "### External & Internal Interface Requirements",
-        render_requirement_group(by_kind(ctx.requirements, "interface")),
-        "### Internal Data Requirements",
-        render_requirement_group(by_kind(ctx.requirements, "data")),
-        "### Performance, Safety, Security & Quality Requirements",
-        render_requirement_group(by_kind(ctx.requirements, "quality")),
-        "### Design & Implementation Constraints",
-        render_requirement_group(by_kind(ctx.requirements, "constraint")),
-    ]
+    g = labels(ctx.lang)["groups"]
+    blocks: List[str] = []
+    for kind in ("functional", "interface", "data", "quality", "constraint"):
+        blocks.append(f"### {g[kind]}")
+        blocks.append(render_requirement_group(by_kind(ctx.requirements, kind), lang=ctx.lang))
     return "\n\n".join(blocks)
 
 

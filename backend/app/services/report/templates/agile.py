@@ -36,7 +36,7 @@ def _product_overview(ctx: RenderContext) -> str:
 
 
 def _user_stories(ctx: RenderContext) -> str:
-    return render_requirement_group(by_kind(ctx.requirements, "functional"), story=True)
+    return render_requirement_group(by_kind(ctx.requirements, "functional"), story=True, lang=ctx.lang)
 
 
 def _non_functional(ctx: RenderContext) -> str:
@@ -46,7 +46,7 @@ def _non_functional(ctx: RenderContext) -> str:
         + by_kind(ctx.requirements, "interface")
         + by_kind(ctx.requirements, "data")
     )
-    return render_requirement_group(nfr)
+    return render_requirement_group(nfr, lang=ctx.lang)
 
 
 class AgileTemplate(SrsTemplate):

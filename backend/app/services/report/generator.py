@@ -27,6 +27,14 @@ logger = get_logger(__name__)
 ProgressCallback = Callable[[str, int], None]
 
 _SUBHEADING = re.compile(r"^###\s+(.*)$", re.MULTILINE)
+# Characters that only occur in Vietnamese text, used to pick the document language.
+_VIETNAMESE = re.compile(r"[ăâđêôơưàáạảãằắặẳẵầấậẩẫèéẹẻẽềếệểễìíịỉĩòóọỏõồốộổỗờớợởỡùúụủũừứựửữỳýỵỷỹ]", re.I)
+
+
+def _detect_lang(requirements: List[dict], summary: str = "") -> str:
+    """Document language from the requirement statements (and summary): 'vi' if Vietnamese, else 'en'."""
+    sample = " ".join(str(r.get("statement") or "") for r in requirements[:25]) + " " + (summary or "")
+    return "vi" if _VIETNAMESE.search(sample) else "en"
 
 
 def _toc_entry(title: str, anchor: str, body: str) -> dict:
@@ -116,6 +124,7 @@ def generate_and_save_report(
         open_items = [oi.to_dict() for oi in req_set.open_items]
 
         template = get_template(state.standard)
+        lang = _detect_lang(requirements, req_set.project.summary)
         ctx = RenderContext(
             project_name=project_name,
             domain=domain,
@@ -124,6 +133,7 @@ def generate_and_save_report(
             requirements=requirements,
             rtm=rtm,
             open_items=open_items,
+            lang=lang,
             llm=llm_client,
         )
 

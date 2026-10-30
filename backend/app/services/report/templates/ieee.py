@@ -12,6 +12,7 @@ from app.services.report.templates.base import (
     Section,
     SrsTemplate,
     by_kind,
+    labels,
     llm_narrative,
     open_items_md,
     project_grounding,
@@ -51,18 +52,11 @@ def _overall_description(ctx: RenderContext) -> str:
 
 
 def _specific_requirements(ctx: RenderContext) -> str:
-    blocks = [
-        "### External Interface Requirements",
-        render_requirement_group(by_kind(ctx.requirements, "interface")),
-        "### Functional Requirements",
-        render_requirement_group(by_kind(ctx.requirements, "functional")),
-        "### Data Requirements",
-        render_requirement_group(by_kind(ctx.requirements, "data")),
-        "### Performance & Quality Attributes",
-        render_requirement_group(by_kind(ctx.requirements, "quality")),
-        "### Design Constraints",
-        render_requirement_group(by_kind(ctx.requirements, "constraint")),
-    ]
+    g = labels(ctx.lang)["groups"]
+    blocks: List[str] = []
+    for kind in ("interface", "functional", "data", "quality", "constraint"):
+        blocks.append(f"### {g[kind]}")
+        blocks.append(render_requirement_group(by_kind(ctx.requirements, kind), lang=ctx.lang))
     return "\n\n".join(blocks)
 
 
