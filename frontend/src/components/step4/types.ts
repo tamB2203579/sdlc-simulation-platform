@@ -51,9 +51,7 @@ export type ToolState =
 export interface ToolActivityProps {
   name: string;
   state: ToolState;
-  input?: unknown;
   output?: unknown;
-  errorText?: string;
 }
 
 export interface MarkdownTextProps {

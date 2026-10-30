@@ -85,9 +85,7 @@ export function ChatMessage({ message }: ChatMessageProps) {
                 <ToolActivity
                   name={name}
                   state={state}
-                  input={part.input}
                   output={part.output}
-                  errorText={part.errorText}
                 />
                 {name === "generate_diagram" ? (
                   <DiagramResultWatcher state={state} output={part.output} />
