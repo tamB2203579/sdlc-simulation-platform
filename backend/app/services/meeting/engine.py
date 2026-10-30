@@ -12,6 +12,7 @@ import oasis
 from oasis import AgentGraph, LLMAction, ManualAction
 
 from app.config import Config
+from app.models.project_model import ProjectManager
 from app.models.simulation_model import SimulationManager
 from app.services.meeting.agent import DuplicateChecker, MeetingAgent, Turn, create_meeting_model
 from app.services.meeting.graph import GraphContextRetriever, GraphMemoryUpdater
@@ -29,6 +30,7 @@ from app.services.meeting.transcript import (
     spec_coverage,
     uncovered_agenda,
 )
+from app.utils.language import detect_language
 from app.utils.llm_client import LLMClient
 from app.utils.timestamps import utc_now_iso
 
@@ -360,6 +362,17 @@ class MeetingRun:
         )
         if self.graph_memory is not None:
             self.graph_memory.start()
+
+        # Anchor every participant to one language so threads do not drift between VI and EN.
+        simulation = SimulationManager.get_simulation(self.simulation_id)
+        project = (
+            ProjectManager.get_project(simulation.project_id)
+            if simulation is not None and simulation.project_id else None
+        )
+        brief = str(getattr(project, "simulation_requirement", "") or "").strip()
+        meeting_language = detect_language(brief or self.goal)
+        for profile in profiles:
+            profile["language"] = meeting_language
 
         graph, agents = build_agent_graph(
             profiles,

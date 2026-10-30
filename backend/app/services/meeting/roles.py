@@ -8,6 +8,7 @@ from camel.prompts import TextPrompt
 
 from app.services.persona_generator import BasePersona, build_profile, get_base_personas
 from app.services.simulation_config_generator import agent_role, normalize_role, role_group
+from app.utils.language import LANGUAGE_NAMES
 
 # System message of a participant, laid out like the OASIS Reddit user prompt (objective, self-description,
 # response method) but for a requirements workshop; filled by UserInfo.to_custom_system_message.
@@ -33,7 +34,7 @@ MEETING_SYSTEM_TEMPLATE = TextPrompt(
     "verbatim quote from the meeting or the knowledge graph context as its evidence; a statement without such a "
     "quote is flagged as unsupported.\n\n"
     "# RESPONSE METHOD\n"
-    "Perform exactly one action by tool calling. Write in the language of the meeting, as plain prose with "
+    "Perform exactly one action by tool calling. {language_instruction} Write plain prose with "
     "no Markdown. Keep a statement under 150 words; a specification may use up to 400 words."
 )
 
@@ -75,13 +76,16 @@ def _lines(value: Any) -> str:
     return "\n".join(f"- {item}" for item in items if str(item or "").strip()) or "- Stay true to your role."
 
 
-def system_profile(profile: Dict[str, Any], agent_id: int) -> Dict[str, str]:
+def system_profile(
+    profile: Dict[str, Any], agent_id: int, language: Optional[str] = None
+) -> Dict[str, str]:
     """Values for MEETING_SYSTEM_TEMPLATE, keyed exactly by its placeholders."""
     name = participant_name(profile, agent_id)
     bio = str(profile.get("bio") or "").strip()
     persona = str(profile.get("persona") or "").strip()
     user_char = str(profile.get("user_char") or "").strip() or " ".join(part for part in (bio, persona) if part)
     goals = profile.get("goals") or []
+    lang = language or str(profile.get("language") or "en")
     return {
         "name": name,
         "role": agent_role(profile) or "Participant",
@@ -90,4 +94,8 @@ def system_profile(profile: Dict[str, Any], agent_id: int) -> Dict[str, str]:
         "goals": "; ".join(str(goal) for goal in goals) if isinstance(goals, list) else str(goals),
         "role_stance": str(profile.get("system_prompt") or "").strip(),
         "thinking_rules": _lines(profile.get("thinking_rules")),
+        "language_instruction": (
+            f"Write every statement, question and specification in "
+            f"{LANGUAGE_NAMES.get(lang, LANGUAGE_NAMES['en'])}; never switch language mid-meeting."
+        ),
     }
