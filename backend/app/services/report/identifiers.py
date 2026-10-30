@@ -15,11 +15,43 @@ from app.services.requirements.model import CanonicalItem, RequirementSet
 
 _SLUG_STRIP = re.compile(r"[^A-Za-z0-9]+")
 
+# Placeholder names that carry no domain meaning.
+_GENERIC_NAMES = {"UNNAMED", "UNNAMEDPROJECT", "PROJECT", "UNTITLED", "NEW", "DRAFT", "SYSTEM", "APP"}
+# "Build <Product>" / "Phát triển <Product>" lead-ins that name the product in the brief.
+_BUILD_VERB = re.compile(
+    r"\b(?:build|create|develop|design|implement|xây dựng|xây|dựng|phát triển)\s+"
+    r"(?:an?\s+|một\s+)?([A-Z][A-Za-z0-9]+)",
+    re.IGNORECASE,
+)
+# A product-looking token: CamelCase (MediTrack) or ALL-CAPS acronym.
+_PROPER = re.compile(r"\b([A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)+|[A-Z]{2,}[0-9]*)\b")
+
+
+def _name_token(name: str) -> str:
+    """Uppercase alphanumerics of a name, or '' when the name is generic/empty."""
+    cleaned = _SLUG_STRIP.sub("", (name or "").upper())
+    return "" if not cleaned or cleaned in _GENERIC_NAMES else cleaned
+
 
 def domain_slug(project_name: str, fallback: str = "SYS") -> str:
     """A short uppercase domain token for [SRS-<DOMAIN>-NNN] derived from the project name."""
     cleaned = _SLUG_STRIP.sub("", (project_name or "").upper())
     return (cleaned[:6] or fallback)
+
+
+def derive_domain(project_name: str, summary: str = "", fallback: str = "SYS") -> str:
+    """A meaningful domain code: the project name if it carries meaning, else the product name mined from
+    the brief (e.g. "Build MediTrack, ..." -> "MEDITR"), else the fallback."""
+    tok = _name_token(project_name)
+    if tok:
+        return tok[:6]
+    text = summary or ""
+    match = _BUILD_VERB.search(text)
+    candidate = match.group(1) if match else (_PROPER.search(text).group(1) if _PROPER.search(text) else "")
+    cleaned = _SLUG_STRIP.sub("", (candidate or "").upper())
+    if cleaned and cleaned not in _GENERIC_NAMES:
+        return cleaned[:6]
+    return fallback
 
 
 def srs_id(domain: str, number: int) -> str:
