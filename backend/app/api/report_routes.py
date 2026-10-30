@@ -13,6 +13,15 @@ from app.models.task_model import task_manager, TaskStatus
 from app.services.report.diagrams import DIAGRAM_TYPES, generate_and_save_diagram
 from app.services.report.export import ExportError, ExportUnavailable, export_report
 from app.services.report.generator import generate_and_save_report
+from app.services.report.versions import (
+    ReportNotEditable,
+    ReportNotFound,
+    VersionConflict,
+    begin_recompile,
+    get_version,
+    list_versions,
+    save_edited_version,
+)
 from app.utils.logger import get_logger
 from app.utils.timestamps import utc_now_iso
 
@@ -40,7 +49,7 @@ def _generate_task(report_id: str, task_id: str) -> None:
 
 @report_bp.post("/generate")
 def generate_report():
-    """Start async SRS compilation for a finished simulation; returns report_id + task_id immediately."""
+    """Start async SRS compilation; one report per standard, so recompiling a standard reuses its report."""
     data = request.get_json(silent=True) or {}
     sim_id = str(data.get("simulation_id") or "").strip()
     if not SimulationManager.is_valid_simulation_id(sim_id):
@@ -57,7 +66,15 @@ def generate_report():
         return jsonify({"success": False, "error": f"standard must be one of {list(VALID_STANDARDS)}"}), 400
 
     graph_id = data.get("graph_id") or sim.graph_id
-    state = ReportManager.create_report(sim_id, sim.project_id, graph_id, standard)
+    existing = ReportManager.by_simulation(sim_id, standard)
+    if existing is not None and existing.status == ReportStatus.GENERATING and task_manager.is_active(
+        existing.generate_task_id
+    ):
+        return jsonify({"success": False, "error": f"The {standard.upper()} SRS is already being compiled"}), 409
+    if existing is not None:
+        state = begin_recompile(existing.report_id, graph_id)
+    else:
+        state = ReportManager.create_report(sim_id, sim.project_id, graph_id, standard)
 
     task = task_manager.create("report_generate")
     state.generate_task_id = task.task_id
@@ -68,6 +85,9 @@ def generate_report():
         "report_id": state.report_id,
         "task_id": task.task_id,
         "status": state.status.value,
+        "standard": state.standard,
+        "version": state.version,
+        "replaced": existing is not None,
     }}), 202
 
 
@@ -101,21 +121,38 @@ def report_realtime(report_id: str):
     return jsonify({"success": True, "data": _realtime_payload(state)})
 
 
-@report_bp.get("/by-simulation/<sim_id>")
-def report_by_simulation(sim_id: str):
-    """Latest report for a simulation (Step 4 checks this before generating)."""
-    if not SimulationManager.is_valid_simulation_id(sim_id):
-        return jsonify({"success": False, "error": "Invalid simulation ID"}), 404
-    state = ReportManager.by_simulation(sim_id)
-    if state is None:
-        return jsonify({"success": False, "error": "No report for this simulation"}), 404
-    return jsonify({"success": True, "data": {
+def _summary(state) -> Dict[str, Any]:
+    """Report metadata without the document."""
+    return {
         "report_id": state.report_id,
         "simulation_id": state.simulation_id,
         "status": state.status.value,
         "standard": state.standard,
         "version": state.version,
-    }})
+        "updated_at": state.updated_at,
+    }
+
+
+@report_bp.get("/by-simulation/<sim_id>")
+def report_by_simulation(sim_id: str):
+    """Most recently active report for a simulation, or the one of ?standard= (Step 4 loads this first)."""
+    if not SimulationManager.is_valid_simulation_id(sim_id):
+        return jsonify({"success": False, "error": "Invalid simulation ID"}), 404
+    standard = (request.args.get("standard") or "").lower() or None
+    if standard is not None and standard not in VALID_STANDARDS:
+        return jsonify({"success": False, "error": f"standard must be one of {list(VALID_STANDARDS)}"}), 400
+    state = ReportManager.by_simulation(sim_id, standard)
+    if state is None:
+        return jsonify({"success": False, "error": "No report for this simulation"}), 404
+    return jsonify({"success": True, "data": _summary(state)})
+
+
+@report_bp.get("/by-simulation/<sim_id>/reports")
+def reports_by_simulation(sim_id: str):
+    """One report per SRS standard for a simulation, most recently active first."""
+    if not SimulationManager.is_valid_simulation_id(sim_id):
+        return jsonify({"success": False, "error": "Invalid simulation ID"}), 404
+    return jsonify({"success": True, "data": [_summary(s) for s in ReportManager.list_by_simulation(sim_id)]})
 
 
 # --- S3-02: design diagrams (Mermaid) ---
@@ -222,6 +259,18 @@ def export_report_route(report_id: str):
     )
 
 
+def _document_payload(state, content: Dict[str, Any], version: int) -> Dict[str, Any]:
+    """A report document as the Step 4 UI reads it (current or a saved version)."""
+    return {
+        **content,
+        "report_id": state.report_id,
+        "status": state.status.value,
+        "standard": state.standard,
+        "version": version,
+        "error": state.error,
+    }
+
+
 @report_bp.get("/<report_id>")
 def get_report(report_id: str):
     """Full report document: markdown, sections, requirements, rtm and open items."""
@@ -231,11 +280,55 @@ def get_report(report_id: str):
     if state is None:
         return jsonify({"success": False, "error": "Report not found"}), 404
     content = ReportManager.get_content(report_id) or {}
-    return jsonify({"success": True, "data": {
-        **content,
-        "report_id": report_id,
-        "status": state.status.value,
-        "standard": state.standard,
-        "version": state.version,
-        "error": state.error,
-    }})
+    return jsonify({"success": True, "data": _document_payload(state, content, state.version)})
+
+
+# --- SRS versions: explicit saves from the editor ---
+
+@report_bp.put("/<report_id>")
+def save_report(report_id: str):
+    """Save the editor's markdown as a new version; base_version must be the version that was edited."""
+    if not ReportManager.is_valid_report_id(report_id):
+        return jsonify({"success": False, "error": "Invalid report ID"}), 404
+    data = request.get_json(silent=True) or {}
+    base_version = data.get("base_version")
+    if not isinstance(base_version, int) or isinstance(base_version, bool):
+        return jsonify({"success": False, "error": "base_version must be an integer"}), 400
+    try:
+        content = save_edited_version(report_id, data.get("markdown_content"), base_version)
+    except ReportNotFound as exc:
+        return jsonify({"success": False, "error": str(exc)}), 404
+    except VersionConflict as exc:
+        return jsonify({"success": False, "error": str(exc), "data": {"current_version": exc.current_version}}), 409
+    except ReportNotEditable as exc:
+        return jsonify({"success": False, "error": str(exc)}), 409
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    state = ReportManager.get_state(report_id)
+    return jsonify({"success": True, "data": _document_payload(state, content, content["version"])})
+
+
+@report_bp.get("/<report_id>/versions")
+def report_versions(report_id: str):
+    """Every saved version of the SRS (metadata only), newest first."""
+    if not ReportManager.is_valid_report_id(report_id):
+        return jsonify({"success": False, "error": "Invalid report ID"}), 404
+    try:
+        return jsonify({"success": True, "data": list_versions(report_id)})
+    except ReportNotFound as exc:
+        return jsonify({"success": False, "error": str(exc)}), 404
+
+
+@report_bp.get("/<report_id>/versions/<int:version>")
+def report_version(report_id: str, version: int):
+    """The SRS document as it was at one saved version."""
+    if not ReportManager.is_valid_report_id(report_id):
+        return jsonify({"success": False, "error": "Invalid report ID"}), 404
+    try:
+        content = get_version(report_id, version)
+    except ReportNotFound as exc:
+        return jsonify({"success": False, "error": str(exc)}), 404
+    if content is None:
+        return jsonify({"success": False, "error": f"Version {version} not found"}), 404
+    state = ReportManager.get_state(report_id)
+    return jsonify({"success": True, "data": _document_payload(state, content, version)})

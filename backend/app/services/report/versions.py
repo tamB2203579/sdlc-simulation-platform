@@ -1,0 +1,133 @@
+"""Saved versions of a compiled SRS.
+
+The compiler writes version 1. Every explicit save from the Step 4 editor, and every recompile of the same
+standard, freezes the current document under ``versions/<n>.json`` and makes the new text version n + 1,
+so earlier wording can always be reopened or exported. Saves use optimistic concurrency: the caller names the version it edited, and a
+save against an outdated version is rejected instead of overwriting someone else's changes.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional
+
+from app.models.report_model import ReportManager, ReportState, ReportStatus, snapshot_meta
+from app.services.report.generator import outline_from_markdown
+from app.utils.timestamps import utc_now_iso
+
+# Longest markdown accepted from the editor.
+MAX_MARKDOWN_CHARS = 2_000_000
+
+
+class ReportNotFound(Exception):
+    """The report does not exist."""
+
+
+class ReportNotEditable(Exception):
+    """The report cannot be saved while it is still compiling."""
+
+
+class VersionConflict(Exception):
+    """The document was saved by someone else since the caller loaded it."""
+
+    def __init__(self, current_version: int):
+        super().__init__(f"The SRS was saved as version {current_version} in the meantime")
+        self.current_version = current_version
+
+
+def _version_info(content: Dict[str, Any], version: int, is_current: bool) -> Dict[str, Any]:
+    """Dropdown metadata for one version."""
+    return {**snapshot_meta(content, version), "is_current": is_current}
+
+
+def save_edited_version(report_id: str, markdown: str, base_version: int) -> Dict[str, Any]:
+    """Save edited markdown as a new version and return the new document; unchanged text is not re-versioned."""
+    if not isinstance(markdown, str):
+        raise ValueError("markdown_content must be a string")
+    if len(markdown) > MAX_MARKDOWN_CHARS:
+        raise ValueError(f"The SRS exceeds {MAX_MARKDOWN_CHARS} characters")
+
+    with ReportManager.report_lock(report_id):
+        state = ReportManager.get_state(report_id)
+        if state is None:
+            raise ReportNotFound("Report not found")
+        if state.status == ReportStatus.GENERATING:
+            raise ReportNotEditable("The SRS is still being compiled")
+        if base_version != state.version:
+            raise VersionConflict(state.version)
+
+        content = ReportManager.get_content(report_id) or {}
+        if content.get("markdown_content", "") == markdown:
+            return {**content, "version": state.version}
+
+        ReportManager.save_version_snapshot(report_id, state.version, {**content, "version": state.version})
+
+        now = utc_now_iso()
+        new_version = state.version + 1
+        updated = {
+            **content,
+            "markdown_content": markdown,
+            "sections": outline_from_markdown(markdown, content.get("sections")),
+            "version": new_version,
+            "source": "edited",
+            "saved_at": now,
+            "updated_at": now,
+        }
+        ReportManager.save_content(report_id, updated)
+        state.version = new_version
+        ReportManager.save_state(state)
+        return updated
+
+
+def begin_recompile(report_id: str, graph_id: Optional[str] = None) -> ReportState:
+    """Prepare an existing report to be compiled again; its current document is kept as a version."""
+    with ReportManager.report_lock(report_id):
+        state = ReportManager.get_state(report_id)
+        if state is None:
+            raise ReportNotFound("Report not found")
+
+        content = ReportManager.get_content(report_id) or {}
+        if content.get("markdown_content"):
+            ReportManager.save_version_snapshot(report_id, state.version, {**content, "version": state.version})
+            state.version += 1
+        ReportManager.save_content(report_id, {"report_id": report_id, "markdown_content": "", "sections": [],
+                                               "requirements": [], "rtm": [], "open_items": []})
+
+        state.status = ReportStatus.GENERATING
+        state.progress = 0
+        state.current_stage = None
+        state.error = None
+        if graph_id:
+            state.graph_id = graph_id
+        ReportManager.save_state(state)
+        return state
+
+
+def list_versions(report_id: str) -> List[Dict[str, Any]]:
+    """Every version of a report, newest first; the current one is flagged."""
+    state = ReportManager.get_state(report_id)
+    if state is None:
+        raise ReportNotFound("Report not found")
+
+    versions = [_version_info(ReportManager.get_content(report_id) or {}, state.version, True)]
+    indexed = {entry["version"]: entry for entry in ReportManager.version_index(report_id)}
+    for number in reversed(ReportManager.list_version_snapshots(report_id)):
+        if number >= state.version:
+            continue
+        if number in indexed:
+            versions.append({**indexed[number], "is_current": False})
+            continue
+        snapshot = ReportManager.get_version_snapshot(report_id, number)  # snapshot missing from the index
+        if snapshot is not None:
+            versions.append(_version_info(snapshot, number, False))
+    return versions
+
+
+def get_version(report_id: str, version: int) -> Optional[Dict[str, Any]]:
+    """The document as it was at one version, or None if that version does not exist."""
+    state = ReportManager.get_state(report_id)
+    if state is None:
+        raise ReportNotFound("Report not found")
+    if version == state.version:
+        return {**(ReportManager.get_content(report_id) or {}), "version": version}
+    snapshot = ReportManager.get_version_snapshot(report_id, version)
+    return {**snapshot, "version": version} if snapshot is not None else None

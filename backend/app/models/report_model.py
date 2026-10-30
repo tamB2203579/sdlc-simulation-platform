@@ -1,9 +1,17 @@
-"""SRS report model and file-based persistence (one report per directory under uploads/reports).
+"""SRS report model and file-based persistence.
 
-A report is the compiled SRS for a finished simulation: its lightweight lifecycle lives in
-``state.json`` and its (growing) document — markdown, section tree, requirements and the RTM —
-lives in ``report.json`` so the Step 4 UI can stream it in while generation is still running.
-S3-03 (ReportAgent) and S3-04 (versioning/verification) build on this store.
+A report is the compiled SRS of one simulation in one standard, grouped by the simulation it belongs to::
+
+    uploads/reports/
+        index.json                      report_id → {simulation_id, standard}
+        <sim_id>/<standard>/
+            state.json                  lifecycle: status, progress, current version
+            report.json                 the current document (markdown, sections, requirements, rtm)
+            requirement_set.json        generator input of the latest compile
+            diagrams.json               design diagrams
+            versions/NNNN.json          superseded versions, listed in versions/index.json
+
+The index keeps the id-based API unchanged; it is rebuilt by scanning when an entry is missing or stale.
 """
 
 from __future__ import annotations
@@ -18,6 +26,7 @@ from typing import Any, Dict, List, Optional
 import uuid
 
 from app.config import Config
+from app.models.simulation_model import SimulationManager
 from app.utils.json_store import read_json, write_json_atomic
 from app.utils.locks import KeyedLocks
 from app.utils.timestamps import utc_now_iso
@@ -36,6 +45,9 @@ VALID_STANDARDS = ("nasa", "ieee", "agile")
 DEFAULT_STANDARD = "nasa"
 
 REPORT_ID_REGEX = re.compile(r"^report_[0-9a-f]{12}$")
+
+VERSIONS_SUBDIR = "versions"
+SNAPSHOT_FILE = re.compile(r"^\d+\.json$")
 
 
 @dataclass
@@ -100,11 +112,22 @@ class ReportState:
         )
 
 
+def snapshot_meta(content: Dict[str, Any], version: int) -> Dict[str, Any]:
+    """Version-history metadata for one document version."""
+    return {
+        "version": version,
+        "source": content.get("source") or ("compiled" if version == 1 else "edited"),
+        "saved_at": content.get("saved_at") or content.get("updated_at") or content.get("generated_at"),
+        "chars": len(content.get("markdown_content") or ""),
+    }
+
+
 class ReportManager:
-    """File-based report manager persisting state + document under uploads/reports."""
+    """File-based report manager: uploads/reports/<sim_id>/<standard>/, one report per standard."""
 
     REPORTS_DIR: Optional[str] = None
     _report_locks: KeyedLocks[threading.Lock] = KeyedLocks(threading.Lock)
+    _index_lock = threading.Lock()
 
     @classmethod
     def is_valid_report_id(cls, report_id: str) -> bool:
@@ -118,36 +141,90 @@ class ReportManager:
         """Per-report lock for coordinating state + content writes."""
         return cls._report_locks.get(report_id)
 
+    # --- layout ---
+
     @classmethod
-    def _reports_dir(cls) -> str:
+    def reports_root(cls) -> str:
+        """Root folder of all reports (uploads/reports)."""
         return cls.REPORTS_DIR or os.path.join(Config.UPLOAD_FOLDER, "reports")
 
     @classmethod
-    def _ensure_reports_dir(cls) -> None:
-        os.makedirs(cls._reports_dir(), exist_ok=True)
+    def sim_reports_dir(cls, simulation_id: str) -> str:
+        """Folder holding every report of a simulation; raises ValueError on a bad simulation ID."""
+        if not SimulationManager.is_valid_simulation_id(simulation_id):
+            raise ValueError(f"Invalid simulation ID format: {simulation_id}")
+        return os.path.join(cls.reports_root(), simulation_id)
+
+    @classmethod
+    def _index_path(cls) -> str:
+        return os.path.join(cls.reports_root(), "index.json")
+
+    @classmethod
+    def _read_index(cls) -> Dict[str, Dict[str, str]]:
+        data = read_json(cls._index_path())
+        return data if isinstance(data, dict) else {}
+
+    @classmethod
+    def _write_index(cls, index: Dict[str, Dict[str, str]]) -> None:
+        os.makedirs(os.path.dirname(cls._index_path()), exist_ok=True)
+        write_json_atomic(cls._index_path(), index)
+
+    @classmethod
+    def _entry_dir(cls, entry: Dict[str, str]) -> Optional[str]:
+        sim_id, standard = entry.get("simulation_id", ""), entry.get("standard", "")
+        if not SimulationManager.is_valid_simulation_id(sim_id) or standard not in VALID_STANDARDS:
+            return None
+        return os.path.join(cls.sim_reports_dir(sim_id), standard)
+
+    @classmethod
+    def rebuild_index(cls) -> Dict[str, Dict[str, str]]:
+        """Rebuild the report_id index by scanning every simulation's reports folder."""
+        index: Dict[str, Dict[str, str]] = {}
+        for state in cls.list_reports(limit=None):
+            index[state.report_id] = {"simulation_id": state.simulation_id, "standard": state.standard}
+        with cls._index_lock:
+            cls._write_index(index)
+        return index
+
+    @classmethod
+    def _locate(cls, report_id: str) -> Optional[str]:
+        """Folder of an existing report, or None; a stale or missing index entry triggers a rescan."""
+        if not cls.is_valid_report_id(report_id):
+            return None
+        for index in (cls._read_index(), None):
+            if index is None:
+                index = cls.rebuild_index()
+            entry = index.get(report_id)
+            path = cls._entry_dir(entry) if entry else None
+            if path and os.path.isfile(os.path.join(path, "state.json")):
+                return path
+        return None
 
     @classmethod
     def _get_report_dir(cls, report_id: str) -> str:
         if not cls.is_valid_report_id(report_id):
             raise ValueError(f"Invalid report ID format: {report_id}")
-        return os.path.join(cls._reports_dir(), report_id)
+        path = cls._locate(report_id)
+        if path is None:
+            raise ValueError(f"Report not found: {report_id}")
+        return path
 
     @classmethod
     def report_dir(cls, report_id: str) -> str:
-        """Directory holding a report's state and document; raises ValueError on a bad ID."""
+        """Directory holding a report's state and document; raises ValueError on a bad or unknown ID."""
         return cls._get_report_dir(report_id)
 
     @classmethod
-    def _state_path(cls, report_id: str) -> str:
-        return os.path.join(cls._get_report_dir(report_id), "state.json")
+    def _file(cls, report_id: str, *parts: str) -> Optional[str]:
+        """Path of a file inside an existing report, or None when the report is unknown."""
+        base = cls._locate(report_id)
+        return os.path.join(base, *parts) if base else None
 
-    @classmethod
-    def _content_path(cls, report_id: str) -> str:
-        return os.path.join(cls._get_report_dir(report_id), "report.json")
+    @staticmethod
+    def _snapshot_name(version: int) -> str:
+        return f"{int(version):04d}.json"
 
-    @classmethod
-    def _diagrams_path(cls, report_id: str) -> str:
-        return os.path.join(cls._get_report_dir(report_id), "diagrams.json")
+    # --- lifecycle ---
 
     @classmethod
     def create_report(
@@ -157,31 +234,36 @@ class ReportManager:
         graph_id: Optional[str] = None,
         standard: str = DEFAULT_STANDARD,
     ) -> ReportState:
-        """Create a report workspace and initialize its state.json."""
-        cls._ensure_reports_dir()
-        report_id = f"report_{uuid.uuid4().hex[:12]}"
-        os.makedirs(os.path.join(cls._reports_dir(), report_id), exist_ok=True)
+        """Create the simulation's report for one standard; raises ValueError if it already exists."""
+        standard = standard if standard in VALID_STANDARDS else DEFAULT_STANDARD
+        report_dir = os.path.join(cls.sim_reports_dir(simulation_id), standard)
+        if os.path.isfile(os.path.join(report_dir, "state.json")):
+            raise ValueError(f"The {standard} report of {simulation_id} already exists")
+        os.makedirs(report_dir, exist_ok=True)
 
         now = utc_now_iso()
         state = ReportState(
-            report_id=report_id,
+            report_id=f"report_{uuid.uuid4().hex[:12]}",
             simulation_id=simulation_id,
             project_id=project_id,
             graph_id=graph_id,
-            standard=standard if standard in VALID_STANDARDS else DEFAULT_STANDARD,
+            standard=standard,
             status=ReportStatus.GENERATING,
             created_at=now,
             updated_at=now,
         )
-        cls.save_state(state)
+        write_json_atomic(os.path.join(report_dir, "state.json"), state.to_dict())
+        with cls._index_lock:
+            index = cls._read_index()
+            index[state.report_id] = {"simulation_id": simulation_id, "standard": standard}
+            cls._write_index(index)
         return state
 
     @classmethod
     def get_state(cls, report_id: str) -> Optional[ReportState]:
         """Load report state from state.json, or None if invalid or not found."""
-        if not cls.is_valid_report_id(report_id):
-            return None
-        data = read_json(cls._state_path(report_id))
+        path = cls._file(report_id, "state.json")
+        data = read_json(path) if path else None
         if not isinstance(data, dict):
             return None
         try:
@@ -192,64 +274,118 @@ class ReportManager:
     @classmethod
     def save_state(cls, state: ReportState) -> None:
         """Persist report state to state.json atomically."""
-        os.makedirs(cls._get_report_dir(state.report_id), exist_ok=True)
         state.updated_at = utc_now_iso()
-        write_json_atomic(cls._state_path(state.report_id), state.to_dict())
+        write_json_atomic(os.path.join(cls._get_report_dir(state.report_id), "state.json"), state.to_dict())
 
     @classmethod
     def get_content(cls, report_id: str) -> Optional[Dict[str, Any]]:
         """Return the report document (markdown, sections, requirements, rtm), or None."""
-        if not cls.is_valid_report_id(report_id):
-            return None
-        data = read_json(cls._content_path(report_id))
+        path = cls._file(report_id, "report.json")
+        data = read_json(path) if path else None
         return data if isinstance(data, dict) else None
 
     @classmethod
     def save_content(cls, report_id: str, content: Dict[str, Any]) -> None:
         """Persist the report document atomically (called repeatedly while streaming)."""
-        os.makedirs(cls._get_report_dir(report_id), exist_ok=True)
-        write_json_atomic(cls._content_path(report_id), content)
+        write_json_atomic(os.path.join(cls._get_report_dir(report_id), "report.json"), content)
+
+    # --- versions ---
+
+    @classmethod
+    def save_version_snapshot(cls, report_id: str, version: int, content: Dict[str, Any]) -> None:
+        """Freeze a superseded document version under versions/NNNN.json and record it in versions/index.json."""
+        versions_dir = os.path.join(cls._get_report_dir(report_id), VERSIONS_SUBDIR)
+        os.makedirs(versions_dir, exist_ok=True)
+        write_json_atomic(os.path.join(versions_dir, cls._snapshot_name(version)), content)
+        entries = [e for e in cls.version_index(report_id) if e.get("version") != int(version)]
+        entries.append(snapshot_meta(content, int(version)))
+        write_json_atomic(os.path.join(versions_dir, "index.json"), sorted(entries, key=lambda e: e["version"]))
+
+    @classmethod
+    def version_index(cls, report_id: str) -> List[Dict[str, Any]]:
+        """Metadata of the stored snapshots (versions/index.json), ascending."""
+        path = cls._file(report_id, VERSIONS_SUBDIR, "index.json")
+        data = read_json(path) if path else None
+        return [e for e in data if isinstance(e, dict) and isinstance(e.get("version"), int)] if isinstance(data, list) else []
+
+    @classmethod
+    def get_version_snapshot(cls, report_id: str, version: int) -> Optional[Dict[str, Any]]:
+        """A superseded document version, or None if it was never saved."""
+        path = cls._file(report_id, VERSIONS_SUBDIR, cls._snapshot_name(version))
+        data = read_json(path) if path else None
+        return data if isinstance(data, dict) else None
+
+    @classmethod
+    def list_version_snapshots(cls, report_id: str) -> List[int]:
+        """Version numbers with a stored snapshot, ascending."""
+        path = cls._file(report_id, VERSIONS_SUBDIR)
+        if path is None or not os.path.isdir(path):
+            return []
+        return sorted(int(name[:-5]) for name in os.listdir(path) if SNAPSHOT_FILE.match(name))
+
+    # --- diagrams ---
 
     @classmethod
     def get_diagrams(cls, report_id: str) -> List[Dict[str, Any]]:
         """Design diagrams attached to a report (empty list if none)."""
-        if not cls.is_valid_report_id(report_id):
-            return []
-        data = read_json(cls._diagrams_path(report_id))
+        path = cls._file(report_id, "diagrams.json")
+        data = read_json(path) if path else None
         return data if isinstance(data, list) else []
 
     @classmethod
     def save_diagrams(cls, report_id: str, diagrams: List[Dict[str, Any]]) -> None:
         """Persist the report's diagram list atomically."""
-        os.makedirs(cls._get_report_dir(report_id), exist_ok=True)
-        write_json_atomic(cls._diagrams_path(report_id), diagrams)
+        write_json_atomic(os.path.join(cls._get_report_dir(report_id), "diagrams.json"), diagrams)
+
+    # --- lookup ---
 
     @classmethod
-    def by_simulation(cls, simulation_id: str) -> Optional[ReportState]:
-        """Latest report for a simulation (newest created_at), or None."""
-        matches = [s for s in cls.list_reports(limit=None) if s.simulation_id == simulation_id]
-        return matches[0] if matches else None
+    def by_simulation(cls, simulation_id: str, standard: Optional[str] = None) -> Optional[ReportState]:
+        """Most recently active report for a simulation (optionally of one standard), or None."""
+        reports = cls.list_by_simulation(simulation_id)
+        if standard is not None:
+            reports = [s for s in reports if s.standard == standard]
+        return reports[0] if reports else None
+
+    @classmethod
+    def list_by_simulation(cls, simulation_id: str) -> List[ReportState]:
+        """The simulation's reports (one per standard), most recently active first."""
+        if not SimulationManager.is_valid_simulation_id(simulation_id):
+            return []
+        base = cls.sim_reports_dir(simulation_id)
+        if not os.path.isdir(base):
+            return []
+        reports: List[ReportState] = []
+        for standard in os.listdir(base):
+            data = read_json(os.path.join(base, standard, "state.json"))
+            if standard in VALID_STANDARDS and isinstance(data, dict):
+                try:
+                    reports.append(ReportState.from_dict(data))
+                except (KeyError, TypeError, ValueError):
+                    continue
+        return sorted(reports, key=lambda s: s.updated_at, reverse=True)
 
     @classmethod
     def list_reports(cls, limit: Optional[int] = 50) -> List[ReportState]:
-        """List persisted reports, newest first."""
-        cls._ensure_reports_dir()
+        """Every persisted report across simulations, newest first."""
+        root = cls.reports_root()
         reports: List[ReportState] = []
-        for report_id in os.listdir(cls._reports_dir()):
-            if cls.is_valid_report_id(report_id):
-                state = cls.get_state(report_id)
-                if state:
-                    reports.append(state)
+        if os.path.isdir(root):
+            for sim_id in os.listdir(root):
+                if SimulationManager.is_valid_simulation_id(sim_id):
+                    reports.extend(cls.list_by_simulation(sim_id))
         reports.sort(key=lambda s: s.created_at, reverse=True)
         return reports if limit is None else reports[:limit]
 
     @classmethod
     def delete_report(cls, report_id: str) -> bool:
-        """Delete a report directory and all its contents."""
-        if not cls.is_valid_report_id(report_id):
-            return False
-        report_dir = cls._get_report_dir(report_id)
-        if not os.path.exists(report_dir):
+        """Delete a report folder and all its contents."""
+        report_dir = cls._locate(report_id)
+        if report_dir is None:
             return False
         shutil.rmtree(report_dir, ignore_errors=True)
+        with cls._index_lock:
+            index = cls._read_index()
+            index.pop(report_id, None)
+            cls._write_index(index)
         return True
