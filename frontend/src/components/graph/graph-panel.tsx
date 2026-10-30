@@ -51,6 +51,11 @@ interface GraphPanelProps {
   /** Shown, until dismissed, once liveHint goes away: the graph may still be catching up. */
   liveDoneHint?: string;
   className?: string;
+  focusNodeIds?: string[] | ReadonlySet<string> | null;
+  focusRequest?: { nonce: number } | null;
+  /** Called when the canvas background is clicked, so owners can lift the focus. */
+  onClearFocus?: () => void;
+  onOpenRequirement?: (nodeId: string) => void;
 }
 
 export function GraphPanel({
@@ -66,6 +71,9 @@ export function GraphPanel({
   liveHint,
   liveDoneHint,
   className,
+  focusNodeIds,
+  focusRequest,
+  onClearFocus,
 }: GraphPanelProps) {
   const { t } = useT();
   const isEmpty = graph.nodes.length === 0;
@@ -159,13 +167,23 @@ export function GraphPanel({
       </div>
 
       {/* Canvas */}
-      <div className="graph-dotgrid relative min-h-0 flex-1 overflow-hidden">
+      <div
+        className="graph-dotgrid relative min-h-0 flex-1 overflow-hidden"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) {
+            setSelectedItem(null);
+            onClearFocus?.();
+          }
+        }}
+      >
         <ForceGraph
           ref={graphRef}
           nodes={graph.nodes}
           links={graph.links}
           colorForType={colorForType}
           showEdgeLabels={showEdgeLabels}
+          focusNodeIds={focusNodeIds}
+          focusNonce={focusRequest?.nonce}
           selectedNodeId={
             selectedItem?.kind === "node" ? selectedItem.data.id : null
           }
@@ -174,7 +192,10 @@ export function GraphPanel({
           }
           onSelectNode={(node) => setSelectedItem({ kind: "node", data: node })}
           onSelectLink={(link) => setSelectedItem({ kind: "link", data: link })}
-          onClearSelection={() => setSelectedItem(null)}
+          onClearSelection={() => {
+            setSelectedItem(null);
+            onClearFocus?.();
+          }}
           className="absolute inset-0 h-full w-full"
         />
 

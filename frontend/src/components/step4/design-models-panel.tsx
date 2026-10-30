@@ -30,7 +30,17 @@ import {
   type Diagram,
   type DiagramType,
 } from "@/api/report";
+import type {
+  DesignModelsMode,
+  DesignModelsPanelProps,
+  DrawioEditorProps,
+  EmptyHintProps,
+  MermaidPreviewProps,
+  PanelShellProps,
+  ZoomPanProps,
+} from "@/components/step4/types";
 import { PLANTUML_URL } from "@/lib/constants";
+import { useSrsSync } from "@/components/step4/srs-sync-context";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -39,19 +49,12 @@ const DRAWIO_SRC =
   "https://embed.diagrams.net/?embed=1&proto=json&spin=1&ui=min&noSaveBtn=1&noExitBtn=1&libraries=0";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-type Mode = "preview" | "edit";
-
-export function DesignModelsPanel({
-  reportId,
-  className,
-}: {
-  reportId: string | null;
-  className?: string;
-}) {
+export function DesignModelsPanel({ reportId, className }: DesignModelsPanelProps) {
   const { t } = useT();
+  const { diagramsRefresh } = useSrsSync();
   const [diagrams, setDiagrams] = useState<Diagram[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [mode, setMode] = useState<Mode>("preview");
+  const [mode, setMode] = useState<DesignModelsMode>("preview");
   const [loading, setLoading] = useState(false);
   const [busyType, setBusyType] = useState<DiagramType | null>(null);
   const [saving, setSaving] = useState(false);
@@ -67,14 +70,20 @@ export function DesignModelsPanel({
 
   const selected = diagrams.find((d) => d.diagram_id === selectedId) ?? null;
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (preferId?: string | null) => {
     if (!reportId) return;
     setLoading(true);
     try {
       const list = await listDiagrams(reportId);
       if (!mountedRef.current) return;
       setDiagrams(list);
-      setSelectedId((cur) => cur ?? (list[0]?.diagram_id ?? null));
+      // A regenerated diagram gets a new id, so a stale selection falls back.
+      setSelectedId((cur) => {
+        const has = (id: string | null | undefined): id is string =>
+          !!id && list.some((d) => d.diagram_id === id);
+        if (has(preferId)) return preferId;
+        return has(cur) ? cur : (list[0]?.diagram_id ?? null);
+      });
       setError(null);
     } catch {
       if (mountedRef.current) setDiagrams([]);
@@ -86,6 +95,13 @@ export function DesignModelsPanel({
   useEffect(() => {
     void load();
   }, [load]);
+
+  // The report agent saved a diagram: reload and show it.
+  useEffect(() => {
+    if (diagramsRefresh.nonce === 0) return;
+    void load(diagramsRefresh.diagramId);
+    setMode("preview");
+  }, [diagramsRefresh, load]);
 
   const handleGenerate = useCallback(
     async (type: DiagramType) => {
@@ -156,7 +172,7 @@ export function DesignModelsPanel({
         </div>
         {selected && (
           <div role="tablist" className="flex items-center gap-0.5 rounded-lg border border-border bg-muted/60 p-0.5">
-            {(["preview", "edit"] as Mode[]).map((m) => (
+            {(["preview", "edit"] as DesignModelsMode[]).map((m) => (
               <button
                 key={m}
                 type="button"
@@ -223,12 +239,12 @@ export function DesignModelsPanel({
 
 /* ----------------------------- subcomponents ----------------------------- */
 
-function PanelShell({ children, className }: { children: React.ReactNode; className?: string }) {
+function PanelShell({ children, className }: PanelShellProps) {
   return <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", className)}>{children}</div>;
 }
 
 /** Scrollable zoom + drag-pan frame for a diagram (buttons, ctrl/wheel zoom, drag to pan). */
-function ZoomPan({ children, className }: { children: React.ReactNode; className?: string }) {
+function ZoomPan({ children, className }: ZoomPanProps) {
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const drag = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
@@ -287,7 +303,7 @@ function ZoomPan({ children, className }: { children: React.ReactNode; className
   );
 }
 
-function EmptyHint({ icon, text }: { icon: React.ReactNode; text: string }) {
+function EmptyHint({ icon, text }: EmptyHintProps) {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border/80 bg-muted/20 px-6 text-center text-muted-foreground">
       <span className="flex size-11 items-center justify-center rounded-full border border-border bg-background">{icon}</span>
@@ -297,13 +313,7 @@ function EmptyHint({ icon, text }: { icon: React.ReactNode; text: string }) {
 }
 
 /** Renders a diagram: PlantUML (use-case, real UML) via the PlantUML server, else Mermaid client-side. */
-function MermaidPreview({
-  diagram,
-  t,
-}: {
-  diagram: Diagram;
-  t: (key: string, vars?: Record<string, string | number>) => string;
-}) {
+function MermaidPreview({ diagram, t }: MermaidPreviewProps) {
   const isPlantuml = diagram.format === "plantuml";
   const [svg, setSvg] = useState<string>("");
   const [failed, setFailed] = useState(false);
@@ -397,14 +407,7 @@ function DrawioEditor({
   setSaving,
   onSaved,
   saveLabel,
-}: {
-  diagram: Diagram;
-  reportId: string;
-  saving: boolean;
-  setSaving: (v: boolean) => void;
-  onSaved: () => void;
-  saveLabel: string;
-}) {
+}: DrawioEditorProps) {
   const frameRef = useRef<HTMLIFrameElement>(null);
 
   useEffect(() => {

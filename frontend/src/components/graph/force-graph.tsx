@@ -54,6 +54,10 @@ interface ForceGraphProps {
   showEdgeLabels?: boolean;
   selectedNodeId?: string | null;
   selectedLinkId?: string | null;
+  /** Nodes to highlight; every other node is dimmed. An empty value clears the focus. */
+  focusNodeIds?: string[] | ReadonlySet<string> | null;
+  /** Bumped on every focus request so repeating the same nodes re-triggers the zoom. */
+  focusNonce?: number;
   onSelectNode?: (node: GraphNode) => void;
   onSelectLink?: (link: GraphLink) => void;
   onClearSelection?: () => void;
@@ -80,6 +84,8 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
       showEdgeLabels = true,
       selectedNodeId,
       selectedLinkId,
+      focusNodeIds,
+      focusNonce,
       onSelectNode,
       onSelectLink,
       onClearSelection,
@@ -212,11 +218,11 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
     };
   }, []);
 
-  // Pan/zoom so the whole graph (every node and edge) fits in the viewport,
-  // gliding there over ~0.6s instead of snapping. The target is recomputed on
-  // every frame because the layout keeps moving for a moment after a pane
-  // reveals or resizes; the glide then lands on where the nodes really are.
-  const fitView = useCallback(() => {
+  // Pan/zoom so the given nodes (with their edges) fit in the viewport, gliding
+  // there over ~0.6s instead of snapping. The target is recomputed on every frame
+  // because the layout keeps moving for a moment after a pane reveals or resizes;
+  // the glide then lands on where the nodes really are.
+  const fitNodes = useCallback((subset: GraphNode[]) => {
     const svg = svgRef.current;
     const behavior = zoomRef.current;
     // Measure live rather than trusting the state: a pane that was just shown or
@@ -232,7 +238,7 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
       let maxX = -Infinity;
       let minY = Infinity;
       let maxY = -Infinity;
-      for (const n of data.nodes) {
+      for (const n of subset) {
         if (n.x == null || n.y == null) continue;
         if (n.x < minX) minX = n.x;
         if (n.x > maxX) maxX = n.x;
@@ -283,7 +289,25 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
       fitAnimRef.current = p < 1 ? requestAnimationFrame(step) : null;
     };
     fitAnimRef.current = requestAnimationFrame(step);
-  }, [data.nodes]);
+  }, []);
+
+  const fitView = useCallback(() => fitNodes(data.nodes), [fitNodes, data.nodes]);
+
+  // Highlight the focused nodes and zoom them into view. Clearing the focus (an
+  // empty id list) leaves the current viewport alone — only the dimming lifts.
+  const focusSet = useMemo(() => {
+    if (!focusNodeIds) return null;
+    const ids = new Set(focusNodeIds);
+    return ids.size > 0 ? ids : null;
+  }, [focusNodeIds]);
+
+  useEffect(() => {
+    if (!focusSet) return;
+    const subset = data.nodes.filter((n) => focusSet.has(n.id));
+    if (subset.length === 0) return;
+    const frame = requestAnimationFrame(() => fitNodes(subset));
+    return () => cancelAnimationFrame(frame);
+  }, [focusNonce, focusSet, data.nodes, fitNodes]);
 
   useImperativeHandle(ref, () => ({ fitView }), [fitView]);
 
@@ -346,7 +370,10 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
     return set;
   }, [hovered, data.links]);
 
-  const isDimmed = (id: string) => neighbors !== null && !neighbors.has(id);
+  const isDimmed = (id: string) =>
+    focusSet !== null
+      ? !focusSet.has(id)
+      : neighbors !== null && !neighbors.has(id);
 
   const summary = `Entity-relation graph with ${data.nodes.length} nodes and ${data.links.length} edges.`;
 
@@ -360,6 +387,14 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
       onClick={() => onClearSelection?.()}
     >
       <desc>{summary}</desc>
+      {/* Background click catcher: transparent rect covering the entire SVG area */}
+      <rect
+        width="100%"
+        height="100%"
+        fill="transparent"
+        style={{ pointerEvents: "all" }}
+        onClick={() => onClearSelection?.()}
+      />
       <g transform={`translate(${transform.x},${transform.y}) scale(${transform.k})`}>
         {/* Edges */}
         <g>
@@ -375,7 +410,9 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
             const ty = t.y;
             const isSelected = selectedLinkId === l.id;
             const dim =
-              neighbors !== null && !(neighbors.has(s.id) && neighbors.has(t.id));
+              focusSet !== null
+                ? !(focusSet.has(s.id) && focusSet.has(t.id))
+                : neighbors !== null && !(neighbors.has(s.id) && neighbors.has(t.id));
 
             let pathD: string;
             let midX: number;
@@ -455,8 +492,9 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
             if (n.x == null || n.y == null) return null;
             const color = colorForType(n.type);
             const dim = isDimmed(n.id);
+            const focused = focusSet?.has(n.id) ?? false;
             const isSelected = selectedNodeId === n.id;
-            const active = hovered === n.id || isSelected;
+            const active = hovered === n.id || isSelected || focused;
             return (
               <g
                 key={n.id}
@@ -472,13 +510,13 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
                 onPointerLeave={() => setHovered((h) => (h === n.id ? null : h))}
               >
                 <title>{`${n.label} — ${n.type}`}</title>
-                {isSelected && (
+                {(isSelected || focused) && (
                   <circle
                     r={NODE_RADIUS + 5}
                     fill="none"
                     stroke="var(--primary)"
                     strokeWidth={2}
-                    strokeOpacity={0.6}
+                    strokeOpacity={isSelected ? 0.6 : 0.45}
                   />
                 )}
                 <circle
