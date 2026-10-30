@@ -1,15 +1,19 @@
 /**
  * The report agent's tool set.
  *
- * All four tools are read-only: the agent can look things up, never change
- * anything. They are bound to one request's context so the model cannot choose
- * a different simulation or graph.
+ * The lookup tools are read-only. `rewrite_srs` only proposes text — the user
+ * applies it from the chat — and `generate_diagram` is the single tool with a
+ * side effect (it saves a diagram, like the Design Models panel does). All of
+ * them are bound to one request's context so the model cannot choose a
+ * different simulation, report or graph.
  */
 
 import type { AgentContext } from "../context";
+import { generateDiagramTool } from "./diagrams";
 import { knowledgeGraphTool } from "./knowledge-graph";
 import { overviewTool } from "./overview";
 import { requirementsTool } from "./requirements";
+import { readSrsTool, rewriteSrsTool } from "./srs";
 import { transcriptTool } from "./transcript";
 
 export function buildTools(context: AgentContext) {
@@ -18,6 +22,9 @@ export function buildTools(context: AgentContext) {
     lookup_meeting_transcript: transcriptTool(context),
     lookup_requirements: requirementsTool(context),
     get_simulation_overview: overviewTool(context),
+    read_srs: readSrsTool(context),
+    rewrite_srs: rewriteSrsTool(context),
+    generate_diagram: generateDiagramTool(context),
   };
 }
 
