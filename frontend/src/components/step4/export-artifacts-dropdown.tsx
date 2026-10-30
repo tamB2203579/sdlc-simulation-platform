@@ -10,6 +10,7 @@ import { Download, ChevronDown, type LucideIcon } from "lucide-react";
 import { FileText, FileType, FileCode, Workflow, Package } from "lucide-react";
 
 import { exportUrl, type ExportFormat } from "@/api/report";
+import type { ExportArtifactsDropdownProps } from "@/components/step4/types";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -21,7 +22,7 @@ const FORMATS: { fmt: ExportFormat; Icon: LucideIcon }[] = [
   { fmt: "zip", Icon: Package },
 ];
 
-export function ExportArtifactsDropdown({ reportId }: { reportId: string | null }) {
+export function ExportArtifactsDropdown({ reportId }: ExportArtifactsDropdownProps) {
   const { t } = useT();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
