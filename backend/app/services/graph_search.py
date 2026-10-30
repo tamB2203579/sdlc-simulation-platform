@@ -1,4 +1,4 @@
-"""Graph retrieval over a Zep graph: hybrid search, one-hop expansion and multi-query insight mode."""
+"""Graph retrieval over a Zep graph: hybrid search, one-hop expansion, insight forge and panorama search."""
 
 from __future__ import annotations
 
@@ -8,7 +8,13 @@ import logging
 from typing import Any, Dict, List, Optional, Sequence
 
 from app.utils.llm_client import LLMClient
-from app.utils.zep_client import call_zep_read_with_retry, normalize_zep_search_limit, normalize_zep_search_query
+from app.utils.zep_client import (
+    call_zep_read_with_retry,
+    fetch_all_edges,
+    fetch_all_nodes,
+    normalize_zep_search_limit,
+    normalize_zep_search_query,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +32,17 @@ MAX_SUB_QUERY_CHARS = 200
 MAX_MERGED_ENTITIES = 20
 MAX_MERGED_EDGES = 40
 MAX_QUERY_WORKERS = 3
+# Background passed to sub-query generation; enough to name the domain, short enough to stay cheap.
+MAX_CONTEXT_CHARS = 1000
+
+# Insight forge: edge endpoints are read as entities up to a cap, each with a few of its facts.
+MAX_INSIGHT_ENTITIES = 20
+MAX_ENTITY_FACTS = 5
+MAX_NODE_WORKERS = 4
+
+# Panorama reads the whole graph; the cap keeps a very large graph from stalling a tool call.
+MAX_PANORAMA_ITEMS = 2000
+GENERIC_LABELS = ("Entity", "Node")
 
 QUERY_SCHEMA: Dict[str, Any] = {
     "type": "object",
@@ -69,6 +86,34 @@ class InsightSearchResult:
     result: GraphSearchResult
     sub_queries: List[str] = field(default_factory=list)
     degraded: bool = False
+    truncated: bool = False
+
+
+@dataclass
+class InsightForgeResult:
+    """Insight search result plus the entities behind its edges and the relation chains between them."""
+
+    sub_queries: List[str] = field(default_factory=list)
+    facts: List[str] = field(default_factory=list)
+    entities: List[Dict[str, Any]] = field(default_factory=list)
+    edges: List[Dict[str, Any]] = field(default_factory=list)
+    relationship_chains: List[str] = field(default_factory=list)
+    degraded: bool = False
+    truncated: bool = False
+
+
+@dataclass
+class PanoramaResult:
+    """Whole-graph view ranked by the query: current facts, historical facts and matching entities."""
+
+    active_facts: List[Dict[str, Any]] = field(default_factory=list)
+    historical_facts: List[Dict[str, Any]] = field(default_factory=list)
+    entities: List[Dict[str, Any]] = field(default_factory=list)
+    entity_types: Dict[str, int] = field(default_factory=dict)
+    total_nodes: int = 0
+    total_edges: int = 0
+    active_count: int = 0
+    historical_count: int = 0
     truncated: bool = False
 
 
@@ -248,7 +293,9 @@ def _clean_queries(raw: Any, original: str) -> List[str]:
     return queries
 
 
-def _generate_sub_queries(llm_client: LLMClient, query: str) -> List[str]:
+def _generate_sub_queries(llm_client: LLMClient, query: str, context: str = "") -> List[str]:
+    background = " ".join(context.split())[:MAX_CONTEXT_CHARS]
+    prompt = f"Project background: {background}\n\nQuestion: {query}" if background else query
     response = llm_client.chat_json_with_retry(
         [
             {
@@ -257,10 +304,11 @@ def _generate_sub_queries(llm_client: LLMClient, query: str) -> List[str]:
                     "Turn one user question into short search queries for a knowledge graph of "
                     "business entities, requirements and constraints. Each query must target a "
                     "different aspect (actors, rules, data, processes). Keep names and domain "
-                    "terms as written, and never repeat the original question."
+                    "terms as written, and never repeat the original question. The project "
+                    "background, when given, only tells you the domain; do not search for it."
                 ),
             },
-            {"role": "user", "content": query},
+            {"role": "user", "content": prompt},
         ],
         json_schema=QUERY_SCHEMA,
         schema_name="graph_sub_queries",
@@ -319,18 +367,19 @@ def insight_search(
     *,
     reranker: str = "rrf",
     llm_client: Optional[LLMClient] = None,
+    context: str = "",
     operation: str = "graph insight search",
 ) -> InsightSearchResult:
     """Search the question plus up to three LLM-generated sub-queries, then merge.
 
     Sub-query generation or a failing sub-query degrades to what did work; a failing
     main query is raised. Each query runs in its own thread, so at most three Zep
-    searches are in flight at once.
+    searches are in flight at once. The optional context steers sub-query generation only.
     """
     degraded = False
     sub_queries: List[str] = []
     try:
-        sub_queries = _generate_sub_queries(llm_client or LLMClient(), query)
+        sub_queries = _generate_sub_queries(llm_client or LLMClient(), query, context)
     except Exception as error:
         logger.warning("Sub-query generation failed, searching only the original query: %s", error)
         degraded = True
@@ -365,3 +414,196 @@ def insight_search(
 
     merged, truncated = _merge(results)
     return InsightSearchResult(merged, sub_queries, degraded, truncated)
+
+
+def _entity_type(labels: Sequence[str]) -> str:
+    return next((label for label in labels if label not in GENERIC_LABELS), "")
+
+
+def _node_detail(zep_client: Any, node_uuid: str, operation: str) -> Optional[Dict[str, Any]]:
+    node = call_zep_read_with_retry(
+        lambda: zep_client.graph.node.get(uuid_=node_uuid),
+        operation_name=f"{operation} ({node_uuid})",
+    )
+    return _entity(node) if node is not None and getattr(node, "name", None) else None
+
+
+def insight_forge(
+    zep_client: Any,
+    graph_id: str,
+    query: str,
+    edge_limit: int,
+    node_limit: int,
+    *,
+    reranker: str = "rrf",
+    llm_client: Optional[LLMClient] = None,
+    context: str = "",
+    max_entities: int = MAX_INSIGHT_ENTITIES,
+    operation: str = "graph insight forge",
+) -> InsightForgeResult:
+    """Insight search, then read the entities at the edge endpoints and tie each entity to its facts.
+
+    An endpoint that cannot be read is skipped and marks the result degraded, like a failing sub-query.
+    """
+    insight = insight_search(
+        zep_client,
+        graph_id,
+        query,
+        edge_limit,
+        node_limit,
+        reranker=reranker,
+        llm_client=llm_client,
+        context=context,
+        operation=operation,
+    )
+    result = insight.result
+    degraded = insight.degraded
+    truncated = insight.truncated
+
+    entities = list(result.entities)
+    known = {entity["uuid"] for entity in entities if entity["uuid"]}
+    endpoints = list(
+        dict.fromkeys(
+            uuid
+            for edge in result.edges
+            for uuid in (edge["source_node_uuid"], edge["target_node_uuid"])
+            if uuid and uuid not in known
+        )
+    )
+    room = max(max_entities - len(entities), 0)
+    if len(endpoints) > room:
+        truncated = True
+        endpoints = endpoints[:room]
+
+    if endpoints:
+        with ThreadPoolExecutor(max_workers=min(len(endpoints), MAX_NODE_WORKERS)) as pool:
+            jobs = [pool.submit(_node_detail, zep_client, uuid, operation) for uuid in endpoints]
+            for uuid, job in zip(endpoints, jobs):
+                try:
+                    entity = job.result()
+                except Exception as error:
+                    logger.warning("Entity %s could not be read: %s", uuid, error)
+                    degraded = True
+                    continue
+                if entity is not None:
+                    entities.append(entity)
+
+    names = {entity["uuid"]: entity["name"] for entity in entities if entity["uuid"]}
+
+    insights: List[Dict[str, Any]] = []
+    for entity in entities:
+        uuid = entity["uuid"]
+        name = entity["name"].casefold()
+        related = [
+            edge["fact"]
+            for edge in result.edges
+            if edge["fact"] and uuid and uuid in (edge["source_node_uuid"], edge["target_node_uuid"])
+        ]
+        related.extend(fact for fact in result.facts if name and name in fact.casefold())
+        insights.append(
+            {
+                **entity,
+                "type": _entity_type(entity["labels"]),
+                "related_facts": list(dict.fromkeys(related))[:MAX_ENTITY_FACTS],
+            }
+        )
+
+    chains: List[str] = []
+    for edge in result.edges:
+        source = names.get(edge["source_node_uuid"])
+        target = names.get(edge["target_node_uuid"])
+        if not source or not target:
+            continue
+        chain = f"{source} --[{edge['name'] or edge['fact_type'] or 'RELATED'}]--> {target}"
+        if chain not in chains:
+            chains.append(chain)
+
+    return InsightForgeResult(
+        sub_queries=insight.sub_queries,
+        facts=result.facts,
+        entities=insights,
+        edges=result.edges,
+        relationship_chains=chains,
+        degraded=degraded,
+        truncated=truncated,
+    )
+
+
+def _relevance(text: str, phrase: str, keywords: Sequence[str]) -> int:
+    """Keyword overlap score: the whole query counts 100, each query word 10."""
+    lowered = text.casefold()
+    score = 100 if phrase in lowered else 0
+    return score + 10 * sum(1 for keyword in keywords if keyword in lowered)
+
+
+def panorama_search(
+    zep_client: Any,
+    graph_id: str,
+    query: str,
+    *,
+    include_expired: bool = True,
+    limit: int = 50,
+    max_items: int = MAX_PANORAMA_ITEMS,
+) -> PanoramaResult:
+    """Read every node and edge, split current from historical facts and rank both against the query.
+
+    Read errors that outlast the retries are raised; a graph past max_items is read up to the cap and flagged truncated.
+    """
+    phrase = normalize_zep_search_query(query).casefold()
+    keywords = [word for word in phrase.replace(",", " ").replace("，", " ").split() if len(word) > 1]
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        nodes_future = pool.submit(fetch_all_nodes, zep_client, graph_id, max_items=max_items)
+        edges_future = pool.submit(fetch_all_edges, zep_client, graph_id, max_items=max_items)
+        nodes = nodes_future.result()
+        edges = edges_future.result()
+
+    entities = [_entity(node) for node in nodes if getattr(node, "name", None)]
+    names = {entity["uuid"]: entity["name"] for entity in entities if entity["uuid"]}
+
+    entity_types: Dict[str, int] = {}
+    for entity in entities:
+        entity_type = _entity_type(entity["labels"])
+        if entity_type:
+            entity_types[entity_type] = entity_types.get(entity_type, 0) + 1
+
+    active: List[tuple[int, Dict[str, Any]]] = []
+    historical: List[tuple[int, Dict[str, Any]]] = []
+    seen_facts: set[str] = set()
+    for raw in edges:
+        edge = _edge(raw)
+        fact = edge["fact"]
+        if not fact or fact in seen_facts:
+            continue
+        seen_facts.add(fact)
+        item = {
+            "fact": fact,
+            "name": edge["name"],
+            "from": names.get(edge["source_node_uuid"], ""),
+            "to": names.get(edge["target_node_uuid"], ""),
+            "valid_at": edge["valid_at"],
+            "invalid_at": edge["invalid_at"],
+            "expired_at": edge["expired_at"],
+        }
+        score = _relevance(" ".join((fact, item["name"], item["from"], item["to"])), phrase, keywords)
+        (historical if edge["expired_at"] or edge["invalid_at"] else active).append((score, item))
+
+    ranked_entities = [
+        (_relevance(f"{entity['name']} {entity['summary']}", phrase, keywords), entity) for entity in entities
+    ]
+    matching = [entity for score, entity in sorted(ranked_entities, key=lambda pair: -pair[0]) if score > 0]
+
+    def top(pairs: List[tuple[int, Dict[str, Any]]]) -> List[Dict[str, Any]]:
+        return [item for _, item in sorted(pairs, key=lambda pair: -pair[0])[:limit]]
+
+    return PanoramaResult(
+        active_facts=top(active),
+        historical_facts=top(historical) if include_expired else [],
+        entities=matching[:limit],
+        entity_types=entity_types,
+        total_nodes=len(nodes),
+        total_edges=len(edges),
+        active_count=len(active),
+        historical_count=len(historical),
+        truncated=len(nodes) >= max_items or len(edges) >= max_items,
+    )

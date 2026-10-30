@@ -1,7 +1,7 @@
-"""Unit tests for graph retrieval: hybrid search, one-hop expansion and insight mode.
+"""Unit tests for graph retrieval: hybrid search, one-hop expansion, insight forge and panorama.
 
 Zep is faked at the SDK boundary, so every test asserts both the parameters sent to
-graph.search / graph.node.get_edges and the result shape built from the SDK objects.
+graph.search / graph.node.get_edges / graph.node.get and the result shape built from the SDK objects.
 """
 
 from types import SimpleNamespace
@@ -16,7 +16,9 @@ from app.services.graph_search import (
     SEARCH_RERANKERS,
     expand_neighbors,
     hybrid_search,
+    insight_forge,
     insight_search,
+    panorama_search,
 )
 
 
@@ -71,12 +73,21 @@ class _FakeNodeApi:
         self.calls = []
         self.by_node = {}
         self.error = None
+        self.details = {}
+        self.detail_calls = []
+        self.detail_errors = set()
 
     def get_edges(self, node_uuid):
         self.calls.append(node_uuid)
         if self.error is not None:
             raise self.error
         return self.by_node.get(node_uuid, [])
+
+    def get(self, *, uuid_):
+        self.detail_calls.append(uuid_)
+        if uuid_ in self.detail_errors:
+            raise RuntimeError(f"node {uuid_} unavailable")
+        return self.details.get(uuid_)
 
 
 class _FakeGraphApi:
@@ -575,3 +586,186 @@ def test_hybrid_search_then_expand_neighbors_adds_the_one_hop_edges(zep):
     assert expansion.seed_uuids == ["node-1", "node-2"]
     assert [edge["uuid"] for edge in added] == ["edge-2"]
     assert added[0]["seed_uuid"] == "node-1" and added[0]["hop"] == 1
+
+
+# ---- insight_forge ----
+
+class _RecordingLLM(_SubQueryLLM):
+    def __init__(self, queries):
+        super().__init__(queries)
+        self.messages = []
+
+    def chat_json_with_retry(self, messages, *args, **kwargs):
+        self.messages.append(messages)
+        return {"queries": self.queries}
+
+
+def _forge_responder(query, scope):
+    if scope == "edges":
+        return [
+            _edge("edge-1", "Customer approves the refund proposal", name="APPROVES", source="node-1", target="node-2"),
+            _edge("edge-2", "Refund policy limits refunds to 30 days", name="LIMITS", source="node-3", target="node-2"),
+        ], None
+    return None, [_node("node-1", "Customer", summary="Pays for orders", labels=["Entity", "Stakeholder"])]
+
+
+def test_insight_search_passes_the_context_to_sub_query_generation(zep):
+    zep.graph.responder = _basic_responder
+    llm = _RecordingLLM(["refund window"])
+
+    insight_search(zep, "graph", "refund", 5, 4, llm_client=llm, context="  A shop  selling shoes ")
+
+    assert llm.messages[0][1]["content"] == "Project background: A shop selling shoes\n\nQuestion: refund"
+
+
+def test_insight_search_without_context_sends_only_the_question(zep):
+    zep.graph.responder = _basic_responder
+    llm = _RecordingLLM(["refund window"])
+
+    insight_search(zep, "graph", "refund", 5, 4, llm_client=llm)
+
+    assert llm.messages[0][1]["content"] == "refund"
+
+
+def test_insight_forge_reads_endpoint_entities_and_builds_facts_and_chains(zep):
+    zep.graph.responder = _forge_responder
+    zep.graph.node.details = {
+        "node-2": _node("node-2", "Refund proposal", labels=["Entity", "Requirement"]),
+        "node-3": _node("node-3", "Refund policy", labels=["Entity", "BusinessRule"]),
+    }
+
+    result = insight_forge(zep, "graph", "refund approval", 5, 4, llm_client=_SubQueryLLM([]))
+
+    assert sorted(zep.graph.node.detail_calls) == ["node-2", "node-3"]
+    assert [entity["name"] for entity in result.entities] == ["Customer", "Refund proposal", "Refund policy"]
+    by_name = {entity["name"]: entity for entity in result.entities}
+    assert by_name["Customer"]["type"] == "Stakeholder"
+    assert by_name["Customer"]["related_facts"] == ["Customer approves the refund proposal"]
+    assert by_name["Refund proposal"]["related_facts"] == [
+        "Customer approves the refund proposal",
+        "Refund policy limits refunds to 30 days",
+    ]
+    assert result.relationship_chains == [
+        "Customer --[APPROVES]--> Refund proposal",
+        "Refund policy --[LIMITS]--> Refund proposal",
+    ]
+    assert result.facts == ["Customer approves the refund proposal", "Refund policy limits refunds to 30 days"]
+    assert result.degraded is False
+    assert result.truncated is False
+
+
+def test_insight_forge_caps_endpoint_reads_and_flags_truncation(zep):
+    zep.graph.responder = _forge_responder
+    zep.graph.node.details = {"node-2": _node("node-2", "Refund proposal")}
+
+    result = insight_forge(zep, "graph", "refund", 5, 4, llm_client=_SubQueryLLM([]), max_entities=2)
+
+    assert zep.graph.node.detail_calls == ["node-2"]
+    assert [entity["name"] for entity in result.entities] == ["Customer", "Refund proposal"]
+    assert result.relationship_chains == ["Customer --[APPROVES]--> Refund proposal"]
+    assert result.truncated is True
+
+
+def test_insight_forge_skips_an_unreadable_endpoint_and_flags_degraded(zep):
+    zep.graph.responder = _forge_responder
+    zep.graph.node.details = {"node-2": _node("node-2", "Refund proposal")}
+    zep.graph.node.detail_errors = {"node-3"}
+
+    result = insight_forge(zep, "graph", "refund", 5, 4, llm_client=_SubQueryLLM([]))
+
+    assert [entity["name"] for entity in result.entities] == ["Customer", "Refund proposal"]
+    assert result.degraded is True
+
+
+def test_insight_forge_raises_when_the_question_fails(zep):
+    zep.graph.error = RuntimeError("zep down")
+
+    with pytest.raises(RuntimeError):
+        insight_forge(zep, "graph", "refund", 5, 4, llm_client=_SubQueryLLM([]))
+
+
+# ---- panorama_search ----
+
+@pytest.fixture()
+def full_graph(monkeypatch):
+    """Serves fixed node and edge lists in place of the paged full-graph reads."""
+    graph = {"nodes": [], "edges": [], "max_items": []}
+
+    def nodes(client, graph_id, max_items=None):
+        graph["max_items"].append(max_items)
+        return graph["nodes"][:max_items]
+
+    def edges(client, graph_id, max_items=None):
+        graph["max_items"].append(max_items)
+        return graph["edges"][:max_items]
+
+    monkeypatch.setattr("app.services.graph_search.fetch_all_nodes", nodes)
+    monkeypatch.setattr("app.services.graph_search.fetch_all_edges", edges)
+    return graph
+
+
+def test_panorama_splits_current_and_historical_facts_ranked_by_the_query(zep, full_graph):
+    full_graph["nodes"] = [
+        _node("node-1", "Customer", summary="Places orders", labels=["Entity", "Stakeholder"]),
+        _node("node-2", "Refund policy", summary="Rules for refunds", labels=["Entity", "BusinessRule"]),
+        _node("node-3", "Warehouse", labels=["Entity"]),
+    ]
+    full_graph["edges"] = [
+        _edge("edge-1", "Warehouse ships parcels daily", name="SHIPS", source="node-3", target="node-1"),
+        _edge("edge-2", "Customer may request a refund", name="REQUESTS", source="node-1", target="node-2"),
+        _edge("edge-3", "Customer may request a refund", name="REQUESTS", source="node-1", target="node-2"),
+        _edge(
+            "edge-4",
+            "Refunds were allowed for 14 days",
+            name="LIMITS",
+            source="node-2",
+            target="node-1",
+            valid_at="2026-01-01",
+            invalid_at="2026-03-01",
+        ),
+        _edge("edge-5", "", source="node-1", target="node-2"),
+    ]
+
+    result = panorama_search(zep, "graph", "refund policy")
+
+    assert [fact["fact"] for fact in result.active_facts] == [
+        "Customer may request a refund",
+        "Warehouse ships parcels daily",
+    ]
+    assert result.active_facts[0]["from"] == "Customer" and result.active_facts[0]["to"] == "Refund policy"
+    assert [fact["fact"] for fact in result.historical_facts] == ["Refunds were allowed for 14 days"]
+    assert result.historical_facts[0]["invalid_at"] == "2026-03-01"
+    assert [entity["name"] for entity in result.entities] == ["Refund policy"]
+    assert result.entity_types == {"Stakeholder": 1, "BusinessRule": 1}
+    assert (result.total_nodes, result.total_edges) == (3, 5)
+    assert (result.active_count, result.historical_count) == (2, 1)
+    assert result.truncated is False
+
+
+def test_panorama_drops_history_when_expired_facts_are_excluded(zep, full_graph):
+    full_graph["edges"] = [
+        _edge("edge-1", "Refund window is 30 days"),
+        _edge("edge-2", "Refund window was 14 days", expired_at="2026-02-01"),
+    ]
+
+    result = panorama_search(zep, "graph", "refund", include_expired=False)
+
+    assert [fact["fact"] for fact in result.active_facts] == ["Refund window is 30 days"]
+    assert result.historical_facts == []
+    assert result.historical_count == 1
+
+
+def test_panorama_limits_each_list_and_flags_a_capped_read(zep, full_graph):
+    full_graph["edges"] = [_edge(f"edge-{index}", f"Fact {index}") for index in range(5)]
+
+    result = panorama_search(zep, "graph", "fact", limit=2, max_items=4)
+
+    assert full_graph["max_items"] == [4, 4]
+    assert len(result.active_facts) == 2
+    assert result.active_count == 4
+    assert result.truncated is True
+
+
+def test_panorama_rejects_an_empty_query(zep, full_graph):
+    with pytest.raises(ValueError):
+        panorama_search(zep, "graph", "   ")
