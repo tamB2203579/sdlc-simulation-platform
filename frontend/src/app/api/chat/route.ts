@@ -17,7 +17,8 @@ import { suggestThreadTitle } from "@/lib/agent/suggestions";
 import { buildTools } from "@/lib/agent/tools";
 
 export const runtime = "nodejs";
-export const maxDuration = 120;
+// generate_diagram waits up to 90 s for the backend job, plus the answer itself.
+export const maxDuration = 180;
 
 function errorResponse(message: string, status: number): Response {
   return Response.json({ error: message }, { status });
@@ -82,7 +83,7 @@ export async function POST(request: Request): Promise<Response> {
   try {
     const result = streamText({
       model: agentModel(),
-      system: reportAgentPrompt(context.lang),
+      system: reportAgentPrompt(context.lang, context.selection),
       messages: await convertToModelMessages(messages as UIMessage[]),
       tools: buildTools(context),
       stopWhen: stepCountIs(AGENT_LIMITS.maxSteps),
