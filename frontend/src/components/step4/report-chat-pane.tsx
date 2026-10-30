@@ -34,6 +34,13 @@ import {
 } from "lucide-react";
 
 import { ChatMessage } from "@/components/step4/chat-message";
+import { useSrsSync } from "@/components/step4/srs-sync-context";
+import type {
+  ChatSessionProps,
+  ReportChatPaneProps,
+  SuggestionContext,
+} from "@/components/step4/types";
+import type { AgentSelection } from "@/lib/agent/context";
 import { CHAT_TITLE_MAX_LENGTH } from "@/lib/agent/chat-types";
 import type {
   ChatThreadDetail,
@@ -45,20 +52,14 @@ import type {
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
-interface ReportChatPaneProps {
-  simulationId: string;
-  projectId?: string;
-  graphId?: string;
-  className?: string;
-  /** True while the pane is collapsed to zero width by a sibling view. */
-  inert?: boolean;
-}
-
 /**
  * Suggestion buttons shown when the model cannot write starters (no overview
  * yet, gateway down). The normal path is `/api/chat/suggestions`.
  */
 const FALLBACK_SUGGESTIONS = ["topics", "summary", "constraints"] as const;
+
+/** Longest editor SRS sent with a turn; matches AGENT_LIMITS.maxSrsChars on the server. */
+const SRS_CONTEXT_MAX_CHARS = 280_000;
 
 /** Same shape as ChatGPT conversation ids: a UUID per chat. */
 function newThreadId(): string {
@@ -115,13 +116,6 @@ async function deleteThread(
     { method: "DELETE" },
   );
   if (!response.ok) throw new Error("Could not delete the chat");
-}
-
-interface SuggestionContext {
-  simulationId: string;
-  projectId?: string;
-  graphId?: string;
-  lang: "en" | "vi";
 }
 
 /** Starter questions written from the run overview; an empty list means "use the fallback". */
@@ -529,17 +523,6 @@ export function ReportChatPane({
   );
 }
 
-interface ChatSessionProps {
-  threadId: string;
-  simulationId: string;
-  projectId?: string;
-  graphId?: string;
-  initialMessages: UIMessage[];
-  onBusyChange: (busy: boolean) => void;
-  /** Called once the assistant answer has finished streaming. */
-  onFinished: () => void;
-}
-
 function ChatSession({
   threadId,
   simulationId,
@@ -550,15 +533,44 @@ function ChatSession({
   onFinished,
 }: ChatSessionProps) {
   const { t, lang } = useT();
+  const { pendingAgent, consumeAgent, report } = useSrsSync();
 
   const contextRef = useRef({ simulationId, projectId, graphId, lang });
   contextRef.current = { simulationId, projectId, graphId, lang };
+
+  // Editor changes stay in the browser, so every turn carries the current text
+  // for the agent's SRS tools; an oversized document falls back to the compiled copy.
+  const srsMarkdownRef = useRef("");
+  srsMarkdownRef.current = report.markdown;
+  // The agent works on the template open in the editor, not just the latest one.
+  const reportIdRef = useRef<string | null>(null);
+  reportIdRef.current = report.reportId;
+
+  // A selection-triggered turn carries its passage once, on the request it
+  // starts; the transport reads and clears it so later turns stay plain.
+  const selectionRef = useRef<AgentSelection | null>(null);
 
   const transport = useMemo(
     () =>
       new DefaultChatTransport({
         api: "/api/chat",
-        body: () => ({ threadId, context: contextRef.current }),
+        body: () => {
+          const selection = selectionRef.current;
+          selectionRef.current = null;
+          const srsMarkdown = srsMarkdownRef.current;
+          const reportId = reportIdRef.current;
+          return {
+            threadId,
+            context: {
+              ...contextRef.current,
+              ...(selection ? { selection } : {}),
+              ...(reportId ? { reportId } : {}),
+              ...(srsMarkdown && srsMarkdown.length <= SRS_CONTEXT_MAX_CHARS
+                ? { srsMarkdown }
+                : {}),
+            },
+          };
+        },
       }),
     [threadId],
   );
@@ -585,6 +597,26 @@ function ChatSession({
   useEffect(() => {
     onBusyChange(isBusy);
   }, [isBusy, onBusyChange]);
+
+  // Selections from the SRS editor arrive as a finished prompt. If the agent is
+  // mid-answer, hold the request until it goes idle instead of dropping it.
+  const [queued, setQueued] = useState<{
+    prompt: string;
+    selection: AgentSelection;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!pendingAgent) return;
+    consumeAgent();
+    setQueued({ prompt: pendingAgent.prompt, selection: pendingAgent.selection });
+  }, [consumeAgent, pendingAgent]);
+
+  useEffect(() => {
+    if (!queued || isBusy) return;
+    setQueued(null);
+    selectionRef.current = queued.selection;
+    void sendMessage({ text: queued.prompt });
+  }, [isBusy, queued, sendMessage]);
 
   // Starter questions are generated from the run overview, so they follow the
   // simulation and the interface language, never the conversation.

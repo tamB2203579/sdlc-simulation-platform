@@ -8,27 +8,25 @@
  * still reads as one continuous voice.
  */
 
+import { Fragment } from "react";
 import Image from "next/image";
 import type { UIMessage } from "ai";
 
+import {
+  asRewriteProposal,
+  DiagramResultWatcher,
+  RewriteProposalCard,
+} from "@/components/step4/agent-tool-results";
 import { MarkdownText } from "@/components/step4/markdown-text";
-import { ToolActivity, type ToolState } from "@/components/step4/tool-activity";
+import { ToolActivity } from "@/components/step4/tool-activity";
+import type { ChatMessageProps, LoosePart, ToolState } from "@/components/step4/types";
 import { cn } from "@/lib/utils";
-
-type LoosePart = {
-  type: string;
-  text?: string;
-  state?: string;
-  input?: unknown;
-  output?: unknown;
-  errorText?: string;
-};
 
 function partsOf(message: UIMessage): LoosePart[] {
   return message.parts as unknown as LoosePart[];
 }
 
-export function ChatMessage({ message }: { message: UIMessage }) {
+export function ChatMessage({ message }: ChatMessageProps) {
   const isUser = message.role === "user";
   const parts = partsOf(message);
 
@@ -75,15 +73,26 @@ export function ChatMessage({ message }: { message: UIMessage }) {
           }
 
           if (part.type.startsWith("tool-")) {
+            const name = part.type.slice("tool-".length);
+            const state = (part.state ?? "input-available") as ToolState;
+            const done = state === "output-available";
+
+            const proposal = name === "rewrite_srs" && done ? asRewriteProposal(part.output) : null;
+            if (proposal) return <RewriteProposalCard key={index} proposal={proposal} />;
+
             return (
-              <ToolActivity
-                key={index}
-                name={part.type.slice("tool-".length)}
-                state={(part.state ?? "input-available") as ToolState}
-                input={part.input}
-                output={part.output}
-                errorText={part.errorText}
-              />
+              <Fragment key={index}>
+                <ToolActivity
+                  name={name}
+                  state={state}
+                  input={part.input}
+                  output={part.output}
+                  errorText={part.errorText}
+                />
+                {name === "generate_diagram" ? (
+                  <DiagramResultWatcher state={state} output={part.output} />
+                ) : null}
+              </Fragment>
             );
           }
 
