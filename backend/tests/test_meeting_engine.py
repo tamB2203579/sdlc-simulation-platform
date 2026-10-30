@@ -164,6 +164,16 @@ def test_profile_without_persona_takes_the_base_role_framework():
     assert values["profession"] == customer.profession and values["role_stance"] == customer.system_prompt
 
 
+def test_system_message_pins_the_meeting_language():
+    """Participants are told the meeting language up front so threads do not drift between VI and EN."""
+    vi_profile = complete_profile({"agent_id": 1, "role": "BA", "language": "vi"})
+    vi_message = MEETING_SYSTEM_TEMPLATE.format(**system_profile(vi_profile, 1))
+    assert "Vietnamese" in vi_message and "never switch language mid-meeting" in vi_message
+
+    en_message = MEETING_SYSTEM_TEMPLATE.format(**system_profile(complete_profile({"agent_id": 0, "role": "Customer"}), 0))
+    assert "English" in en_message
+
+
 def test_unknown_role_keeps_its_profile():
     """A role outside the three meeting roles is left as given."""
     assert complete_profile({"agent_id": 3, "role": "Observer", "name": "Kim"}) == {"agent_id": 3, "role": "Observer", "name": "Kim"}
