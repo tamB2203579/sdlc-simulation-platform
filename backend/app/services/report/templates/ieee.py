@@ -12,6 +12,7 @@ from app.services.report.templates.base import (
     Section,
     SrsTemplate,
     by_kind,
+    clean_product_summary,
     labels,
     llm_narrative,
     open_items_md,
@@ -23,18 +24,15 @@ from app.services.report.templates.base import (
 
 def _introduction(ctx: RenderContext) -> str:
     docs = ", ".join(ctx.project.get("source_documents") or []) or "N/A"
-    fallback = (
-        f"This document specifies the software requirements for {ctx.project_name}. "
-        f"{ctx.project.get('summary') or ''}".strip()
-    )
+    desc = clean_product_summary(ctx.project.get("summary") or "")
+    fallback = f"This document specifies the software requirements for {ctx.project_name}. {desc}".strip()
     prose = llm_narrative(
         ctx,
-        "Write IEEE 830 Section 1 Introduction: purpose, scope, definitions/acronyms, and an overview "
-        "of the document.",
+        "Write IEEE 830 Section 1 Introduction: purpose, scope and an overview of the product.",
         project_grounding(ctx),
         fallback,
     )
-    return f"{prose}\n\n**Reference documents:** {docs}"
+    return f"{prose}\n\n**{labels(ctx.lang)['refDocs']}:** {docs}"
 
 
 def _overall_description(ctx: RenderContext) -> str:
