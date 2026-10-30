@@ -1,16 +1,8 @@
 /**
- * Report endpoints (Step 4: SRS document, design diagrams, export).
+ * Report types and diagram endpoints (Step 4: SRS document, design diagrams, export).
  *
- *   GET  /api/report/by-simulation/:simId          → latest report for a simulation
- *   POST /api/report/generate                       → start SRS compilation
- *   GET  /api/report/:id/realtime                   → streaming compile progress
- *   GET  /api/report/:id                            → full report document
- *   GET  /api/report/:id/diagrams                   → design diagrams
- *   POST /api/report/:id/diagrams/generate          → generate/redraw one diagram
- *   POST /api/report/:id/diagrams/generate/status   → poll a diagram task
- *   PUT  /api/report/:id/diagrams/:diagramId        → save Draw.io/SVG edits
- *   GET  /api/report/:id/export?format=...          → download a format
- * All wrap the backend's { success, data } envelope, except the export download URL.
+ * Compilation is asynchronous: `generateReport` starts it and returns at once,
+ * then `getReportRealtime` is polled for progress and the document so far.
  */
 
 import { apiData } from "@/api/client";
@@ -21,12 +13,98 @@ export type ReportStatus = "generating" | "completed" | "failed";
 export type DiagramType = "use_case" | "architecture" | "sequence";
 export type ExportFormat = "md" | "pdf" | "docx" | "drawio" | "zip";
 
+/** One entry of the SRS outline, derived from the document headings. */
+export interface ReportSection {
+  title: string;
+  anchor: string;
+  level: 1 | 2;
+  children?: ReportSection[];
+}
+
+/** A grounded requirement record; the two-way graph sync maps these to nodes. */
+export interface ReportRequirement {
+  req_id: string;
+  canonical_id?: string;
+  thread_id?: string;
+  /** Other threads merged into this requirement by cross-thread deduplication. */
+  related_thread_ids?: string[];
+  /** Functional subsystem the id was allocated under (SEARCH, SCHEDULE, BOOK, PAY, GROUP, SYNC, or the domain). */
+  subsystem?: string;
+  status?: string;
+  kind?: string;
+  /** 3–8 word capability name rendered as the requirement heading. */
+  title?: string;
+  statement?: string;
+  categories?: string[];
+  rationale?: string;
+  actors?: string[];
+  priority?: string;
+  /** Knowledge-graph node ids this requirement is grounded in. */
+  graph_node_ids?: string[];
+  source_rowids?: number[];
+  [key: string]: unknown;
+}
+
+export interface ReportRtmRow {
+  req_id: string;
+  canonical_id?: string;
+  graph_node_ids?: string[];
+  [key: string]: unknown;
+}
+
+/** The full compiled document. */
+export interface ReportDocument {
+  report_id: string;
+  simulation_id?: string;
+  project_id?: string;
+  graph_id?: string;
+  standard: ReportStandard;
+  status: ReportStatus;
+  version: number;
+  updated_at?: string;
+  markdown_content: string;
+  sections: ReportSection[];
+  requirements: ReportRequirement[];
+  rtm: ReportRtmRow[];
+  open_items?: Record<string, unknown>[];
+  error?: string | null;
+}
+
+/** The streaming view while a report is compiling. */
+export interface ReportRealtime {
+  report_id: string;
+  simulation_id: string;
+  status: ReportStatus;
+  current_stage?: string | null;
+  progress: number;
+  is_generating: boolean;
+  error?: string | null;
+  standard: ReportStandard;
+  version: number;
+  updated_at?: string;
+  content_updated_at?: string | null;
+  markdown_content: string;
+  sections: ReportSection[];
+  requirements: ReportRequirement[];
+}
+
+/** One entry of the SRS version history (metadata only). */
+export interface ReportVersionInfo {
+  version: number;
+  /** "compiled" for the generator's output, "edited" for a save from the editor. */
+  source: "compiled" | "edited";
+  saved_at: string | null;
+  chars: number;
+  is_current: boolean;
+}
+
 export interface ReportSummary {
   report_id: string;
   simulation_id: string;
   status: ReportStatus;
   standard: ReportStandard;
   version: number;
+  updated_at?: string;
 }
 
 export interface Diagram {
@@ -54,20 +132,74 @@ export interface DiagramTask {
   result?: { diagram_id?: string; type?: string } | null;
 }
 
-/** Latest report for a simulation, or throws ApiError(404) when none exists yet. */
+/** Latest report metadata for a simulation, used to link diagrams and export. */
 export function getReportBySimulation(simId: string): Promise<ReportSummary> {
   return apiData<ReportSummary>(`/api/report/by-simulation/${simId}`);
 }
 
-/** Start compiling the SRS for a finished simulation. */
+/** One report per SRS standard for a simulation, most recently active first. */
+export function listSimulationReports(simId: string): Promise<ReportSummary[]> {
+  return apiData<ReportSummary[]>(`/api/report/by-simulation/${simId}/reports`);
+}
+
+/** Result of starting a compile; `replaced` when the standard's existing report is recompiled. */
+export interface ReportGenerateStart {
+  report_id: string;
+  task_id: string;
+  status: ReportStatus;
+  standard: ReportStandard;
+  version: number;
+  replaced: boolean;
+}
+
+/**
+ * Compile the SRS of one standard for a finished simulation. Each standard has
+ * one report: a new standard creates it, the same standard recompiles it and
+ * keeps the previous text as a version.
+ */
 export function generateReport(
-  simId: string,
-  standard: ReportStandard = "nasa",
-): Promise<{ report_id: string; task_id: string; status: ReportStatus }> {
+  simulationId: string,
+  standard: ReportStandard,
+): Promise<ReportGenerateStart> {
   return apiData(`/api/report/generate`, {
     method: "POST",
-    json: { simulation_id: simId, standard },
+    json: { simulation_id: simulationId, standard },
   });
+}
+
+/** Compilation progress plus the document written so far. */
+export function getReportRealtime(reportId: string): Promise<ReportRealtime> {
+  return apiData<ReportRealtime>(`/api/report/${reportId}/realtime`);
+}
+
+/** Full report document (current version): markdown, sections, requirements, rtm. */
+export function getReport(reportId: string): Promise<ReportDocument> {
+  return apiData<ReportDocument>(`/api/report/${reportId}`);
+}
+
+/**
+ * Save edited markdown as a new version. `baseVersion` is the version the edit
+ * started from; the backend answers 409 with `current_version` when it is stale.
+ */
+export function saveReport(
+  reportId: string,
+  markdown: string,
+  baseVersion: number,
+): Promise<ReportDocument> {
+  return apiData<ReportDocument>(`/api/report/${reportId}`, {
+    method: "PUT",
+    json: { markdown_content: markdown, base_version: baseVersion },
+  });
+}
+
+/** Every saved version of the SRS, newest first. */
+export function listReportVersions(reportId: string): Promise<ReportVersionInfo[]> {
+  return apiData<ReportVersionInfo[]>(`/api/report/${reportId}/versions`);
+}
+
+/** The SRS document as it was at one saved version. */
+export function getReportVersion(reportId: string, version: number): Promise<ReportDocument> {
+  return apiData<ReportDocument>(`/api/report/${reportId}/versions/${version}`);
 }
 
 export function listDiagrams(reportId: string): Promise<Diagram[]> {
