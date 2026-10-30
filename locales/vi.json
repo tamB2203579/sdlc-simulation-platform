@@ -158,6 +158,7 @@
   "liveMeeting": "Bộ nhớ ngắn/dài hạn GraphRAG đang cập nhật theo thời gian thực",
   "liveDone": "Một số nội dung vẫn đang được xử lý — hãy làm mới đồ thị sau ít phút",
   "liveFailed": "{n} lô nội dung cuộc họp không ghi được lên đồ thị",
+  "openInSrs": "Mở trong SRS",
   "synthesisTitle": "Đang tổng hợp tri thức...",
   "synthesisDesc": "Đang phân tích ngữ cảnh, trích xuất thực thể nghiệp vụ và thiết lập liên kết từ tài liệu."
  },
@@ -362,7 +363,7 @@
   "graph": {
    "title": "Đồ thị tri thức dự án",
    "subtitle": "Cấu trúc thực thể-quan hệ",
-   "empty": "Dự án này chưa dựng đồ thị tri thức."
+   "empty": "Đồ thị tri thức dự án sẽ hiện ra ở đây sau khi dữ liệu dự án được phân tích."
   },
   "chat": {
    "title": "Report agent",
@@ -387,7 +388,7 @@
    "cancel": "Huỷ"
   },
   "report": {
-   "title": "Báo cáo",
+   "title": "Tài liệu SRS",
    "viewAria": "Chế độ xem báo cáo",
    "views": {
     "srs": "Trình soạn SRS",
@@ -398,7 +399,114 @@
    "diagramPlaceholder": "Khung sơ đồ sẽ được dựng ở đây.",
    "diagramHint": "Yêu cầu, tác nhân và luồng xử lý sẽ được vẽ trên khung này.",
    "comingSoon": "Sắp có",
-   "export": "Xuất"
+   "export": "Xuất",
+   "status": {
+    "loading": "Đang tải",
+    "idle": "Chưa bắt đầu",
+    "generating": "Đang biên soạn",
+    "completed": "Hoàn tất",
+    "failed": "Thất bại"
+   },
+   "setup": {
+    "loading": "Đang tải báo cáo…",
+    "title": "Chọn mẫu SRS",
+    "description": "Chọn chuẩn tài liệu cho lần chạy này rồi bắt đầu tổng hợp. Chưa có gì được sinh ra cho đến khi bạn bấm bắt đầu.",
+    "standardLabel": "Chuẩn SRS",
+    "chapterCount": "{count} chương",
+    "standards": {
+     "nasa": {
+      "name": "NASA",
+      "description": "Yêu cầu đánh số trang trọng, kèm kiểm chứng và truy vết — lựa chọn quen thuộc cho môi trường có quy định."
+     },
+     "ieee": {
+      "name": "IEEE",
+      "description": "Cấu trúc kiểu IEEE 830: phạm vi, tài liệu tham chiếu, giao diện, yêu cầu chức năng và phi chức năng."
+     },
+     "agile": {
+      "name": "Agile",
+      "description": "User story kèm tiêu chí chấp nhận, gom theo epic — nhẹ hơn và dễ lặp lại."
+     }
+    },
+    "start": "Bắt đầu tổng hợp SRS",
+    "starting": "Đang bắt đầu…",
+    "hint": "Quá trình biên soạn chạy nền; từng chương sẽ hiện ra ngay khi được viết.",
+    "regenerateTitle": "Biên soạn lại?",
+    "regenerateDescription": "Chọn chuẩn cho tài liệu mới.",
+    "regenerate": "Biên soạn lại",
+    "regenerateWarning": "Mỗi template có một báo cáo riêng. Biên dịch lại template đã có sẽ thay nội dung của nó và giữ nội dung cũ thành phiên bản trước; các template khác không bị ảnh hưởng.",
+    "meetingNotFinished": "Cuộc họp yêu cầu chưa kết thúc nên chưa có gì để biên soạn.",
+    "loadError": "Không tải được báo cáo.",
+    "retry": "Thử lại",
+    "cancel": "Huỷ",
+    "discardUnsaved": "Editor đang có thay đổi chưa lưu. Vẫn tạo lại? Các phiên bản đã lưu của báo cáo hiện tại vẫn được giữ."
+   },
+   "outline": {
+    "title": "Mục lục",
+    "empty": "Các mục sẽ hiện ra khi quá trình biên soạn viết đến."
+   },
+   "editor": {
+    "preview": "Xem trước",
+    "edit": "Soạn thảo",
+    "viewAria": "Chế độ xem trình soạn",
+    "saving": "Đang lưu…",
+    "saved": "Đã lưu",
+    "dirty": "Có thay đổi chưa lưu",
+    "saveError": "Lưu thất bại",
+    "conflictShort": "Xung đột",
+    "conflict": "Người khác đã lưu một phiên bản mới hơn của tài liệu này.",
+    "reload": "Tải bản mới nhất",
+    "keepMine": "Giữ bản của tôi",
+    "save": "Lưu",
+    "saveHint": "Lưu thành phiên bản mới (Ctrl+S)"
+   },
+   "versions": {
+    "title": "Lịch sử phiên bản",
+    "loading": "Đang tải phiên bản…",
+    "empty": "Chưa có phiên bản nào được lưu.",
+    "current": "hiện tại",
+    "source": {
+     "compiled": "Bản biên dịch",
+     "edited": "Bản chỉnh sửa"
+    },
+    "discardConfirm": "Các thay đổi chưa lưu sẽ bị mất. Vẫn mở phiên bản này?",
+    "openFailed": "Không mở được phiên bản này.",
+    "openedBanner": "Đang hiển thị v{opened} trong editor. Bấm Lưu để biến nó thành phiên bản mới nhất sau v{current}.",
+    "backToCurrent": "Về bản hiện tại"
+   },
+   "templates": {
+    "title": "Các template SRS",
+    "notCompiled": "Chưa biên dịch",
+    "compile": "Biên dịch",
+    "discardConfirm": "Các thay đổi chưa lưu sẽ bị mất. Vẫn mở template này?",
+    "openFailed": "Không mở được template này."
+   },
+   "stream": {
+    "writing": "Đang viết…",
+    "scrollToBottom": "Xuống mới nhất"
+   },
+   "selection": {
+    "aria": "Thao tác cho đoạn văn đang chọn",
+    "ask": "Giải thích",
+    "rewrite": "Đọc sửa & viết lại",
+    "verify": "Kiểm chứng",
+    "prompt": {
+     "ask": "Giải thích đoạn này và cho biết nó dựa trên căn cứ nào.",
+     "rewrite": "Viết lại đoạn này cho rõ ràng và kiểm thử được, không thêm dữ kiện mà nguồn không chống đỡ.",
+     "verify": "Kiểm chứng đoạn này với biên bản cuộc họp và đồ thị tri thức."
+    },
+    "inputPlaceholder": "Chỉnh sửa với AI...",
+    "submit": "Gửi"
+   },
+   "sync": {
+    "noGraphNodes": "Yêu cầu này không gắn với nút nào trên đồ thị.",
+    "noRequirement": "Không có yêu cầu nào trong SRS đã biên soạn tham chiếu nút này.",
+    "chooserTitle": "Mở yêu cầu nào?",
+    "chooserClose": "Đóng"
+   },
+   "collapseGraph": "Ẩn đồ thị tri thức",
+   "expandGraph": "Hiện đồ thị tri thức",
+   "collapseReport": "Ẩn trình soạn SRS",
+   "expandReport": "Hiện trình soạn SRS"
   },
   "diagrams": {
    "noReport": "Hãy sinh SRS trước để tạo sơ đồ.",
@@ -442,7 +550,28 @@
    "overview": "Đã tải tổng quan dự án",
    "generic": "Đã dùng {name}",
    "running": "Đang chạy…",
-   "failed": "Gọi tool thất bại"
+   "failed": "Gọi tool thất bại",
+   "srsOutline": "Đã đọc mục lục SRS",
+   "srsSection": "Đã đọc SRS · {title}",
+   "rewrite": "Đã soạn bản viết lại",
+   "diagram": "Đã tạo sơ đồ · {title}",
+   "diagramPending": "Sơ đồ vẫn đang được tạo…"
+  },
+  "rewrite": {
+   "title": "Đề xuất viết lại",
+   "scopeSection": "Mục: {title}",
+   "scopeSelection": "Đoạn đã chọn",
+   "scopePassage": "Đoạn trích",
+   "diff": "Thay đổi",
+   "before": "Trước",
+   "after": "Sau",
+   "apply": "Áp dụng",
+   "applyAnyway": "Vẫn áp dụng",
+   "applied": "Đã áp dụng",
+   "appliedToast": "Đã áp dụng vào editor — bấm Lưu để giữ lại",
+   "applyFailed": "Không thể áp dụng bản viết lại",
+   "notFound": "Đoạn gốc không còn trong tài liệu",
+   "missingIds": "Làm mất mã yêu cầu: {ids}"
   },
   "error": {
    "stream": "Agent dừng đột ngột.",

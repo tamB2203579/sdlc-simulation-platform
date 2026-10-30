@@ -159,7 +159,8 @@
   "synthesisDesc": "Extracting domain entities, relations, and ontology mapping from document chunks.",
   "liveMeeting": "GraphRAG short/long-term memory updating in real time",
   "liveDone": "Some content is still processing — refresh the graph again in a little while",
-  "liveFailed": "{n} batch(es) of meeting content could not be written to the graph"
+  "liveFailed": "{n} batch(es) of meeting content could not be written to the graph",
+  "openInSrs": "Open in SRS"
  },
  "workspace": {
   "emptyHintCanBuild": "No graph yet — click “Build Graph” to extract the topology.",
@@ -362,7 +363,7 @@
   "graph": {
    "title": "Project knowledge graph",
    "subtitle": "Entity-relation topology",
-   "empty": "No knowledge graph has been built for this project yet."
+   "empty": "The project knowledge graph will appear here once project data has been analysed."
   },
   "chat": {
    "title": "Report agent",
@@ -387,7 +388,7 @@
    "cancel": "Cancel"
   },
   "report": {
-   "title": "Report",
+   "title": "SRS document",
    "viewAria": "Report view",
    "views": {
     "srs": "SRS editor",
@@ -398,7 +399,114 @@
    "diagramPlaceholder": "The diagram canvas lands here next.",
    "diagramHint": "Requirements, actors and flows will be drawn on this canvas.",
    "comingSoon": "Coming next",
-   "export": "Export"
+   "export": "Export",
+   "status": {
+    "loading": "Loading",
+    "idle": "Not started",
+    "generating": "Compiling",
+    "completed": "Completed",
+    "failed": "Failed"
+   },
+   "setup": {
+    "loading": "Loading the report…",
+    "title": "Choose an SRS template",
+    "description": "Pick the documentation standard for this run, then start the synthesis. Nothing is generated until you ask.",
+    "standardLabel": "SRS standard",
+    "chapterCount": "{count} chapters",
+    "standards": {
+     "nasa": {
+      "name": "NASA",
+      "description": "Formal numbered requirements with verification and traceability — the usual choice for regulated work."
+     },
+     "ieee": {
+      "name": "IEEE",
+      "description": "IEEE 830-style structure: scope, references, interfaces, functional and non-functional requirements."
+     },
+     "agile": {
+      "name": "Agile",
+      "description": "User stories with acceptance criteria grouped by epic — lighter and easier to iterate on."
+     }
+    },
+    "start": "Start SRS synthesis",
+    "starting": "Starting…",
+    "hint": "Compilation runs in the background; chapters appear here as they are written.",
+    "regenerateTitle": "Compile again?",
+    "regenerateDescription": "Choose the standard for the new document.",
+    "regenerate": "Regenerate",
+    "regenerateWarning": "Each template has its own report. Compiling a template that already exists replaces its text and keeps the previous text as an earlier version; other templates are not touched.",
+    "meetingNotFinished": "The requirements meeting has not finished yet, so there is nothing to compile.",
+    "loadError": "The report could not be loaded.",
+    "retry": "Retry",
+    "cancel": "Cancel",
+    "discardUnsaved": "You have unsaved changes in the editor. Regenerate anyway? Saved versions of the current report are kept."
+   },
+   "outline": {
+    "title": "Outline",
+    "empty": "Sections appear as the compiler writes them."
+   },
+   "editor": {
+    "preview": "Preview",
+    "edit": "Edit",
+    "viewAria": "Editor view",
+    "saving": "Saving…",
+    "saved": "Saved",
+    "dirty": "Unsaved changes",
+    "saveError": "Save failed",
+    "conflictShort": "Conflict",
+    "conflict": "Someone else saved a newer version of this document.",
+    "reload": "Load latest",
+    "keepMine": "Keep mine",
+    "save": "Save",
+    "saveHint": "Save as a new version (Ctrl+S)"
+   },
+   "versions": {
+    "title": "Version history",
+    "loading": "Loading versions…",
+    "empty": "No saved versions yet.",
+    "current": "current",
+    "source": {
+     "compiled": "Compiled",
+     "edited": "Edited"
+    },
+    "discardConfirm": "Your unsaved changes will be lost. Open this version anyway?",
+    "openFailed": "That version could not be opened.",
+    "openedBanner": "Showing v{opened} in the editor. Save to make it the newest version after v{current}.",
+    "backToCurrent": "Back to current"
+   },
+   "templates": {
+    "title": "SRS templates",
+    "notCompiled": "Not compiled yet",
+    "compile": "Compile",
+    "discardConfirm": "Your unsaved changes will be lost. Open this template anyway?",
+    "openFailed": "That template could not be opened."
+   },
+   "stream": {
+    "writing": "Writing…",
+    "scrollToBottom": "Jump to latest"
+   },
+   "selection": {
+    "aria": "Actions for the selected text",
+    "ask": "Explain",
+    "rewrite": "Proofread",
+    "verify": "Verify",
+    "prompt": {
+     "ask": "Explain this passage and say what it is based on.",
+     "rewrite": "Rewrite this passage so it is clearer and testable, without adding facts the sources do not support.",
+     "verify": "Verify this passage against the meeting record and the knowledge graph."
+    },
+    "inputPlaceholder": "Edit with AI...",
+    "submit": "Submit"
+   },
+   "sync": {
+    "noGraphNodes": "This requirement is not grounded in any graph node.",
+    "noRequirement": "No requirement in the compiled SRS references this node.",
+    "chooserTitle": "Open which requirement?",
+    "chooserClose": "Close"
+   },
+   "collapseGraph": "Hide the knowledge graph",
+   "expandGraph": "Show the knowledge graph",
+   "collapseReport": "Hide the SRS editor",
+   "expandReport": "Show the SRS editor"
   },
   "diagrams": {
    "noReport": "Generate the SRS first to create diagrams.",
@@ -442,7 +550,28 @@
    "overview": "Loaded project overview",
    "generic": "Used {name}",
    "running": "Running…",
-   "failed": "Tool call failed"
+   "failed": "Tool call failed",
+   "srsOutline": "Read the SRS outline",
+   "srsSection": "Read SRS · {title}",
+   "rewrite": "Prepared a rewrite",
+   "diagram": "Generated diagram · {title}",
+   "diagramPending": "Diagram still generating…"
+  },
+  "rewrite": {
+   "title": "Rewrite proposal",
+   "scopeSection": "Section: {title}",
+   "scopeSelection": "Selected passage",
+   "scopePassage": "Quoted passage",
+   "diff": "Changes",
+   "before": "Before",
+   "after": "After",
+   "apply": "Apply",
+   "applyAnyway": "Apply anyway",
+   "applied": "Applied",
+   "appliedToast": "Applied to the editor — click Save to keep it",
+   "applyFailed": "The rewrite could not be applied",
+   "notFound": "The original passage is no longer in the document",
+   "missingIds": "Drops requirement ids: {ids}"
   },
   "error": {
    "stream": "The agent stopped unexpectedly.",
