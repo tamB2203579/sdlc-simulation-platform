@@ -15,7 +15,7 @@ from typing import Any, Callable, List, Optional
 from app.models.project_model import ProjectManager
 from app.models.report_model import ReportManager, ReportStatus
 from app.models.simulation_model import SimulationManager
-from app.services.report.identifiers import assign_srs_ids, build_rtm, domain_slug
+from app.services.report.identifiers import assign_srs_ids, build_rtm, derive_domain
 from app.services.report.templates import RenderContext, get_template
 from app.services.requirements import RequirementNormalizer
 from app.utils.json_store import write_json_atomic
@@ -118,7 +118,7 @@ def generate_and_save_report(
 
         # 2. Assign SRS ids + RTM (deterministic).
         report("Assigning requirement identifiers...", 20)
-        domain = domain_slug(project_name)
+        domain = derive_domain(project_name, req_set.project.summary)
         requirements = assign_srs_ids(req_set, domain)
         rtm = build_rtm(requirements)
         open_items = [oi.to_dict() for oi in req_set.open_items]
