@@ -13,6 +13,7 @@
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+import type { MarkdownTextProps } from "@/components/step4/types";
 import { cn } from "@/lib/utils";
 
 const MARKDOWN_STYLES = [
@@ -37,7 +38,7 @@ const MARKDOWN_STYLES = [
   "[&_hr]:border-border/70",
 ].join(" ");
 
-export function MarkdownText({ text, className }: { text: string; className?: string }) {
+export function MarkdownText({ text, className }: MarkdownTextProps) {
   return (
     <div className={cn(MARKDOWN_STYLES, className)}>
       <Markdown remarkPlugins={[remarkGfm]}>{text}</Markdown>
