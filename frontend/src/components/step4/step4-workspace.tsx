@@ -6,19 +6,29 @@
  * Three independent panes:
  *   left   knowledge graph (read-only)
  *   centre report agent chat (streaming, read-only tools)
- *   right  SRS editor frame with a switch to the diagram canvas
+ *   right  SRS editor with a switch to the diagram canvas
  *
  * On `xl` and wider all three are side by side; below that the topbar switch
  * shows one pane at a time instead of stacking them vertically. Switching a
  * pane animates the widths (same easing as the Steps 1–3 track), so picking the
  * middle pane slides both neighbours outward and picking an edge pane expands
- * it across the row.
+ * it across the row. Either outer pane can also be collapsed to give the
+ * editor (or the agent) the whole row.
+ *
+ * The panes share one SRS document through `SrsSyncProvider`, which is also
+ * what drives the compile status in the header.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { Columns3, FileText, MessageSquare, Share2, type LucideIcon } from "lucide-react";
+import {
+  Columns3,
+  FileText,
+  MessageSquare,
+  Share2,
+  type LucideIcon,
+} from "lucide-react";
 
 import { getGraphData } from "@/api/graph";
 import { getProject } from "@/api/projects";
@@ -28,6 +38,12 @@ import type { GraphData } from "@/components/graph";
 import { KnowledgePane } from "@/components/step4/knowledge-pane";
 import { ReportChatPane } from "@/components/step4/report-chat-pane";
 import { ReportPane } from "@/components/step4/report-pane";
+import { SrsSyncProvider, useSrsSync } from "@/components/step4/srs-sync-context";
+import type {
+  Step4Pane,
+  Step4View,
+  Step4WorkspaceProps,
+} from "@/components/step4/types";
 import { APP_NAME } from "@/lib/constants";
 import { mapGraphData } from "@/lib/graph-data";
 import { useT } from "@/lib/i18n";
@@ -36,9 +52,6 @@ import { cn } from "@/lib/utils";
 
 const EMPTY_GRAPH: GraphData = { nodes: [], links: [] };
 
-type Step4View = "split" | "graph" | "chat" | "report";
-type Step4Pane = "graph" | "chat" | "report";
-
 const VIEWS: { id: Step4View; Icon: LucideIcon }[] = [
   { id: "split", Icon: Columns3 },
   { id: "graph", Icon: Share2 },
@@ -46,22 +59,30 @@ const VIEWS: { id: Step4View; Icon: LucideIcon }[] = [
   { id: "report", Icon: FileText },
 ];
 
-/** Split-view proportions; a focused pane animates to full width. */
+/** Split-view proportions; the middle pane absorbs the space freed by a collapse. */
 const SPLIT_WIDTH: Record<Step4Pane, string> = {
-  graph: "xl:w-[26%]",
-  chat: "xl:w-[40%]",
-  report: "xl:w-[34%]",
+  graph: "xl:w-[30%]",
+  chat: "xl:w-[30%]",
+  report: "xl:w-[40%]",
 };
 
-interface Step4WorkspaceProps {
-  simulationId: string;
-  initialProjectId?: string;
+export function Step4Workspace({ simulationId, initialProjectId }: Step4WorkspaceProps) {
+  return (
+    <SrsSyncProvider simulationId={simulationId}>
+      <Step4WorkspaceBody
+        simulationId={simulationId}
+        initialProjectId={initialProjectId}
+      />
+    </SrsSyncProvider>
+  );
 }
 
-export function Step4Workspace({ simulationId, initialProjectId }: Step4WorkspaceProps) {
+function Step4WorkspaceBody({ simulationId, initialProjectId }: Step4WorkspaceProps) {
   const { t } = useT();
+  const { focusRequest, clauseRequest, setGraphNodes } = useSrsSync();
 
   const [view, setView] = useState<Step4View>("split");
+  const [collapsed, setCollapsed] = useState({ graph: false, report: false });
   const [projectId, setProjectId] = useState(initialProjectId ?? "");
   const [graphId, setGraphId] = useState("");
   const [graph, setGraph] = useState<GraphData>(EMPTY_GRAPH);
@@ -113,45 +134,86 @@ export function Step4Workspace({ simulationId, initialProjectId }: Step4Workspac
 
       try {
         const data = await getGraphData(resolvedProjectId);
-        if (mountedRef.current) setGraph(mapGraphData(data));
+        if (mountedRef.current) {
+          const mapped = mapGraphData(data);
+          setGraph(mapped);
+          setGraphNodes(mapped.nodes);
+        }
       } catch {
         // Built but unreadable, or never built: show the empty state, not a spinner.
-        if (mountedRef.current) setGraph(EMPTY_GRAPH);
+        if (mountedRef.current) {
+          setGraph(EMPTY_GRAPH);
+          setGraphNodes([]);
+        }
       } finally {
         if (mountedRef.current) setGraphLoading(false);
       }
     })();
-  }, [initialProjectId, simulationId]);
+  }, [initialProjectId, setGraphNodes, simulationId]);
 
   const refreshGraph = useCallback(async () => {
     if (!projectId) return;
     try {
       const data = await getGraphData(projectId);
-      if (mountedRef.current) setGraph(mapGraphData(data));
+      if (mountedRef.current) {
+        const mapped = mapGraphData(data);
+        setGraph(mapped);
+        setGraphNodes(mapped.nodes);
+      }
     } catch {
       /* keep the current graph on failure */
     }
-  }, [projectId]);
+  }, [projectId, setGraphNodes]);
+
+  // A cross-pane jump must be visible: reopen the pane it targets.
+  useEffect(() => {
+    if (focusRequest.nonce > 0) {
+      setCollapsed((current) => (current.graph ? { ...current, graph: false } : current));
+      setView((current) => (current === "chat" || current === "report" ? "split" : current));
+    }
+  }, [focusRequest.nonce]);
+
+  useEffect(() => {
+    if (!clauseRequest) return;
+    setCollapsed((current) => (current.report ? { ...current, report: false } : current));
+    setView((current) => (current === "chat" || current === "graph" ? "split" : current));
+  }, [clauseRequest]);
+
+  const showPane = (pane: Step4Pane) => {
+    if (pane === "graph" && collapsed.graph) {
+      setCollapsed((current) => ({ ...current, graph: false }));
+    }
+    if (pane === "report" && collapsed.report) {
+      setCollapsed((current) => ({ ...current, report: false }));
+    }
+    setView(pane);
+  };
 
   const paneClass = (pane: Step4Pane): string => {
     const split = view === "split";
     const active = split || view === pane;
     // Below xl there is no room for three panes: split shows the chat alone.
     const shownBeneathXl = split ? pane === "chat" : active;
+    const isCollapsed = pane === "graph" ? collapsed.graph : pane === "report" ? collapsed.report : false;
+    const chatAbsorbs = split && pane === "chat" && (collapsed.graph || collapsed.report);
 
     return cn(
       "min-w-0 overflow-hidden transition-[width,opacity] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none",
       shownBeneathXl ? "flex w-full" : "hidden",
       // Kept in the flex row at xl so the widths can interpolate.
       "xl:flex",
-      split ? SPLIT_WIDTH[pane] : active ? "xl:w-full" : "xl:w-0",
-      active ? "xl:opacity-100" : "xl:pointer-events-none xl:opacity-0",
+      !split && !active && "xl:w-0 xl:pointer-events-none xl:opacity-0",
+      !split && active && "xl:w-full",
+      split && isCollapsed && "xl:w-0 xl:pointer-events-none xl:opacity-0",
+      split && !isCollapsed && chatAbsorbs && "xl:flex-1 xl:w-auto",
+      split && !isCollapsed && !chatAbsorbs && SPLIT_WIDTH[pane],
+      active && !isCollapsed ? "xl:opacity-100" : "xl:opacity-0 xl:pointer-events-none",
     );
   };
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background">
-      <header className="flex h-16 shrink-0 items-center gap-4 border-b border-border/70 bg-card/85 px-6 backdrop-blur">
+      <header className="relative z-40 flex h-16 shrink-0 items-center gap-4 border-b border-border/70 bg-card/85 px-6 backdrop-blur">
         {/* Brand + phase identity (left) */}
         <div className="flex min-w-0 flex-1 items-center gap-3">
           <Link href="/" className="flex shrink-0 items-center gap-2">
@@ -192,7 +254,9 @@ export function Step4Workspace({ simulationId, initialProjectId }: Step4Workspac
                 type="button"
                 role="tab"
                 aria-selected={active}
-                onClick={() => setView(id)}
+                onClick={() =>
+                  id === "split" ? setView("split") : showPane(id as Step4Pane)
+                }
                 title={t(`step4.panes.${id}`)}
                 className={cn(
                   "inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-all duration-200 active:scale-95",
@@ -236,7 +300,6 @@ export function Step4Workspace({ simulationId, initialProjectId }: Step4Workspac
           inert={view !== "split" && view !== "chat"}
         />
         <ReportPane
-          simulationId={simulationId}
           className={paneClass("report")}
           inert={view !== "split" && view !== "report"}
         />
