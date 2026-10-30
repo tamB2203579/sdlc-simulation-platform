@@ -565,3 +565,184 @@ def test_normalizer_records_open_items_for_ungrounded_nested_values():
     assert any("Interface dropped" in oi.text for oi in open_items)
     assert all(oi.kind == "TBD" for oi in open_items)
 
+
+
+# ---- S3-08: language anchor, titles, selective graph links, hybrid dedup ----
+
+from app.services.requirements.normalizer import (  # noqa: E402
+    _clean_title,
+    _entity_matches_statement,
+    _remap_ids,
+    _remap_open_items,
+)
+
+
+class _DedupLLM:
+    """Fake client: answers only the dedup call and records it."""
+
+    def __init__(self, groups=None, fail: bool = False):
+        self.groups = groups or []
+        self.fail = fail
+        self.calls = []
+
+    def chat_json_with_retry(self, messages, json_schema=None, schema_name="", **kwargs):
+        self.calls.append({"messages": messages, "schema_name": schema_name, "schema": json_schema})
+        if self.fail:
+            raise RuntimeError("dedup provider down")
+        return {"groups": self.groups}
+
+
+def _dedup_item(item_id: str, thread_id: str, statement: str, kind: str = "constraint", **fields) -> CanonicalItem:
+    return CanonicalItem(id=item_id, thread_id=thread_id, status="specified", kind=kind,
+                         statement=statement, **fields)
+
+
+def test_normalizer_schema_requires_title_and_clean_title_never_adds_ellipsis():
+    schema = thread_normalizer_schema()
+    assert "title" in schema["properties"]["items"]["items"]["required"]
+    assert _clean_title("  Nearby court search.  ", "x") == "Nearby court search"
+    fallback = _clean_title("", "allow players to book a court by the hour at night")
+    assert "…" not in fallback and len(fallback.split()) <= 6
+
+
+def test_thread_prompt_pins_language_and_forbids_notification_fragmentation():
+    proposal = _make_utterance(1, "Alice", "Customer", SrsAction.PROPOSE_REQUIREMENT,
+                               "Khách hàng muốn tìm sân trống gần đây", 1)
+    thread = RequirementThread(post_id=1, proposal=proposal, replies=[])
+    mock_llm = MagicMock()
+    mock_llm.chat_json_with_retry.return_value = {"items": []}
+
+    _, items, _, stats = RequirementNormalizer(llm_client=mock_llm)._normalize_thread(thread)
+
+    system = mock_llm.chat_json_with_retry.call_args.kwargs["messages"][0]["content"]
+    assert "Vietnamese" in system
+    assert "acceptance_criteria or exception_flows" in system
+    assert "bare predicate" in system
+    assert stats["fallbacks"] == 1
+    assert items[0].title and len(items[0].title.split()) <= 6 and "…" not in items[0].title
+
+
+def test_entity_filter_links_only_real_name_overlap():
+    statement = "Khách hàng chọn sân tennis theo khung giờ"
+    assert _entity_matches_statement({"name": "TennisCourt", "summary": "A standard tennis court"}, statement)
+    assert not _entity_matches_statement(
+        {"name": "Nguyen Anh", "summary": "Nguyen Anh is a customer looking for courts"}, statement
+    )
+    assert not _entity_matches_statement(
+        {"name": "Requirement #1", "summary": "Requirement #1 proposed by the customer"}, statement
+    )
+
+
+def test_dedup_lexical_merges_restatements_and_unions_evidence():
+    normalizer = RequirementNormalizer(dedup_llm=False)
+    items = [
+        _dedup_item("REQ-1.1", "T-1", "The system shall respond to search queries within 2 seconds.",
+                    kind="quality", source_rowids=[10]),
+        _dedup_item("REQ-2.1", "T-2", "The system must respond to search queries within 2 seconds.",
+                    kind="quality", source_rowids=[20]),
+    ]
+
+    survivors, remap, stats = normalizer._dedup(items, "en")
+
+    assert len(survivors) == 1 and remap == {"REQ-2.1": "REQ-1.1"}
+    assert survivors[0].source_rowids == [10, 20]
+    assert survivors[0].related_thread_ids == ["T-2"]
+    assert stats["dedup_lexical_merged"] == 1
+
+
+def test_dedup_merges_same_regulation_restatements_including_unicode_hyphen():
+    """Two threads restating one PCI-DSS rule merge even when the statement wording differs."""
+    from app.services.requirements.normalizer import _standards
+
+    assert _standards("tuân thủ PCI‑DSS và mã hoá AES‑256") == frozenset({"pci-dss", "aes-256"})
+
+    normalizer = RequirementNormalizer(dedup_llm=False)
+    items = [
+        _dedup_item(
+            "REQ-3.9", "T-3",
+            "tất cả các tích hợp cổng thanh toán phải tuân chuẩn PCI‑DSS và không lưu trữ dữ liệu thẻ trên server",
+            source_rowids=[1],
+        ),
+        _dedup_item(
+            "REQ-4.13", "T-4",
+            "tất cả giao dịch thanh toán phải tuân thủ chuẩn PCI‑DSS; dữ liệu thẻ không được lưu trên server "
+            "và phải mã hoá khi truyền",
+            source_rowids=[2],
+        ),
+    ]
+
+    survivors, remap, stats = normalizer._dedup(items, "vi")
+
+    assert len(survivors) == 1 and stats["dedup_lexical_merged"] == 1
+    assert survivors[0].source_rowids == [1, 2] and survivors[0].related_thread_ids == ["T-4"]
+
+
+def test_dedup_keeps_scope_divergent_encryption_requirements():
+    """'all personal data at rest' and 'offline booking records' are different scopes and stay apart."""
+    normalizer = RequirementNormalizer(dedup_llm=False)
+    items = [
+        _dedup_item("REQ-1.1", "T-4", "The system shall encrypt all personal data at rest with AES-256.",
+                    source_rowids=[1]),
+        _dedup_item("REQ-5.1", "T-5", "The system shall encrypt offline booking records with AES-256.",
+                    source_rowids=[2]),
+    ]
+
+    survivors, remap, stats = normalizer._dedup(items, "en")
+
+    assert len(survivors) == 2 and not remap
+    assert stats["dedup_lexical_merged"] == 0
+
+
+def test_dedup_llm_merges_cross_language_pci_restatement():
+    llm = _DedupLLM([{"ids": [0, 1], "reason": "same PCI-DSS obligation"}])
+    normalizer = RequirementNormalizer(llm_client=llm)
+    items = [
+        _dedup_item("REQ-1.1", "T-3", "Hệ thống phải tuân thủ tiêu chuẩn PCI-DSS đối với dữ liệu thẻ.",
+                    title="Tuân thủ PCI-DSS", source_rowids=[1]),
+        _dedup_item("REQ-4.1", "T-4", "The system must comply with PCI-DSS for cardholder data.",
+                    title="PCI-DSS compliance", source_rowids=[2]),
+    ]
+
+    survivors, remap, stats = normalizer._dedup(items, "en")
+
+    assert llm.calls and llm.calls[0]["schema_name"] == "requirement_dedup"
+    assert len(survivors) == 1 and stats["dedup_llm_merged"] == 1
+    assert survivors[0].statement == "The system must comply with PCI-DSS for cardholder data."
+    assert survivors[0].title == "PCI-DSS compliance"
+    assert survivors[0].source_rowids == [1, 2]
+    assert survivors[0].related_thread_ids == ["T-4"]
+
+
+def test_dedup_llm_rejects_scope_divergent_group():
+    llm = _DedupLLM([{"ids": [0, 1], "reason": "claims same encryption"}])
+    normalizer = RequirementNormalizer(llm_client=llm)
+    items = [
+        _dedup_item("REQ-1.1", "T-4", "The system shall encrypt all personal data at rest with AES-256."),
+        _dedup_item("REQ-5.1", "T-5", "The system shall encrypt offline booking records with AES-256."),
+    ]
+
+    survivors, remap, stats = normalizer._dedup(items, "en")
+
+    assert len(survivors) == 2 and not remap
+    assert stats["dedup_llm_merged"] == 0 and stats["dedup_llm_skipped"] is False
+
+
+def test_dedup_llm_failure_keeps_lexical_result():
+    normalizer = RequirementNormalizer(llm_client=_DedupLLM(fail=True))
+    items = [
+        _dedup_item("REQ-1.1", "T-3", "Hệ thống phải tuân thủ PCI-DSS đối với dữ liệu thẻ."),
+        _dedup_item("REQ-4.1", "T-4", "The system must comply with PCI-DSS for cardholder data."),
+    ]
+
+    survivors, remap, stats = normalizer._dedup(items, "en")
+
+    assert len(survivors) == 2 and not remap
+    assert stats["dedup_llm_merged"] == 0 and stats["dedup_llm_skipped"] is True
+
+
+def test_dedup_remaps_open_items_and_thread_item_ids():
+    remap = {"REQ-2.1": "REQ-1.1"}
+    open_item = OpenItem(id="OI-1", kind="TBD", text="threshold", item_id="REQ-2.1")
+
+    assert _remap_open_items([open_item], remap)[0].item_id == "REQ-1.1"
+    assert _remap_ids(["REQ-2.1", "REQ-1.1", "REQ-2.1"], remap) == ["REQ-1.1"]

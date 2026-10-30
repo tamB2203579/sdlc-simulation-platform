@@ -44,6 +44,8 @@ class CanonicalItem:
     status: str  # confirmed | specified | open
     kind: str  # functional | quality | constraint | interface | data
     statement: str
+    title: str = ""  # 3-6 word capability name for the SRS heading
+    related_thread_ids: List[str] = field(default_factory=list)  # threads merged into this item
     categories: List[str] = field(default_factory=list)
     rationale: str = ""
     actors: List[str] = field(default_factory=list)
@@ -200,6 +202,7 @@ def thread_normalizer_schema() -> Dict[str, Any]:
                     "type": "object",
                     "additionalProperties": False,
                     "required": [
+                        "title",
                         "kind",
                         "statement",
                         "categories",
@@ -217,6 +220,13 @@ def thread_normalizer_schema() -> Dict[str, Any]:
                         "source_rowids",
                     ],
                     "properties": {
+                        "title": {
+                            "type": "string",
+                            "description": (
+                                "3-6 word noun phrase naming the capability (e.g. 'Nearby court search'), "
+                                "in the thread language, no 'shall/phải', no id, no trailing punctuation."
+                            ),
+                        },
                         "kind": {
                             "type": "string",
                             "enum": ["functional", "quality", "constraint", "interface", "data"],
