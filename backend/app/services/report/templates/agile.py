@@ -13,6 +13,7 @@ from app.services.report.templates.base import (
     Section,
     SrsTemplate,
     by_kind,
+    clean_product_summary,
     llm_narrative,
     open_items_md,
     project_grounding,
@@ -23,9 +24,8 @@ from app.services.report.templates.base import (
 
 
 def _product_overview(ctx: RenderContext) -> str:
-    fallback = (
-        f"{ctx.project_name}: {ctx.project.get('summary') or 'product vision derived from the requirements below.'}"
-    )
+    desc = clean_product_summary(ctx.project.get("summary") or "")
+    fallback = f"{ctx.project_name}: {desc or 'product vision derived from the requirements below.'}"
     return llm_narrative(
         ctx,
         "Write a short Product Overview for an Agile backlog: the product vision and the stakeholders "

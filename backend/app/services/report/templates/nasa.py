@@ -15,6 +15,7 @@ from app.services.report.templates.base import (
     Section,
     SrsTemplate,
     by_kind,
+    clean_product_summary,
     curated_glossary,
     labels,
     llm_narrative,
@@ -27,34 +28,37 @@ from app.services.report.templates.base import (
 
 
 def _introduction(ctx: RenderContext) -> str:
+    lb = labels(ctx.lang)
     docs = ", ".join(ctx.project.get("source_documents") or []) or "N/A"
-    fallback = (
-        f"This Software Requirements Specification defines the requirements for {ctx.project_name}. "
-        f"{ctx.project.get('summary') or ''}".strip()
-    )
+    desc = clean_product_summary(ctx.project.get("summary") or "")
+    if ctx.lang == "vi":
+        fallback = f"Tài liệu này đặc tả các yêu cầu phần mềm cho {ctx.project_name}. {desc}".strip()
+    else:
+        fallback = f"This document specifies the software requirements for {ctx.project_name}. {desc}".strip()
     prose = llm_narrative(
         ctx,
-        "Write a concise Introduction (one short paragraph): the purpose of this SRS and the scope of "
-        "the system. State what the system is for; do not restate the brief verbatim or list every term.",
+        "Write a concise Introduction (one short paragraph): the purpose of this document and the scope of "
+        "the product. State what the product is for; do not restate the brief verbatim or list every term.",
         project_grounding(ctx),
         fallback,
     )
-    out = [prose, "", f"**Reference documents:** {docs}"]
+    out = [prose, "", f"**{lb['refDocs']}:** {docs}"]
     gloss = curated_glossary(ctx.project)
     if gloss:
-        out += ["", "### Definitions & Key Terms", *gloss]
+        out += ["", f"### {lb['definitions']}", *gloss]
     return "\n".join(out)
 
 
 def _system_overview(ctx: RenderContext) -> str:
-    fallback = (
-        f"{ctx.project_name} supports the stakeholders listed below. "
-        "Major components and interfaces are derived from the requirements that follow."
-    )
+    desc = clean_product_summary(ctx.project.get("summary") or "")
+    if ctx.lang == "vi":
+        fallback = f"{ctx.project_name} phục vụ các bên liên quan nêu trên. {desc}".strip()
+    else:
+        fallback = f"{ctx.project_name} serves the stakeholders listed above. {desc}".strip()
     return llm_narrative(
         ctx,
-        "Write the System Overview: product purpose and goals, background (users, assumptions, "
-        "constraints, dependencies), and the major components and their interfaces.",
+        "Write the System Overview: product purpose and goals, its users, and the major capabilities and "
+        "external interfaces, based on the capabilities listed in the grounding.",
         project_grounding(ctx),
         fallback,
     )

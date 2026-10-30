@@ -157,14 +157,32 @@ class Section:
 
 # --------------------------- narrative (LLM) ---------------------------
 
+# Sentences about how the document was produced, not about the product — stripped from the grounding.
+_META_SENTENCE = re.compile(
+    r"(simulat|workshop|ontolog|knowledge graph|\bSRS\b|requirements?[ -]analysis|produce a complete|"
+    r"fallback type|entity[- ]relation|edge definition|the agent|this document)",
+    re.IGNORECASE,
+)
+
+
+def clean_product_summary(summary: str) -> str:
+    """Drop meta sentences (about the workshop/ontology/document) so only product description remains."""
+    sentences = re.split(r"(?<=[.!?])\s+", summary or "")
+    kept = [s.strip() for s in sentences if s.strip() and not _META_SENTENCE.search(s)]
+    return " ".join(kept).strip()
+
+
 def llm_narrative(ctx: RenderContext, instruction: str, grounding: str, fallback: str) -> str:
     """One or two grounded paragraphs of prose; falls back to `fallback` if the LLM is unavailable."""
     if ctx.llm is None:
         return fallback
+    lang_name = "Vietnamese" if ctx.lang == "vi" else "English"
     system = (
-        "You write one section of a Software Requirements Specification. Use only the grounding provided; "
-        "do not invent facts, figures, laws or product names. Write plain prose with no Markdown headings, "
-        "in the language of the grounding. Be concise and factual."
+        "You write one section of a Software Requirements Specification about a software product. "
+        "Use only the grounding provided; do not invent facts, figures, laws or product names. "
+        "Describe the product and its purpose. Do NOT mention the requirements workshop, the simulation, the "
+        "meeting, the ontology, the knowledge graph, any prompt, or how this document was produced. "
+        f"Write plain prose with no Markdown headings, in {lang_name}. Be concise and factual."
     )
     user = f"{instruction}\n\n# Grounding\n{grounding}"
     try:
@@ -181,26 +199,22 @@ def llm_narrative(ctx: RenderContext, instruction: str, grounding: str, fallback
 # --------------------------- grounding text ---------------------------
 
 def project_grounding(ctx: RenderContext) -> str:
-    """Compact grounding block describing the project, stakeholders and requirement coverage."""
+    """Product-focused grounding: a cleaned description, stakeholders and the real capabilities.
+
+    It deliberately omits the raw brief's meta text, the ontology and the glossary so the narrative does
+    not parrot "simulate a workshop", ontology descriptions or participant names.
+    """
     p = ctx.project
     stakeholders = "; ".join(
         f"{s.get('name') or s.get('role')} ({s.get('role')})" for s in (p.get("stakeholders") or [])
     )
-    kinds: Dict[str, int] = {}
-    for r in ctx.requirements:
-        kinds[r["kind"]] = kinds.get(r["kind"], 0) + 1
-    coverage = ", ".join(f"{n} {k}" for k, n in kinds.items()) or "no requirements"
-    glossary = "; ".join(
-        f"{g.get('name')}: {truncate(str(g.get('summary') or ''), 80)}"
-        for g in (p.get("glossary") or [])[:10] if g.get("name")
-    )
+    capabilities = [truncate(r.get("statement", ""), 120) for r in ctx.requirements[:8] if r.get("statement")]
+    caps_text = "\n".join(f"- {c}" for c in capabilities) or "N/A"
     return (
-        f"Project: {ctx.project_name}\n"
-        f"Summary: {p.get('summary') or 'N/A'}\n"
+        f"Product name: {ctx.project_name}\n"
+        f"Product description: {clean_product_summary(p.get('summary') or '') or 'N/A'}\n"
         f"Stakeholders: {stakeholders or 'N/A'}\n"
-        f"Source documents: {', '.join(p.get('source_documents') or []) or 'N/A'}\n"
-        f"Requirement coverage: {coverage}\n"
-        f"Domain glossary: {glossary or 'N/A'}"
+        f"Key capabilities (from the requirements):\n{caps_text}"
     )
 
 
