@@ -29,7 +29,7 @@ interface WorkspaceTopbarProps {
 export function WorkspaceTopbar({ view, onViewChange }: WorkspaceTopbarProps) {
   const { t } = useT();
   return (
-    <header className="sticky top-0 z-20 w-full border-b border-border/70 bg-card/85 backdrop-blur">
+    <header className="sticky top-0 z-40 w-full border-b border-border/70 bg-card/85 backdrop-blur">
       <div className="flex h-16 w-full items-center justify-between gap-4 px-6">
         {/* Brand (left) */}
         <div className="flex flex-1 items-center justify-start">
