@@ -16,6 +16,8 @@ export const AGENT_LIMITS = {
   /** Character budget per tool result (context stays predictable). */
   toolOutputChars: {
     graph: 6_000,
+    insight: 9_000,
+    panorama: 9_000,
     transcript: 8_000,
     requirements: 6_000,
     overview: 4_000,
