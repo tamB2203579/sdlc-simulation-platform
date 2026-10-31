@@ -41,11 +41,6 @@ class Config:
     SIMULATION_MIN_ROUNDS = int(os.environ.get('SIMULATION_MIN_ROUNDS', '5'))
     SIMULATION_MAX_ROUNDS = int(os.environ.get('SIMULATION_MAX_ROUNDS', '20'))
 
-    # Report agent settings
-    REPORT_AGENT_MAX_TOOL_CALLS = int(os.environ.get('REPORT_AGENT_MAX_TOOL_CALLS', '5'))
-    REPORT_AGENT_MAX_REFLECTION_ROUNDS = int(os.environ.get('REPORT_AGENT_MAX_REFLECTION_ROUNDS', '2'))
-    REPORT_AGENT_TEMPERATURE = float(os.environ.get('REPORT_AGENT_TEMPERATURE', '0.5'))
-
     @classmethod
     def validate(cls) -> list[str]:
         """Validate required configuration and return a list of error messages."""

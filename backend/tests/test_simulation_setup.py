@@ -881,12 +881,11 @@ def _kill_fakes_on_terminate(monkeypatch, *processes):
 
 
 def test_pid_alive_tells_a_live_meeting_from_a_dead_or_reused_pid():
-    """A live pid is alive, a finished one is not, and on Windows a pid created after the run started is a reuse."""
+    """A live pid is alive, a finished one is not, and a pid created after the run started is a reuse."""
     assert simulation_runner._pid_alive(os.getpid())
     assert not simulation_runner._pid_alive(_dead_pid())
     assert not simulation_runner._pid_alive(None)
-    if os.name == "nt":
-        assert not simulation_runner._pid_alive(os.getpid(), started_at="2000-01-01T00:00:00+00:00")
+    assert not simulation_runner._pid_alive(os.getpid(), started_at="2000-01-01T00:00:00+00:00")
 
 
 def test_run_status_fails_a_run_whose_process_died(prepared_sim):
