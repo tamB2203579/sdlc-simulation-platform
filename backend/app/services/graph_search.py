@@ -32,7 +32,6 @@ MAX_SUB_QUERY_CHARS = 200
 MAX_MERGED_ENTITIES = 20
 MAX_MERGED_EDGES = 40
 MAX_QUERY_WORKERS = 3
-# Background passed to sub-query generation; enough to name the domain, short enough to stay cheap.
 MAX_CONTEXT_CHARS = 1000
 
 # Insight forge: edge endpoints are read as entities up to a cap, each with a few of its facts.
