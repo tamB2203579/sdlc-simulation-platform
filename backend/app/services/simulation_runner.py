@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import atexit
-import ctypes
 import logging
 import os
 import signal
@@ -11,8 +10,10 @@ import subprocess
 import sys
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Any, Callable, Dict, Optional
+
+import psutil
 
 from app.config import Config
 from app.models.simulation_model import SimulationManager, SimulationStatus
@@ -27,8 +28,7 @@ SHUTDOWN_WAIT_SECONDS = 5.0
 RESTART_WAIT_SECONDS = 15.0
 ENV_CLOSE_GRACE_SECONDS = 5.0
 CLOSE_ENV_TIMEOUT_SECONDS = 30.0
-# Held in a variable: the editor greys out a branch on os.name written in the condition itself as unreachable on this OS.
-IS_WINDOWS = os.name == "nt"
+PID_REUSE_TOLERANCE = timedelta(seconds=5)
 
 # Simulation statuses from which a (re)run may start.
 STARTABLE_STATUSES = frozenset({
@@ -64,22 +64,21 @@ def resolve_max_rounds(config: Dict[str, Any], custom_rounds: Any = None) -> int
     return custom_rounds
 
 
-def _process_options() -> Dict[str, Any]:
-    if IS_WINDOWS:
-        return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
-    return {"start_new_session": True}
-
-
 def _terminate_pid(pid: int) -> None:
     """Kill the process tree rooted at pid."""
     try:
-        if IS_WINDOWS:
-            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, check=False)
-        else:
-            # A negative pid signals the whole group; start_new_session made the meeting its leader. 9 is SIGKILL.
-            os.kill(-pid, 9)
-    except (OSError, ProcessLookupError) as error:
+        root = psutil.Process(pid)
+        tree = root.children(recursive=True) + [root]
+    except psutil.Error as error:
         logger.warning("Could not terminate meeting process %s: %s", pid, error)
+        return
+    for process in tree:
+        try:
+            process.kill()
+        except psutil.NoSuchProcess:
+            pass
+        except psutil.Error as error:
+            logger.warning("Could not terminate meeting process %s: %s", process.pid, error)
 
 
 def _terminate(process: subprocess.Popen) -> None:
@@ -88,49 +87,20 @@ def _terminate(process: subprocess.Popen) -> None:
         _terminate_pid(process.pid)
 
 
-def _windows_process_created_at(kernel32: Any, handle: Any) -> Optional[datetime]:
-    times = [ctypes.c_ulonglong() for _ in range(4)]
-    if not kernel32.GetProcessTimes(handle, *(ctypes.byref(t) for t in times)):
-        return None
-    # FILETIME counts 100ns intervals since 1601-01-01 UTC.
-    return datetime(1601, 1, 1, tzinfo=timezone.utc) + timedelta(microseconds=times[0].value // 10)
-
-
 def _pid_alive(pid: Optional[int], started_at: Optional[str] = None) -> bool:
     """Whether the OS still runs this pid as the meeting started at started_at, not a later reuse of the pid."""
     if not pid:
         return False
-    if not IS_WINDOWS:
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return False
-        except PermissionError:
-            return True
-        return True
-
-    from ctypes import wintypes
-
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel32.OpenProcess.restype = wintypes.HANDLE
-    kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
-    kernel32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
-    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
-    handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-    if not handle:
-        return False
     try:
-        code = wintypes.DWORD()
-        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)) or code.value != 259:  # STILL_ACTIVE
+        process = psutil.Process(pid)
+        if process.status() == psutil.STATUS_ZOMBIE:
             return False
-        if started_at:
-            created = _windows_process_created_at(kernel32, handle)
-            # The meeting records started_at after its process exists; a later process holds a reused pid.
-            if created is not None and created > datetime.fromisoformat(started_at) + timedelta(seconds=5):
-                return False
+        created = datetime.fromtimestamp(process.create_time()).astimezone()
+    except psutil.NoSuchProcess:
+        return False
+    except psutil.AccessDenied:
         return True
-    finally:
-        kernel32.CloseHandle(handle)
+    return not started_at or created <= datetime.fromisoformat(started_at) + PID_REUSE_TOLERANCE
 
 
 class SimulationRunner:
@@ -199,7 +169,7 @@ class SimulationRunner:
                     stdout=log_file,
                     stderr=subprocess.STDOUT,
                     env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"},
-                    **_process_options(),
+                    start_new_session=True,
                 )
             except Exception:
                 log_file.close()
@@ -397,12 +367,12 @@ class SimulationRunner:
 
     @classmethod
     def register_cleanup(cls) -> None:
-        """Run cleanup_all when the server exits: on SIGINT/SIGTERM, SIGBREAK (a closing Windows console), SIGHUP, and atexit."""
+        """Run cleanup_all when the server exits: on SIGINT, SIGTERM and SIGHUP where the OS has them, and atexit."""
         if cls._cleanup_registered:
             return
         cls._cleanup_registered = True
         atexit.register(cls.cleanup_all)
-        for name in ("SIGINT", "SIGTERM", "SIGBREAK", "SIGHUP"):
+        for name in ("SIGINT", "SIGTERM", "SIGHUP"):
             signum = getattr(signal, name, None)
             if signum is None:
                 continue
