@@ -58,12 +58,27 @@ const EMPTY_GRAPH: GraphData = { nodes: [], links: [] };
 /** Consecutive connection failures before the lost connection is shown. */
 const POLL_FAILURE_LIMIT = 3;
 
-/** Map a backend run phase onto a timeline phase; unknown values fall back to discovery. */
+const MEETING_PHASES: readonly MeetingPhase[] = [
+  "customer",
+  "ba",
+  "domain_expert",
+  "closing",
+  "closing_review",
+  "graph_ingestion",
+  "normalizing",
+];
+
+/** Map a backend run phase onto a timeline phase; before the first turn that is the Customer's. */
 function toMeetingPhase(raw: string | null | undefined): MeetingPhase {
-  const phase = raw?.toLowerCase();
-  return phase === "closing" || phase === "synthesis" || phase === "elaboration"
-    ? phase
-    : "discovery";
+  return MEETING_PHASES.find((phase) => phase === raw) ?? "customer";
+}
+
+/** The speaking turn of one utterance, from who spoke and whether the closing had begun. */
+function utterancePhase(role: string | null | undefined, closing?: boolean): MeetingPhase {
+  const speaker = role?.toLowerCase().replace(/[\s-]+/g, "_");
+  if (closing) return speaker === "customer" ? "closing_review" : "closing";
+  if (speaker === "ba" || speaker === "business_analyst") return "ba";
+  return speaker === "domain_expert" ? "domain_expert" : "customer";
 }
 
 function mapUtteranceToMeeting(
@@ -191,10 +206,10 @@ export function Step3Workspace({
     })();
   }, [appendLog, projectId, t]);
 
-  const refreshGraph = useCallback(async () => {
+  const refreshGraph = useCallback(async (fresh = false) => {
     if (!projectId) return;
     try {
-      const g = await getGraphData(projectId);
+      const g = await getGraphData(projectId, fresh);
       if (!mountedRef.current) return;
       setGraphData(mapGraphData(g));
     } catch {
@@ -229,7 +244,7 @@ export function Step3Workspace({
                 id: `seed-${idx + 1}`,
                 round_num: 0,
                 turn_num: idx + 1,
-                phase: "discovery",
+                phase: utterancePhase(rawRole),
                 agent_id: seed.poster_agent_id ?? 0,
                 agent_name: profile?.name || roleName,
                 agent_role: roleName,
@@ -362,7 +377,7 @@ export function Step3Workspace({
           if (finished) {
             setRerunnable(run.status === "stopped" || run.status === "failed");
             setGraphGap({ pending: run.graph_pending_episodes ?? 0, failed: run.graph_failed_batches ?? 0 });
-            refreshGraph();
+            refreshGraph(true);
           }
 
           if (run.current_round && run.current_round !== lastRoundRef.current) {
@@ -395,11 +410,7 @@ export function Step3Workspace({
             mapUtteranceToMeeting(
               u,
               u.round ?? (lastRoundRef.current || 1),
-              u.closing
-                ? "closing"
-                : u.round !== undefined
-                  ? "discovery"
-                  : toMeetingPhase(lastPhaseRef.current),
+              utterancePhase(u.role, u.closing),
             ),
           );
 
@@ -548,7 +559,7 @@ export function Step3Workspace({
       graph={graphData ?? EMPTY_GRAPH}
       legendTypes={entityTypes}
       colorForType={colorFn}
-      onRefreshGraph={refreshGraph}
+      onRefreshGraph={() => refreshGraph(true)}
       graphLiveHint={stats.is_running ? t("graphPanel.liveMeeting") : undefined}
       graphLiveDoneHint={
         graphGap?.pending

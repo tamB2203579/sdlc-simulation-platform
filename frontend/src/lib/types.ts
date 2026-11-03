@@ -39,6 +39,8 @@ export interface Project {
   created_at?: string;
   updated_at?: string;
   files?: { filename: string; size: number }[];
+  /** Only on the create response: uploads that could not be read. */
+  skipped_files?: { filename: string; reason: string }[];
   total_text_length?: number;
   ontology?: Ontology | null;
   analysis_summary?: string | null;
