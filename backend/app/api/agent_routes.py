@@ -110,7 +110,7 @@ def _string_list(data: Dict[str, Any], field: str) -> List[str]:
 
 
 def _resolve_graph_id(data: Dict[str, Any]) -> str:
-    """The simulation's or project's own graph; a graph_id from the body counts only when neither is given."""
+    """The simulation's or project's own graph; a bare graph_id is refused, since it could name any graph on the account."""
     simulation_id = str(data.get("simulation_id") or "").strip()
     if simulation_id:
         state = SimulationManager.get_simulation(simulation_id)
@@ -129,10 +129,7 @@ def _resolve_graph_id(data: Dict[str, Any]) -> str:
             raise LookupError(f"Project {project_id} has no knowledge graph")
         return project.graph_id
 
-    graph_id = str(data.get("graph_id") or "").strip()
-    if graph_id:
-        return graph_id
-    raise ValueError("graph_id is required")
+    raise ValueError("simulation_id or project_id is required")
 
 
 def _is_constraint_edge(edge: Dict[str, Any]) -> bool:

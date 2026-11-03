@@ -71,7 +71,8 @@ def generate_report():
     if standard not in VALID_STANDARDS:
         return jsonify({"success": False, "error": f"standard must be one of {list(VALID_STANDARDS)}"}), 400
 
-    graph_id = data.get("graph_id") or sim.graph_id
+    # Only the simulation's own graph: a graph_id from the body could point the report at another project.
+    graph_id = sim.graph_id
     with _compile_locks.get(f"{sim_id}:{standard}"):
         existing = ReportManager.by_simulation(sim_id, standard)
         if existing is not None and existing.status == ReportStatus.GENERATING and task_manager.is_active(
