@@ -113,10 +113,9 @@ export async function saveUserTurn(
   const collection = await threads();
   const now = new Date();
   await collection.updateOne(
-    { _id: threadId },
+    { _id: threadId, simulationId },
     {
       $set: {
-        simulationId,
         messages,
         messageCount: messages.length,
         updatedAt: now,
@@ -139,13 +138,12 @@ export async function appendAssistantTurn(
   // the conversation is replayed on the next visit.
   const stored: UIMessage = message.id ? message : { ...message, id: randomUUID() };
   await collection.updateOne(
-    { _id: threadId },
+    { _id: threadId, simulationId },
     {
       $push: { messages: stored },
       $inc: { messageCount: 1 },
       $set: { updatedAt: now },
       $setOnInsert: {
-        simulationId,
         title: "",
         createdAt: now,
       },

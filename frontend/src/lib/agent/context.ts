@@ -60,10 +60,16 @@ export type AgentContext = z.infer<typeof agentContextSchema>;
 /**
  * Request body of `POST /api/chat`.
  *
- * `messages` is a UI message array produced by `useChat`; its parts are
- * validated by the AI SDK when they are converted for the model, so here only
- * the envelope is checked (presence, count and the trusted `context`).
+ * `messages` is a UI message array produced by `useChat`; the content of its
+ * parts is validated by the AI SDK when they are converted for the model, so
+ * here only the envelope is checked (role, parts, count and the trusted `context`).
  */
+const chatMessageSchema = z.looseObject({
+  id: z.string(),
+  role: z.enum(["user", "assistant"]),
+  parts: z.array(z.looseObject({ type: z.string() })),
+});
+
 export const chatRequestSchema = z.object({
   /** Conversation key from the browser; absent means "stream without saving". */
   threadId: z
@@ -71,7 +77,7 @@ export const chatRequestSchema = z.object({
     .regex(CHAT_THREAD_ID_PATTERN, "Invalid chat id")
     .optional(),
   messages: z
-    .array(z.unknown())
+    .array(chatMessageSchema)
     .min(1, "At least one message is required")
     .max(AGENT_LIMITS.maxMessages, "Too many messages"),
   context: agentContextSchema,
