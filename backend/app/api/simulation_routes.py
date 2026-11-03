@@ -46,8 +46,9 @@ _EDITABLE_EVENT_KEYS = ("initial_posts", "hot_topics", "narrative_direction")
 def create_simulation():
     """Create a new simulation session bound to a project (and its graph).
 
-    Body: {"project_id": "proj_...", "graph_id": "optional"}.
-    Defaults graph_id to the project's graph_id when omitted.
+    Body: {"project_id": "proj_..."}.
+    The simulation always uses the project's own graph; a graph_id in the body is ignored, so a
+    simulation can never read or write another project's graph.
     """
     data = json_object_body()
     project_id = str(data.get("project_id") or "").strip()
@@ -58,8 +59,7 @@ def create_simulation():
     if project is None:
         return jsonify({"success": False, "error": "Project not found"}), 404
 
-    graph_id = str(data.get("graph_id") or "").strip() or project.graph_id
-    state = SimulationManager.create_simulation(project_id=project_id, graph_id=graph_id)
+    state = SimulationManager.create_simulation(project_id=project_id, graph_id=project.graph_id)
     logger.info("Created simulation %s for project %s", state.simulation_id, project_id)
     return jsonify({"success": True, "data": state.to_dict()}), 201
 

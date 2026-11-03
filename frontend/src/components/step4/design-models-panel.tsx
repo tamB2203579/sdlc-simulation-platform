@@ -8,7 +8,7 @@
  * + SVG and persists them via PUT so the export and later opens keep the edited drawing.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Loader2,
   Workflow,
@@ -364,13 +364,24 @@ function EmptyHint({ icon, text }: EmptyHintProps) {
   );
 }
 
-/** Renders a diagram: PlantUML (use-case, real UML) via the PlantUML server, else Mermaid client-side. */
+/**
+ * Renders a diagram: the drawing saved from Draw.io when there is one, since it holds the user's edits;
+ * else PlantUML (use-case, real UML) via the PlantUML server, else Mermaid client-side.
+ */
 function MermaidPreview({ diagram, t }: MermaidPreviewProps) {
   const isPlantuml = diagram.format === "plantuml";
   const [svg, setSvg] = useState<string>("");
   const [failed, setFailed] = useState(false);
   const [showList, setShowList] = useState(false);
   const [plantumlUrl, setPlantumlUrl] = useState<string>("");
+  // The saved SVG comes from the API, so it is shown as an image, where its scripts cannot run.
+  const savedSvgUrl = useMemo(
+    () =>
+      diagram.drawio_xml && diagram.svg
+        ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(diagram.svg)}`
+        : "",
+    [diagram.drawio_xml, diagram.svg],
+  );
 
   useEffect(() => {
     let active = true;
@@ -378,6 +389,7 @@ function MermaidPreview({ diagram, t }: MermaidPreviewProps) {
     setFailed(false);
     setSvg("");
     setPlantumlUrl("");
+    if (savedSvgUrl) return;
     if (isPlantuml) {
       (async () => {
         try {
@@ -410,9 +422,10 @@ function MermaidPreview({ diagram, t }: MermaidPreviewProps) {
     return () => {
       active = false;
     };
-  }, [diagram.diagram_id, diagram.mermaid, isPlantuml]);
+  }, [diagram.diagram_id, diagram.mermaid, isPlantuml, savedSvgUrl]);
 
-  const ready = isPlantuml ? !!plantumlUrl : !!svg;
+  const imageUrl = savedSvgUrl || (isPlantuml ? plantumlUrl : "");
+  const ready = !!imageUrl || (!isPlantuml && !!svg);
   return (
     <div className="flex h-full flex-col gap-2">
       {failed ? (
@@ -425,9 +438,9 @@ function MermaidPreview({ diagram, t }: MermaidPreviewProps) {
         </div>
       ) : (
         <ZoomPan className="min-h-0 flex-1">
-          {isPlantuml ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={plantumlUrl} alt={diagram.title} className="max-w-none select-none" draggable={false} onError={() => setFailed(true)} />
+          {imageUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element -- a PlantUML server URL or an SVG data URL, which next/image cannot optimize.
+            <img src={imageUrl} alt={diagram.title} className="max-w-none select-none" draggable={false} onError={() => setFailed(true)} />
           ) : (
             <div className="[&_svg]:h-auto [&_svg]:max-w-none" dangerouslySetInnerHTML={{ __html: svg }} />
           )}

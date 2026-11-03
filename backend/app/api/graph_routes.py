@@ -65,10 +65,11 @@ def _delete_cloud_graph_if_present(graph_id: str | None) -> None:
             logger.info("Zep Cloud graph already absent: %s", graph_id)
 
 
-def _ensure_no_running_meeting(project_id: str) -> None:
-    """Raise GraphInUseError while a meeting of the project is running, since it reads and writes the graph."""
+def _ensure_no_running_meeting(project) -> None:
+    """Raise GraphInUseError while a meeting of the project, or any meeting on its graph, is running, since it reads and writes the graph."""
     for sim in SimulationManager.list_simulations(limit=None):
-        if sim.project_id != project_id or sim.status != SimulationStatus.RUNNING:
+        uses_graph = sim.project_id == project.project_id or (project.graph_id and sim.graph_id == project.graph_id)
+        if not uses_graph or sim.status != SimulationStatus.RUNNING:
             continue
         SimulationRunner.reconcile(sim.simulation_id)
         current = SimulationManager.get_simulation(sim.simulation_id)
@@ -415,7 +416,7 @@ def _build_graph_impl(data: dict):
         if project.status == ProjectStatus.FAILED or (
             force and project.status == ProjectStatus.GRAPH_COMPLETED
         ):
-            _ensure_no_running_meeting(project_id)
+            _ensure_no_running_meeting(project)
             graph_id_to_delete = project.graph_id
             graph_guard = (
                 graph_lifecycle_lock(graph_id_to_delete)
