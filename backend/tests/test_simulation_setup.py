@@ -1314,8 +1314,8 @@ def test_event_config_supports_12_agenda_topics_and_validates_seed_agenda_topic(
 
 
 
-def test_stop_invalid_and_not_running(session_client):
-    """Stopping needs a valid, existing simulation and only works while one is running."""
+def test_stop_flags_a_running_meeting_and_pause_routes_are_gone(session_client):
+    """Stop sets the stop flag of a running meeting; the path-form stop, pause and resume routes no longer exist."""
     assert session_client.post("/api/simulation/not-a-valid-id/stop").status_code == 404
     assert session_client.post("/api/simulation/sim_000000000000/stop").status_code == 404
 
