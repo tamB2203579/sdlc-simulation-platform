@@ -222,7 +222,7 @@ export interface TranscriptPage {
 }
 
 /**
- * Start the meeting run (S2-09). The chosen max_rounds — the estimate or the
+ * Start the meeting run. The chosen max_rounds — the estimate or the
  * user's edit — overrides the config's value; graph memory update defaults on.
  * force stops a previous run that is still marked running before starting.
  */
@@ -316,7 +316,7 @@ export interface ActionsPage {
   limit: number;
   offset: number;
 }
-/** Query OASIS trace action history (S2-09). */
+/** Query OASIS trace action history. */
 export function getSimulationActions(
   simId: string,
   params?: { role?: string; action?: string; limit?: number; offset?: number },
@@ -338,7 +338,7 @@ export interface PostItem {
   num_dislikes: number;
   num_shares: number;
 }
-/** Direct query of SQLite posts (S2-09). */
+/** Direct query of SQLite posts. */
 export function getSimulationPosts(
   simId: string,
   params?: { limit?: number; offset?: number },
@@ -356,7 +356,7 @@ export interface CommentItem {
   content: string;
   created_at: string;
 }
-/** Direct query of SQLite comments (S2-09). */
+/** Direct query of SQLite comments. */
 export function getSimulationComments(
   simId: string,
   params?: { post_id?: number; limit?: number; offset?: number },

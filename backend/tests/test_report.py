@@ -1,4 +1,4 @@
-"""Tests for S3-01: SRS identifiers, standard templates, the generation pipeline and the report API."""
+"""Tests for SRS identifiers, standard templates, the generation pipeline and the report API."""
 
 from __future__ import annotations
 
@@ -207,7 +207,7 @@ def test_by_simulation_404_without_report(report_client):
     assert report_client.get(f"/api/report/by-simulation/{sim_id}").status_code == 404
 
 
-# ---- S3-02: diagram engine ----
+# ---- diagram engine ----
 
 class _FakeDiagramLLM:
     model = "fake-diagram"
@@ -321,7 +321,7 @@ def test_update_diagram_saves_drawio_and_svg(report_client):
     assert missing.status_code == 404
 
 
-# ---- S3-05: export ----
+# ---- export ----
 
 def _completed_report_with_content() -> str:
     sim_id, project_id = _finished_simulation()

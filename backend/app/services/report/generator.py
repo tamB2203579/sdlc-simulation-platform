@@ -3,7 +3,7 @@
 Pipeline: normalize the meeting into the standard-neutral ``RequirementSet`` (Tam's
 ``RequirementNormalizer``) → assign ``[SRS-<DOMAIN>-NNN]`` ids + RTM → render the chosen standard
 template section by section, saving ``report.json`` after every section so the Step 4 UI can stream the
-document in. The neutral set is also persisted for S3-03/S3-04 to reuse.
+document in. The neutral set is also persisted for reuse.
 """
 
 from __future__ import annotations

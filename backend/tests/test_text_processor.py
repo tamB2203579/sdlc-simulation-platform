@@ -1,4 +1,4 @@
-"""Tests for text cleaning, chunking, and the ingestion pipeline (TS-06)."""
+"""Tests for text cleaning, chunking, and the ingestion pipeline."""
 
 import pytest
 

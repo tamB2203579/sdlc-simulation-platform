@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * Export menu (S3-07) for the Step 4 report topbar. Each item downloads one format from the backend
- * export endpoint (S3-05); the browser handles the download via the Content-Disposition header.
+ * Export menu for the Step 4 report topbar. Each item downloads one format from the backend
+ * export endpoint; the browser handles the download via the Content-Disposition header.
  */
 
 import { useEffect, useRef, useState } from "react";

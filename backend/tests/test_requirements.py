@@ -567,7 +567,7 @@ def test_normalizer_records_open_items_for_ungrounded_nested_values():
 
 
 
-# ---- S3-08: language anchor, titles, selective graph links, hybrid dedup ----
+# ---- language anchor, titles, selective graph links, hybrid dedup ----
 
 from app.services.requirements.normalizer import (  # noqa: E402
     _clean_title,

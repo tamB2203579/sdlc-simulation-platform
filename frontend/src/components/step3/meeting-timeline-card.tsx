@@ -196,7 +196,7 @@ export function MeetingTimelineCard({
             />
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
-            {/* Interactive Control Buttons (S2-10); the run status lives in the phase badge. */}
+            {/* Interactive Control Buttons; the run status lives in the phase badge. */}
             {(stats.is_running || stats.is_paused) && onStop && (
               <Button
                 variant="outline"

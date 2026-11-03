@@ -1,4 +1,4 @@
-"""Export a compiled SRS to Markdown, DOCX, PDF, Draw.io and a packaged ZIP (Module 5.0, S3-05).
+"""Export a compiled SRS to Markdown, DOCX, PDF, Draw.io and a packaged ZIP.
 
 Markdown is the source of truth; DOCX is built with python-docx from the rendered Markdown, PDF is
 rendered from Markdown→HTML by headless Chromium (Playwright), and the ZIP bundles everything plus a

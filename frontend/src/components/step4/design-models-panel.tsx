@@ -1,11 +1,11 @@
 "use client";
 
 /**
- * Design models panel (S3-07) — the diagram view inside the Step 4 report pane.
+ * Design models panel — the diagram view inside the Step 4 report pane.
  *
- * Lists the report's diagrams, generates/redraws them (backend Mermaid engine, S3-02), previews the
+ * Lists the report's diagrams, generates/redraws them (backend Mermaid engine), previews the
  * Mermaid client-side, and embeds Draw.io for drag-and-drop editing. Saving in Draw.io exports the XML
- * + SVG and persists them via PUT so the export (S3-05) and later opens keep the edited drawing.
+ * + SVG and persists them via PUT so the export and later opens keep the edited drawing.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";

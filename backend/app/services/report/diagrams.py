@@ -3,7 +3,7 @@
 Each diagram is produced by the LLM, grounded strictly on the report's requirement records, and stored
 with the ``[SRS-...]`` ids it covers (``linked_req_ids``) so the Step 4 UI can cross-link diagrams and
 requirements. The Mermaid source is the source of truth; the ``.drawio``/``.svg``/``.png`` renders are
-filled in when the user saves the diagram in the embedded Draw.io editor (S3-07), or exported (S3-05).
+filled in when the user saves the diagram in the embedded Draw.io editor, or exported.
 """
 
 from __future__ import annotations
