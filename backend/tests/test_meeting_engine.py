@@ -8,6 +8,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from app.config import Config
 from app.models.simulation_model import SimulationManager
 from app.services.meeting.agent import (
     DuplicateChecker,
@@ -19,7 +20,7 @@ from app.services.meeting.agent import (
     tool_schema,
     verify_evidence,
 )
-from app.services.meeting.engine import MeetingRun, build_graph_services
+from app.services.meeting.engine import MeetingRun, build_graph_services, run_meeting
 from app.services.meeting.graph import GraphContextRetriever, GraphMemoryUpdater, MeetingActivity
 from app.services.meeting.ipc import CommandClient, CommandStatus, CommandType
 from app.services.meeting.platform import MeetingAction, MeetingPlatform
@@ -1140,6 +1141,368 @@ def test_meeting_run_records_normalization_error_without_failing(simulation, mod
     events = _events(simulation)
     err_event = next(e for e in events if e["event"] == "normalization_error")
     assert err_event["error"] == "Quota exhausted"
+
+
+# ---- Engine guards: skipped turns, stops mid-round, closing fallbacks and service wiring ----
+
+
+def _run_at(tmp_path, max_rounds=1, model=None):
+    sim_dir = str(tmp_path / "run")
+    os.makedirs(sim_dir, exist_ok=True)
+    return MeetingRun("sim_000000000001", max_rounds, store=RunStore(sim_dir), model=model)
+
+
+class _FakeAgent:
+    """Hashable stand-in for a MeetingAgent; the engine keys ``env.step`` by agent."""
+
+    def __init__(self, social_agent_id, display_name, role, role_group, skip_reason=None):
+        self.social_agent_id = social_agent_id
+        self.display_name = display_name
+        self.role = role
+        self.role_group = role_group
+        self.turn = None
+        self.rejections = []
+        self.skip_reason = skip_reason
+
+
+def _ba(skip_reason=None):
+    return _FakeAgent(1, "Bob", "BA", "ba", skip_reason)
+
+
+def _customer(skip_reason=None):
+    return _FakeAgent(0, "Lan", "Customer", "customer", skip_reason)
+
+
+class _StepRecorder:
+    def __init__(self):
+        self.steps = []
+
+    async def step(self, actions):
+        self.steps.append(actions)
+
+
+def _events_of(run):
+    with open(run.store.events_path, encoding="utf-8") as handle:
+        return [json.loads(line) for line in handle if line.strip()]
+
+
+def test_a_blank_seed_post_is_ignored(simulation, model, monkeypatch):
+    config = SimulationManager.get_config(simulation)
+    config["event_config"]["initial_posts"] = [
+        {"content": "   ", "poster_agent_id": 0},
+        {"content": "Players book courts by the hour", "poster_agent_id": 0},
+    ]
+    SimulationManager.save_config(simulation, config)
+    _install_fake_astep(monkeypatch)
+
+    asyncio.run(MeetingRun(simulation, 1, model=model).run())
+
+    utterances = fetch_utterances(os.path.join(SimulationManager.sim_dir(simulation), "meeting.db"))
+    assert [u.content for u in utterances].count("Players book courts by the hour") == 1
+
+
+def test_a_stop_request_mid_round_ends_the_round(tmp_path, model):
+    run = _run_at(tmp_path, model=model)
+    run.store.request_stop()
+    agent = MeetingAgent(0, {"role": "Customer"}, run.store.db_path, model)
+
+    assert asyncio.run(run._run_round(SimpleNamespace(), [agent], 1)) is False
+
+
+def test_a_round_that_returns_stopped_ends_the_meeting_as_stopped(simulation, model, monkeypatch):
+    async def stopped(self, env, agents, round_num):
+        return False
+
+    monkeypatch.setattr(MeetingRun, "_run_round", stopped)
+
+    state = asyncio.run(MeetingRun(simulation, 1, model=model).run())
+
+    assert state.status is RunStatus.STOPPED and state.end_reason == "stopped"
+
+
+def test_a_turn_without_a_valid_action_is_logged_as_skipped(simulation, model, monkeypatch):
+    _install_fake_astep(monkeypatch)
+    original = MeetingAgent.turn_targets
+
+    def targets(self, turn, threads):
+        if self.role_group == "domainexpert":
+            return {}
+        return original(self, turn, threads)
+
+    monkeypatch.setattr(MeetingAgent, "turn_targets", targets)
+
+    asyncio.run(MeetingRun(simulation, 1, model=model).run())
+
+    skipped = [event for event in _events(simulation) if event["event"] == "turn_skipped"]
+    assert skipped and skipped[0]["reason"] == "no_valid_action" and skipped[0]["phase"] == "domain_expert"
+
+
+def test_writing_specs_stops_when_requested(tmp_path, model):
+    run = _run_at(tmp_path, model=model)
+    run._pending_spec_ids = lambda: [1]
+    run.store.request_stop()
+
+    assert asyncio.run(run._write_specs(SimpleNamespace(), _ba())) is False
+
+
+def test_a_spec_written_by_an_earlier_turn_is_not_written_again(tmp_path, model):
+    run = _run_at(tmp_path, model=model)
+    pending = iter([[1, 2], [2], [2]])
+    run._pending_spec_ids = lambda: next(pending)
+    env = _StepRecorder()
+
+    assert asyncio.run(run._write_specs(env, _ba())) is True
+    assert len(env.steps) == 1  # #1 was specified on an earlier turn, only #2 needed a turn
+
+
+def test_a_closing_turn_with_no_valid_action_ends_the_spec_loop(tmp_path, model):
+    run = _run_at(tmp_path, model=model)
+    run._pending_spec_ids = lambda: [1, 2]
+    env = _StepRecorder()
+
+    assert asyncio.run(run._write_specs(env, _ba(skip_reason="no_valid_action"))) is True
+    assert len(env.steps) == 1
+    skipped = [event for event in _events_of(run) if event["event"] == "turn_skipped"]
+    assert skipped[0]["post_id"] == 1 and skipped[0]["reason"] == "no_valid_action"
+
+
+def test_closing_stops_when_a_stop_is_requested_before_writing_specs(tmp_path, model):
+    run = _run_at(tmp_path, model=model)
+    run._pending_spec_ids = lambda: [1]
+    run.store.request_stop()
+
+    assert asyncio.run(run._close(SimpleNamespace(), [_ba()])) is False
+
+
+def test_a_stop_request_during_the_customer_review_ends_closing(tmp_path, model, monkeypatch):
+    run = _run_at(tmp_path, model=model)
+    thread = SimpleNamespace(
+        needs_spec=lambda: False, needs_customer_reply=lambda: False,
+        is_specified=lambda: True, is_confirmed=lambda: False,
+    )
+    monkeypatch.setattr("app.services.meeting.engine.build_threads", lambda utterances: [thread])
+    monkeypatch.setattr("app.services.meeting.engine.fetch_utterances", lambda *args, **kwargs: [])
+
+    async def written(env, ba):
+        return True
+
+    monkeypatch.setattr(run, "_write_specs", written)
+    monkeypatch.setattr(run.store, "stop_requested", lambda: True)
+
+    assert asyncio.run(run._close(SimpleNamespace(), [_ba(), _customer()])) is False
+
+
+def test_an_unanswered_customer_review_is_skipped_and_the_remaining_specs_are_reported(tmp_path, model, monkeypatch):
+    run = _run_at(tmp_path, model=model)
+    thread = SimpleNamespace(
+        needs_spec=lambda: False, needs_customer_reply=lambda: False,
+        is_specified=lambda: True, is_confirmed=lambda: False,
+    )
+    monkeypatch.setattr("app.services.meeting.engine.build_threads", lambda utterances: [thread])
+    monkeypatch.setattr("app.services.meeting.engine.fetch_utterances", lambda *args, **kwargs: [])
+
+    async def written(env, ba):
+        return True
+
+    monkeypatch.setattr(run, "_write_specs", written)
+    run._pending_spec_ids = lambda: [7]
+    env = _StepRecorder()
+
+    assert asyncio.run(run._close(env, [_ba(), _customer(skip_reason="no_valid_action")])) is True
+
+    events = [event["event"] for event in _events_of(run)]
+    assert events == ["closing_start", "turn_skipped", "closing_incomplete", "closing_end"]
+
+
+def test_a_meeting_without_configuration_cannot_start(tmp_path, monkeypatch, model):
+    monkeypatch.setattr(SimulationManager, "SIMULATIONS_DIR", str(tmp_path / "simulations"))
+    simulation = SimulationManager.create_simulation("proj_abcdef123456", None)
+
+    with pytest.raises(ValueError, match="Simulation config not found"):
+        asyncio.run(MeetingRun(simulation.simulation_id, 1, model=model).run())
+
+
+def test_a_meeting_that_fails_records_the_failure_and_closes_the_environment(simulation, model, monkeypatch):
+    async def broken(self, env, agents, config, profiles):
+        raise RuntimeError("seed exploded")
+
+    monkeypatch.setattr(MeetingRun, "_seed", broken)
+    run = MeetingRun(simulation, 1, model=model)
+
+    with pytest.raises(RuntimeError, match="seed exploded"):
+        asyncio.run(run.run())
+
+    assert run.state.status is RunStatus.FAILED and "seed exploded" in run.state.error
+    assert run.store.env_status() == {}
+
+
+class _IdleCommandServer:
+    """A command server nobody ever writes to."""
+
+    def __init__(self, store):
+        self.store = store
+
+    def poll(self):
+        return None
+
+
+class _StrayCommandServer:
+    """A command server whose only pending command is not one the meeting knows."""
+
+    def __init__(self, store):
+        self.store = store
+        self.responded = []
+
+    def poll(self):
+        return SimpleNamespace(command_type="rewind_time")
+
+    def respond(self, command, status, result=None, error=None):
+        self.responded.append((status, result, error))
+        self.store.request_stop()
+
+
+def test_the_customer_answers_open_questions_before_the_ba_writes_specs(tmp_path, model, monkeypatch):
+    run = _run_at(tmp_path, model=model)
+    open_thread = SimpleNamespace(
+        needs_spec=lambda: False, needs_customer_reply=lambda: True,
+        is_specified=lambda: True, is_confirmed=lambda: True,
+    )
+    monkeypatch.setattr("app.services.meeting.engine.build_threads", lambda utterances: [open_thread])
+    monkeypatch.setattr("app.services.meeting.engine.fetch_utterances", lambda *args, **kwargs: [])
+
+    async def written(env, ba):
+        return True
+
+    monkeypatch.setattr(run, "_write_specs", written)
+    customer = _customer(skip_reason="no_valid_action")
+    env = _StepRecorder()
+
+    assert asyncio.run(run._close(env, [_ba(), customer])) is True
+    assert list(env.steps[0]) == [customer]
+    skipped = [event for event in _events_of(run) if event["event"] == "turn_skipped"]
+    assert skipped[0]["phase"] == "customer" and skipped[0]["reason"] == "no_valid_action"
+
+
+def test_a_stop_request_while_the_customer_answers_open_questions_ends_closing(tmp_path, model, monkeypatch):
+    run = _run_at(tmp_path, model=model)
+    open_thread = SimpleNamespace(
+        needs_spec=lambda: False, needs_customer_reply=lambda: True,
+        is_specified=lambda: True, is_confirmed=lambda: True,
+    )
+    monkeypatch.setattr("app.services.meeting.engine.build_threads", lambda utterances: [open_thread])
+    monkeypatch.setattr("app.services.meeting.engine.fetch_utterances", lambda *args, **kwargs: [])
+    monkeypatch.setattr(run.store, "stop_requested", lambda: True)
+
+    assert asyncio.run(run._close(SimpleNamespace(), [_ba(), _customer()])) is False
+
+
+def test_closing_stops_when_a_spec_turn_stops_after_the_customer_review(tmp_path, model, monkeypatch):
+    run = _run_at(tmp_path, model=model)
+    thread = SimpleNamespace(
+        needs_spec=lambda: False, needs_customer_reply=lambda: False,
+        is_specified=lambda: True, is_confirmed=lambda: True,
+    )
+    monkeypatch.setattr("app.services.meeting.engine.build_threads", lambda utterances: [thread])
+    monkeypatch.setattr("app.services.meeting.engine.fetch_utterances", lambda *args, **kwargs: [])
+    answers = iter([True, False])
+
+    async def written(env, ba):
+        return next(answers)
+
+    monkeypatch.setattr(run, "_write_specs", written)
+
+    assert asyncio.run(run._close(SimpleNamespace(), [_ba(), _customer()])) is False
+
+
+def test_the_environment_closes_after_waiting_without_commands(tmp_path, model, monkeypatch):
+    run = _run_at(tmp_path, model=model)
+    monkeypatch.setattr("app.services.meeting.engine.CommandServer", _IdleCommandServer)
+    monkeypatch.setattr("app.services.meeting.engine.ENV_IDLE_TIMEOUT_SECONDS", 0)
+
+    asyncio.run(run._serve_commands())
+
+    assert [event["event"] for event in _events_of(run)] == ["env_waiting", "env_idle_timeout", "env_closed"]
+    assert run.store.env_status()["status"] == "stopped"
+
+
+def test_an_unknown_command_is_answered_with_a_failure(tmp_path, model, monkeypatch):
+    run = _run_at(tmp_path, model=model)
+    servers = []
+
+    def make_server(store):
+        server = _StrayCommandServer(store)
+        servers.append(server)
+        return server
+
+    monkeypatch.setattr("app.services.meeting.engine.CommandServer", make_server)
+
+    asyncio.run(run._serve_commands())
+
+    status, _, error = servers[0].responded[0]
+    assert status is CommandStatus.FAILED and "rewind_time" in error
+
+
+def test_a_meeting_whose_closing_stops_ends_as_stopped(simulation, model, monkeypatch):
+    async def no_seed(self, env, agents, config, profiles):
+        return None
+
+    async def one_round(self, env, agents, round_num):
+        return True
+
+    async def closing(self, env, agents):
+        return False
+
+    monkeypatch.setattr(MeetingRun, "_seed", no_seed)
+    monkeypatch.setattr(MeetingRun, "_run_round", one_round)
+    monkeypatch.setattr(MeetingRun, "_close", closing)
+
+    state = asyncio.run(MeetingRun(simulation, 1, model=model).run())
+
+    assert state.status is RunStatus.STOPPED and state.end_reason == "stopped"
+
+
+def test_build_graph_services_without_a_graph_only_prepares_the_local_services(tmp_path, monkeypatch):
+    monkeypatch.setattr(SimulationManager, "SIMULATIONS_DIR", str(tmp_path / "simulations"))
+    simulation = SimulationManager.create_simulation("proj_abcdef123456", None)
+    monkeypatch.setattr(Config, "ZEP_API_KEY", "test_key")
+
+    services = build_graph_services(simulation.simulation_id, MagicMock(), graph_memory=True)
+
+    assert set(services) == {"duplicate_checker", "normalizer"}
+
+
+def test_build_graph_services_with_a_graph_adds_the_retriever_and_optional_memory(tmp_path, monkeypatch):
+    monkeypatch.setattr(SimulationManager, "SIMULATIONS_DIR", str(tmp_path / "simulations"))
+    simulation = SimulationManager.create_simulation("proj_abcdef123456", "agora_graph")
+    monkeypatch.setattr(Config, "ZEP_API_KEY", "test_key")
+    monkeypatch.setattr("app.utils.zep_client.get_zep_client", lambda: object())
+
+    with_memory = build_graph_services(simulation.simulation_id, MagicMock(), graph_memory=True)
+    without_memory = build_graph_services(simulation.simulation_id, MagicMock(), graph_memory=False)
+
+    assert set(with_memory) == {"duplicate_checker", "normalizer", "retriever", "graph_memory"}
+    assert set(without_memory) == {"duplicate_checker", "normalizer", "retriever"}
+
+
+def test_run_meeting_passes_the_services_and_options_to_the_run(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(
+        "app.services.meeting.engine.build_graph_services",
+        lambda simulation_id, llm_client, graph_memory: {"duplicate_checker": "checker"},
+    )
+    monkeypatch.setattr("app.services.meeting.engine.LLMClient", lambda: object())
+
+    async def fake_run(self):
+        seen["wait"] = self.wait_for_commands
+        seen["checker"] = self.duplicate_checker
+        return self.state
+
+    monkeypatch.setattr(MeetingRun, "run", fake_run)
+
+    state = asyncio.run(run_meeting("sim_000000000001", 2, wait_for_commands=False))
+
+    assert seen == {"wait": False, "checker": "checker"}
+    assert state.total_rounds == 2
 
 
 def test_seed_round_records_priority_from_initial_posts(simulation, model, monkeypatch):
