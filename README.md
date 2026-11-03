@@ -27,6 +27,7 @@ Autonomous multi-agent platform that turns project documents into a Software Req
 - Node.js 20.12 or newer
 - A Zep Cloud API key and an OpenAI-compatible LLM endpoint
 - MongoDB, only for chat history
+- Docker, for MongoDB and the PlantUML and Draw.io servers
 
 ## Setup
 
@@ -47,6 +48,12 @@ cd backend && uv run playwright install chromium
 ```
 
 ## Run
+
+Start MongoDB, PlantUML (port 8080) and Draw.io (port 8081), so diagrams are drawn and edited on this machine:
+
+```bash
+docker compose up -d
+```
 
 ```bash
 npm run dev
