@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import os
 import re
+import signal
 import subprocess
 import sys
 import threading
 import time
 from types import SimpleNamespace
 
+import psutil
 import pytest
 
 from app import create_app
@@ -1052,6 +1054,194 @@ def test_cleanup_all_stops_running_meetings_and_records_them_stopped(prepared_si
     store = RunStore(SimulationManager.sim_dir(prepared_sim))
     assert store.load_state().status is RunStatus.STOPPED and store.load_state().end_reason == "stopped"
     assert SimulationManager.get_simulation(prepared_sim).status is SimulationStatus.STOPPED
+
+
+def test_terminating_a_process_that_is_already_gone_is_ignored(monkeypatch):
+    monkeypatch.setattr(
+        simulation_runner.psutil, "Process", lambda pid: (_ for _ in ()).throw(psutil.NoSuchProcess(pid))
+    )
+
+    simulation_runner._terminate_pid(1234)
+
+
+def test_terminating_a_process_tree_kills_each_live_process(monkeypatch):
+    killed = []
+
+    class _TreeProcess:
+        def __init__(self, pid, error=None):
+            self.pid = pid
+            self.error = error
+
+        def kill(self):
+            if self.error is not None:
+                raise self.error
+            killed.append(self.pid)
+
+    root = SimpleNamespace(
+        pid=1,
+        children=lambda recursive: [
+            _TreeProcess(2),
+            _TreeProcess(3, psutil.NoSuchProcess(3)),
+            _TreeProcess(4, psutil.AccessDenied(4)),
+        ],
+        kill=lambda: killed.append(1),
+    )
+    monkeypatch.setattr(simulation_runner.psutil, "Process", lambda pid: root)
+
+    simulation_runner._terminate_pid(1)
+
+    assert killed == [2, 1]
+
+
+def test_a_zombie_process_is_not_alive(monkeypatch):
+    monkeypatch.setattr(
+        simulation_runner.psutil, "Process", lambda pid: SimpleNamespace(status=lambda: psutil.STATUS_ZOMBIE)
+    )
+
+    assert simulation_runner._pid_alive(1234) is False
+
+
+def test_a_process_we_cannot_inspect_is_assumed_alive(monkeypatch):
+    monkeypatch.setattr(
+        simulation_runner.psutil, "Process", lambda pid: (_ for _ in ()).throw(psutil.AccessDenied(pid))
+    )
+
+    assert simulation_runner._pid_alive(1234) is True
+
+
+def test_starting_an_unknown_simulation_is_refused(tmp_path, monkeypatch):
+    monkeypatch.setattr(SimulationManager, "SIMULATIONS_DIR", str(tmp_path / "simulations"))
+
+    with pytest.raises(SimulationRunError, match="Simulation not found"):
+        SimulationRunner.start("sim_000000000000", popen=lambda *a, **k: _FakeProcess())
+
+
+def test_a_launch_that_fails_leaves_the_simulation_untouched(prepared_sim):
+    def failing_popen(cmd, **kwargs):
+        raise OSError("cannot spawn")
+
+    with pytest.raises(OSError, match="cannot spawn"):
+        SimulationRunner.start(prepared_sim, popen=failing_popen)
+
+    assert SimulationManager.get_simulation(prepared_sim).status is SimulationStatus.READY
+    assert SimulationRunner.is_running(prepared_sim) is False
+
+
+def test_a_forced_start_without_a_registered_process_settles_any_leftover_run(prepared_sim):
+    process = _FakeProcess()
+
+    run = SimulationRunner.start(prepared_sim, popen=lambda *a, **k: process, force=True)
+
+    assert run.pid == process.pid
+    store = RunStore(SimulationManager.sim_dir(prepared_sim))
+    store.save_state(RunState(prepared_sim, status=RunStatus.COMPLETED))
+    process.released.set()
+    assert _wait_for_status(prepared_sim, SimulationStatus.COMPLETED)
+
+
+def test_a_restart_that_cannot_settle_the_old_run_is_refused(prepared_sim, monkeypatch):
+    process = _FakeProcess()
+    SimulationRunner._processes[prepared_sim] = process
+    _mark_running(prepared_sim)
+    monkeypatch.setattr(simulation_runner, "_terminate_pid", lambda pid: None)
+
+    with pytest.raises(SimulationRunError, match="still stopping"):
+        SimulationRunner._stop_for_restart(prepared_sim)
+
+
+def test_stopping_a_run_whose_process_lives_outside_the_server_kills_it(prepared_sim, monkeypatch):
+    _mark_running(prepared_sim, pid=os.getpid())
+    killed = []
+    monkeypatch.setattr(simulation_runner, "_terminate_pid", killed.append)
+
+    assert SimulationRunner.stop(prepared_sim) is True
+    assert killed == [os.getpid()]
+
+
+def test_cleanup_all_records_a_meeting_whose_monitor_is_gone(prepared_sim, monkeypatch):
+    process = _FakeProcess()
+    process.released.set()
+    SimulationRunner._processes[prepared_sim] = process
+    monkeypatch.setattr(simulation_runner, "_terminate", lambda proc: None)
+
+    SimulationRunner.cleanup_all()
+
+    store = RunStore(SimulationManager.sim_dir(prepared_sim))
+    assert store.load_state().status is RunStatus.STOPPED
+
+
+def test_cleanup_all_keeps_going_when_one_meeting_cannot_be_stopped(prepared_sim, monkeypatch):
+    process = _FakeProcess()
+    process.released.set()
+    SimulationRunner._processes[prepared_sim] = process
+    monkeypatch.setattr(
+        simulation_runner, "_terminate", lambda proc: (_ for _ in ()).throw(RuntimeError("ipc broken"))
+    )
+
+    SimulationRunner.cleanup_all()  # the failure is logged instead of leaving the shutdown half done
+
+
+def test_register_cleanup_only_wires_once(monkeypatch):
+    monkeypatch.setattr(SimulationRunner, "_cleanup_registered", True)
+    registered = []
+    monkeypatch.setattr(simulation_runner.atexit, "register", registered.append)
+
+    SimulationRunner.register_cleanup()
+
+    assert registered == []
+
+
+def test_register_cleanup_wires_atexit_and_every_signal_it_can(monkeypatch):
+    monkeypatch.setattr(SimulationRunner, "_cleanup_registered", False)
+    handlers, cleanup_calls = {}, []
+    monkeypatch.setattr(SimulationRunner, "cleanup_all", lambda: cleanup_calls.append(True))
+    monkeypatch.setattr(simulation_runner.atexit, "register", lambda fn: handlers.setdefault("atexit", fn))
+    monkeypatch.setattr(simulation_runner.signal, "getsignal", lambda signum: previous)
+    monkeypatch.setattr(
+        simulation_runner.signal, "signal", lambda signum, handler: handlers.__setitem__(signum, handler)
+    )
+    monkeypatch.setattr(simulation_runner.signal, "SIGHUP", None, raising=False)
+    previous_calls = []
+
+    def previous(signum, frame):
+        previous_calls.append(signum)
+
+    SimulationRunner.register_cleanup()
+
+    assert handlers["atexit"] is not None
+    assert signal.SIGINT in handlers and signal.SIGTERM in handlers
+    handlers[signal.SIGINT](2, None)
+    assert cleanup_calls == [True] and previous_calls == [2]
+
+
+def test_a_signal_with_a_non_callable_previous_handler_becomes_a_keyboard_interrupt(monkeypatch):
+    monkeypatch.setattr(SimulationRunner, "_cleanup_registered", False)
+    monkeypatch.setattr(SimulationRunner, "cleanup_all", lambda: None)
+    handlers = {}
+    monkeypatch.setattr(simulation_runner.atexit, "register", lambda fn: None)
+    monkeypatch.setattr(simulation_runner.signal, "getsignal", lambda signum: signal.SIG_DFL)
+    monkeypatch.setattr(
+        simulation_runner.signal, "signal", lambda signum, handler: handlers.setdefault(signum, handler)
+    )
+    monkeypatch.setattr(simulation_runner.signal, "SIGHUP", None, raising=False)
+
+    SimulationRunner.register_cleanup()
+
+    with pytest.raises(KeyboardInterrupt):
+        handlers[signal.SIGINT](2, None)
+
+
+def test_register_cleanup_survives_a_signal_it_cannot_patch(monkeypatch):
+    monkeypatch.setattr(SimulationRunner, "_cleanup_registered", False)
+    monkeypatch.setattr(simulation_runner.atexit, "register", lambda fn: None)
+    monkeypatch.setattr(simulation_runner.signal, "getsignal", lambda signum: None)
+    monkeypatch.setattr(
+        simulation_runner.signal,
+        "signal",
+        lambda signum, handler: (_ for _ in ()).throw(ValueError("not the main thread")),
+    )
+
+    SimulationRunner.register_cleanup()  # atexit is enough; no signal handler was installed
 
 
 # ---- Simulation session API ----

@@ -15,11 +15,13 @@ from app.services.simulation_config_generator import normalize_role, role_group
 _ACTION_PLACEHOLDERS = ", ".join("?" for _ in SRS_ACTION_VALUES)
 
 # trace rows of meeting actions, with the speaker (user) and the requirement (post) they refer to.
+# json_valid guards the join: one trace row whose info is not valid JSON must not make
+# the whole read fail with "malformed JSON".
 _UTTERANCE_QUERY = f"""
 SELECT t.rowid, t.user_id, u.name, u.user_name, t.action, t.info, p.content
 FROM trace t
 LEFT JOIN user u ON u.user_id = t.user_id
-LEFT JOIN post p ON p.post_id = json_extract(t.info, '$.post_id')
+LEFT JOIN post p ON p.post_id = CASE WHEN json_valid(t.info) THEN json_extract(t.info, '$.post_id') END
 WHERE t.rowid > ? AND t.rowid <= ? AND t.action IN ({_ACTION_PLACEHOLDERS})
 ORDER BY t.rowid
 LIMIT ?
@@ -81,7 +83,11 @@ def fetch_utterances(
     for rowid, user_id, name, user_name, action, info_text, post_content in rows:
         try:
             info = json.loads(info_text or "{}")
-        except json.JSONDecodeError:
+        except (TypeError, ValueError):
+            info = {}
+        # JSON that parses but is not an object (a list, a bare string, a number, null)
+        # carries none of the fields a statement needs.
+        if not isinstance(info, dict):
             info = {}
         verified = info.get("evidence_verified")
         utterances.append(Utterance(
