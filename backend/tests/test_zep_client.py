@@ -208,27 +208,16 @@ def test_call_zep_read_with_retry_invalid_max_attempts():
         zep_client.call_zep_read_with_retry(lambda: None, operation_name="noop", max_attempts=0)
 
 
-def test_graph_lifecycle_lock_and_reader_leases():
-    """Verify graph lifecycle locks and active reader tracking."""
+def test_graph_lifecycle_lock():
+    """Verify graph lifecycle locks are re-entrant locks."""
     lock = zep_client.graph_lifecycle_lock("graph-srs-001")
     assert isinstance(lock, type(threading.RLock()))
 
-    # Register reader lease
-    zep_client.register_graph_reader("graph-srs-001", "worker-1")
-    assert "worker-1" in zep_client.get_graph_readers("graph-srs-001")
-
-    # Unregister reader lease
-    zep_client.unregister_graph_reader("graph-srs-001", "worker-1")
-    assert "worker-1" not in zep_client.get_graph_readers("graph-srs-001")
-
 
 def test_graph_lifecycle_lock_invalid_inputs():
-    """Verify lifecycle lock and reader functions validate arguments."""
+    """Verify the lifecycle lock validates its argument."""
     with pytest.raises(ValueError, match="graph_id is required for lifecycle locking"):
         zep_client.graph_lifecycle_lock("")
-
-    with pytest.raises(ValueError, match="reader_id is required"):
-        zep_client.register_graph_reader("graph-001", "")
 
 
 def test_fetch_all_validation():

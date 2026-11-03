@@ -33,6 +33,40 @@ class SeedPost:
 _SEED_POST_FIELDS = frozenset(SeedPost.__dataclass_fields__)
 
 
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def config_type_error(data: Dict[str, Any]) -> Optional[str]:
+    """The first wrong type in the editable part of a config, or None when it can run."""
+    round_config = data.get("round_config")
+    if not isinstance(round_config, dict) or not _is_int(round_config.get("max_rounds")):
+        return "max_rounds must be an integer"
+    for key in ("complexity", "reasoning"):
+        if not isinstance(round_config.get(key, ""), str):
+            return f"{key} must be a string"
+
+    event_config = data.get("event_config")
+    if not isinstance(event_config, dict):
+        return "event_config must be an object"
+    if not isinstance(event_config.get("narrative_direction", ""), str):
+        return "narrative_direction must be a string"
+    topics = event_config.get("hot_topics", [])
+    if not isinstance(topics, list) or not all(isinstance(topic, str) for topic in topics):
+        return "hot_topics must be a list of strings"
+    posts = event_config.get("initial_posts", [])
+    if not isinstance(posts, list):
+        return "initial_posts must be a list"
+    for post in posts:
+        if not isinstance(post, dict):
+            return "Each initial post must be an object"
+        if not all(isinstance(post.get(key), str) for key in ("post_id", "content", "poster_type")):
+            return "Each initial post needs post_id, content and poster_type strings"
+        if not _is_int(post.get("poster_agent_id")):
+            return "poster_agent_id must be an integer"
+    return None
+
+
 @dataclass
 class EventConfig:
     """Round-0 seeds plus the requirement areas the meeting should cover."""

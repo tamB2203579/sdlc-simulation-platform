@@ -27,14 +27,6 @@ def _project_simulations(project_id: str) -> List[SimulationState]:
     return [state for sim in found if (state := SimulationManager.get_simulation(sim.simulation_id)) is not None]
 
 
-def _read_project(project_id: str) -> Optional[Project]:
-    """The project, or None when its project.json is unreadable, which must not block removing the folder."""
-    try:
-        return ProjectManager.get_project(project_id)
-    except (KeyError, TypeError, ValueError):
-        return None
-
-
 def _ensure_idle(project: Optional[Project], simulations: List[SimulationState]) -> None:
     """Raise ProjectBusyError while a graph build, preparation, meeting or report compilation is active."""
     if project is not None and project.status == ProjectStatus.GRAPH_BUILDING and task_manager.is_active(project.graph_build_task_id):
@@ -63,7 +55,7 @@ def delete_project_data(project_id: str) -> Optional[Dict[str, Any]]:
     if not ProjectManager.is_valid_project_id(project_id) or not os.path.isdir(ProjectManager._get_project_dir(project_id)):
         return None
 
-    project = _read_project(project_id)
+    project = ProjectManager.get_project(project_id)
     simulations = _project_simulations(project_id)
     _ensure_idle(project, simulations)
     for sim in simulations:

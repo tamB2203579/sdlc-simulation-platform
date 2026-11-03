@@ -8,7 +8,7 @@ import pytest
 from app import create_app
 from app.config import Config
 from app.models.project_model import ProjectManager, ProjectStatus
-from app.services.graph_builder import BatchSubmission, GraphBuilderService, load_project_graph
+from app.services.graph_builder import BatchSubmission, GraphBuilderService, clear_graph_cache, load_project_graph
 
 
 _ONTOLOGY = {
@@ -367,6 +367,7 @@ class _GraphSource:
 @pytest.fixture()
 def built_project(tmp_path, monkeypatch):
     monkeypatch.setattr(ProjectManager, "PROJECTS_DIR", str(tmp_path / "projects"))
+    clear_graph_cache()
     project = ProjectManager.create_project(name="Live Graph")
     project.graph_id = "agora_live_graph"
     ProjectManager.save_project(project)

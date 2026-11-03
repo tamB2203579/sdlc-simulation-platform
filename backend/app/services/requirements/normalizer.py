@@ -44,6 +44,9 @@ logger = logging.getLogger(__name__)
 # One thread can yield many atomic items with nested fields, so the default 4096-token budget truncates the JSON.
 THREAD_NORMALIZER_MAX_TOKENS = 8192
 
+# Graph links are one Zep search per item; a few at a time keeps long meetings quick without flooding Zep.
+GRAPH_LINK_WORKERS = 4
+
 # Only these kinds are deduplicated across threads; functional items keep their own thread even when similar.
 DEDUP_KINDS = frozenset({"constraint", "quality"})
 DEDUP_MAX_CANDIDATES = 40
@@ -305,6 +308,12 @@ class _UnionFind:
         return True
 
 
+def _list_field(data: Dict[str, Any], key: str) -> List[Any]:
+    """A list field of an LLM object; anything else counts as empty, since not every provider enforces the schema."""
+    value = data.get(key)
+    return value if isinstance(value, list) else []
+
+
 class RequirementNormalizer:
     """Normalizes unstructured meeting utterances into an atomic canonical requirement set."""
 
@@ -412,28 +421,31 @@ class RequirementNormalizer:
         # Graph node links and glossary, limited to entities the statement actually mentions.
         glossary_map: Dict[str, Dict[str, Any]] = {}
         if self.zep_client is not None and graph_id:
-            for item in all_items:
+            with ThreadPoolExecutor(max_workers=GRAPH_LINK_WORKERS) as executor:
+                futures = [
+                    executor.submit(hybrid_search, self.zep_client, graph_id, item.statement, edge_limit=0, node_limit=3, parallel=False)
+                    for item in all_items
+                ]
+            link_failures = 0
+            # Read in item order so the glossary does not depend on which search finished first.
+            for item, future in zip(all_items, futures):
                 try:
-                    result = hybrid_search(
-                        self.zep_client,
-                        graph_id,
-                        item.statement,
-                        edge_limit=0,
-                        node_limit=3,
-                        parallel=False,
-                    )
-                    matched = [e for e in result.entities if _entity_matches_statement(e, item.statement)][:3]
-                    item.graph_node_ids = [e["uuid"] for e in matched if e.get("uuid")]
-                    for e in matched:
-                        uid = e.get("uuid")
-                        if uid and uid not in glossary_map:
-                            glossary_map[uid] = {
-                                "uuid": uid,
-                                "name": e.get("name", ""),
-                                "summary": e.get("summary", ""),
-                            }
+                    result = future.result()
                 except Exception as exc:
-                    logger.debug("Graph search failed for item %s: %s", item.id, exc)
+                    link_failures += 1
+                    logger.warning("Graph search failed for item %s: %s", item.id, exc)
+                    continue
+                matched = [e for e in result.entities if _entity_matches_statement(e, item.statement)][:3]
+                item.graph_node_ids = [e["uuid"] for e in matched if e.get("uuid")]
+                for e in matched:
+                    uid = e.get("uuid")
+                    if uid and uid not in glossary_map:
+                        glossary_map[uid] = {
+                            "uuid": uid,
+                            "name": e.get("name", ""),
+                            "summary": e.get("summary", ""),
+                        }
+            totals["graph_link_failures"] = link_failures
 
         req_set.project.glossary = list(glossary_map.values())
         req_set.threads = all_threads
@@ -663,7 +675,7 @@ class RequirementNormalizer:
                 schema_name="thread_items",
                 max_tokens=THREAD_NORMALIZER_MAX_TOKENS,
             )
-            raw_items = list(res.get("items") or [])
+            raw_items = [item for item in _list_field(res, "items") if isinstance(item, dict)]
             if not raw_items:
                 is_fallback = True
         except Exception as exc:
@@ -680,7 +692,7 @@ class RequirementNormalizer:
             if not statement:
                 continue
 
-            raw_source_rowids = [r for r in (raw.get("source_rowids") or []) if isinstance(r, int)]
+            raw_source_rowids = [r for r in _list_field(raw, "source_rowids") if isinstance(r, int)]
             valid_sources = [r for r in raw_source_rowids if r in valid_rowids]
 
             # If item has no valid rowid sources in this thread, drop it and record as TBD open item
@@ -702,7 +714,7 @@ class RequirementNormalizer:
 
             # Validate nested fields with source_rowids
             constraints: List[Dict[str, Any]] = []
-            for c in raw.get("constraints") or []:
+            for c in _list_field(raw, "constraints"):
                 if not isinstance(c, dict):
                     continue
                 c_sources = [r for r in (c.get("source_rowids") or []) if isinstance(r, int) and r in valid_rowids]
@@ -721,7 +733,7 @@ class RequirementNormalizer:
                     constraints.append({"text": c_text, "source_rowids": c_sources})
 
             acceptance_criteria: List[Dict[str, Any]] = []
-            for ac in raw.get("acceptance_criteria") or []:
+            for ac in _list_field(raw, "acceptance_criteria"):
                 if not isinstance(ac, dict):
                     continue
                 ac_sources = [r for r in (ac.get("source_rowids") or []) if isinstance(r, int) and r in valid_rowids]
@@ -747,7 +759,7 @@ class RequirementNormalizer:
                     })
 
             exception_flows: List[Dict[str, Any]] = []
-            for ef in raw.get("exception_flows") or []:
+            for ef in _list_field(raw, "exception_flows"):
                 if not isinstance(ef, dict):
                     continue
                 ef_sources = [r for r in (ef.get("source_rowids") or []) if isinstance(r, int) and r in valid_rowids]
@@ -767,7 +779,7 @@ class RequirementNormalizer:
                     exception_flows.append({"condition": cond, "behaviour": beh, "source_rowids": ef_sources})
 
             interfaces: List[Dict[str, Any]] = []
-            for iface in raw.get("interfaces") or []:
+            for iface in _list_field(raw, "interfaces"):
                 if not isinstance(iface, dict):
                     continue
                 if_sources = [r for r in (iface.get("source_rowids") or []) if isinstance(r, int) and r in valid_rowids]
@@ -800,7 +812,7 @@ class RequirementNormalizer:
 
             categories = [
                 str(c).lower().strip()
-                for c in (raw.get("categories") or [])
+                for c in _list_field(raw, "categories")
                 if str(c).lower().strip() in FIXED_CATEGORIES
             ]
 
@@ -813,13 +825,13 @@ class RequirementNormalizer:
                 title=_clean_title(raw.get("title"), statement),
                 categories=categories,
                 rationale=str(raw.get("rationale") or "").strip() or thread.proposal.content,
-                actors=[str(a).strip() for a in (raw.get("actors") or []) if str(a).strip()],
+                actors=[str(a).strip() for a in _list_field(raw, "actors") if str(a).strip()],
                 priority=priority,
-                states_modes=[str(s).strip() for s in (raw.get("states_modes") or []) if str(s).strip()],
-                main_flow=[str(step).strip() for step in (raw.get("main_flow") or []) if str(step).strip()],
+                states_modes=[str(s).strip() for s in _list_field(raw, "states_modes") if str(s).strip()],
+                main_flow=[str(step).strip() for step in _list_field(raw, "main_flow") if str(step).strip()],
                 exception_flows=exception_flows,
                 interfaces=interfaces,
-                data_entities=[str(d).strip() for d in (raw.get("data_entities") or []) if str(d).strip()],
+                data_entities=[str(d).strip() for d in _list_field(raw, "data_entities") if str(d).strip()],
                 constraints=constraints,
                 acceptance_criteria=acceptance_criteria,
                 verification_method=verif,

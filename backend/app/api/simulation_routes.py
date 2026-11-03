@@ -13,7 +13,7 @@ from flask import Blueprint, jsonify, request
 
 from app.config import Config
 from app.models.project_model import ProjectManager
-from app.models.simulation_config_model import SimulationParameters
+from app.models.simulation_config_model import SimulationParameters, config_type_error
 from app.models.simulation_model import SimulationManager, SimulationState, SimulationStatus
 from app.models.task_model import task_manager, TaskStatus
 from app.services.meeting.run_state import RunStore
@@ -164,6 +164,12 @@ def prepare_simulation():
                 "reused": True,
                 "status": state.status.value,
             }}), 202
+
+        # Preparing again would overwrite the personas and config a meeting already used.
+        if state.status in (SimulationStatus.RUNNING, SimulationStatus.COMPLETED, SimulationStatus.STOPPED) or (
+            state.status == SimulationStatus.FAILED and state.generation_stage != "failed"
+        ):
+            return jsonify({"success": False, "error": "This simulation has already run and cannot be prepared again"}), 409
 
         task = task_manager.create("simulation_prepare")
         state.status = SimulationStatus.PREPARING
@@ -369,15 +375,20 @@ def get_simulation_config_realtime(sim_id: str):
 
 @simulation_bp.put("/<sim_id>/config")
 def update_simulation_config(sim_id: str):
+    """Save user edits to a prepared simulation config while holding the simulation's lock."""
+    if not SimulationManager.is_valid_simulation_id(sim_id):
+        return jsonify({"success": False, "error": "Invalid simulation ID"}), 404
+    with SimulationManager.sim_lock(sim_id):
+        return _apply_config_edits(sim_id)
+
+
+def _apply_config_edits(sim_id: str):
     """Save user edits to a prepared simulation config (seed script, rounds...).
 
     Only allowed while the simulation is READY. Merges the editable round/event
     fields into the existing config, rejects max_rounds outside the configured range,
     validates the structure, and persists it.
     """
-    if not SimulationManager.is_valid_simulation_id(sim_id):
-        return jsonify({"success": False, "error": "Invalid simulation ID"}), 404
-
     state = SimulationManager.get_simulation(sim_id)
     if state is None:
         return jsonify({"success": False, "error": "Simulation not found"}), 404
@@ -408,10 +419,10 @@ def update_simulation_config(sim_id: str):
                 event_config[key] = body["event_config"][key]
         merged["event_config"] = event_config
 
-    try:
-        max_rounds = int(merged.get("round_config", {}).get("max_rounds"))
-    except (TypeError, ValueError):
-        return jsonify({"success": False, "error": "max_rounds must be an integer"}), 400
+    type_error = config_type_error(merged)
+    if type_error:
+        return jsonify({"success": False, "error": type_error}), 400
+    max_rounds = merged["round_config"]["max_rounds"]
     lo, hi = Config.SIMULATION_MIN_ROUNDS, Config.SIMULATION_MAX_ROUNDS
     if not (lo <= max_rounds <= hi):
         return jsonify({
@@ -520,7 +531,7 @@ def get_run_status_detail(sim_id: str):
     after_rowid = request.args.get("after_rowid", default=0, type=int)
     limit = min(max(request.args.get("limit", default=200, type=int), 1), 1000)
     store = RunStore(SimulationManager.sim_dir(sim_id))
-    utterances = fetch_utterances(store.db_path, after_rowid)[:limit]
+    utterances = fetch_utterances(store.db_path, after_rowid, limit=limit)
     details = store.utterance_details()
     return jsonify({"success": True, "data": {
         "simulation_id": sim_id,
@@ -557,25 +568,23 @@ def get_simulation_actions(sim_id: str):
     limit = min(max(request.args.get("limit", default=200, type=int), 1), 1000)
     offset = max(request.args.get("offset", default=0, type=int), 0)
 
-    query = """
-        SELECT t.rowid, t.user_id, u.name, u.user_name, t.action, t.info, t.created_at
-        FROM trace t
-        LEFT JOIN user u ON u.user_id = t.user_id
-        WHERE 1=1
-    """
+    joins = "FROM trace t LEFT JOIN user u ON u.user_id = t.user_id WHERE 1=1"
     params = []
     if role_filter:
-        query += " AND (u.user_name = ? OR u.name = ?)"
+        joins += " AND (u.user_name = ? OR u.name = ?)"
         params.extend([role_filter, role_filter])
     if action_filter:
-        query += " AND t.action = ?"
+        joins += " AND t.action = ?"
         params.append(action_filter)
-
-    query += " ORDER BY t.rowid ASC"
 
     actions = []
     with closing(sqlite3.connect(f"file:{store.db_path}?mode=ro", uri=True)) as conn:
-        rows = conn.execute(query, params).fetchall()
+        total = conn.execute(f"SELECT COUNT(*) {joins}", params).fetchone()[0]
+        rows = conn.execute(
+            f"SELECT t.rowid, t.user_id, u.name, u.user_name, t.action, t.info, t.created_at {joins} "
+            "ORDER BY t.rowid ASC LIMIT ? OFFSET ?",
+            [*params, limit, offset],
+        ).fetchall()
         for row in rows:
             rowid, user_id, name, user_name, action, info_text, created_at = row
             try:
@@ -596,8 +605,8 @@ def get_simulation_actions(sim_id: str):
         "success": True,
         "data": {
             "simulation_id": sim_id,
-            "actions": actions[offset : offset + limit],
-            "total": len(actions),
+            "actions": actions,
+            "total": total,
             "limit": limit,
             "offset": offset,
         }
@@ -618,8 +627,11 @@ def get_simulation_posts(sim_id: str):
 
     posts = []
     with closing(sqlite3.connect(f"file:{store.db_path}?mode=ro", uri=True)) as conn:
+        total = conn.execute("SELECT COUNT(*) FROM post").fetchone()[0]
         rows = conn.execute(
-            "SELECT post_id, user_id, content, created_at, num_likes, num_dislikes, num_shares FROM post ORDER BY post_id ASC"
+            "SELECT post_id, user_id, content, created_at, num_likes, num_dislikes, num_shares "
+            "FROM post ORDER BY post_id ASC LIMIT ? OFFSET ?",
+            (limit, offset),
         ).fetchall()
         for r in rows:
             posts.append({
@@ -636,8 +648,8 @@ def get_simulation_posts(sim_id: str):
         "success": True,
         "data": {
             "simulation_id": sim_id,
-            "posts": posts[offset : offset + limit],
-            "total": len(posts),
+            "posts": posts,
+            "total": total,
             "limit": limit,
             "offset": offset,
         }
@@ -657,16 +669,17 @@ def get_simulation_comments(sim_id: str):
     offset = max(request.args.get("offset", default=0, type=int), 0)
     post_id = request.args.get("post_id", type=int)
 
-    query = "SELECT comment_id, post_id, user_id, content, created_at FROM comment WHERE 1=1"
-    params = []
-    if post_id is not None:
-        query += " AND post_id = ?"
-        params.append(post_id)
-    query += " ORDER BY comment_id ASC"
+    where = "WHERE post_id = ?" if post_id is not None else ""
+    params = [post_id] if post_id is not None else []
 
     comments = []
     with closing(sqlite3.connect(f"file:{store.db_path}?mode=ro", uri=True)) as conn:
-        rows = conn.execute(query, params).fetchall()
+        total = conn.execute(f"SELECT COUNT(*) FROM comment {where}", params).fetchone()[0]
+        rows = conn.execute(
+            f"SELECT comment_id, post_id, user_id, content, created_at FROM comment {where} "
+            "ORDER BY comment_id ASC LIMIT ? OFFSET ?",
+            [*params, limit, offset],
+        ).fetchall()
         for r in rows:
             comments.append({
                 "comment_id": r[0],
@@ -680,8 +693,8 @@ def get_simulation_comments(sim_id: str):
         "success": True,
         "data": {
             "simulation_id": sim_id,
-            "comments": comments[offset : offset + limit],
-            "total": len(comments),
+            "comments": comments,
+            "total": total,
             "limit": limit,
             "offset": offset,
         }

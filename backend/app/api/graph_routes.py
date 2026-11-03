@@ -1,6 +1,7 @@
 """Graph API routes: project ingestion + ontology generation + Zep graph build."""
 
 from contextlib import nullcontext
+import os
 import re
 import threading
 import traceback
@@ -10,16 +11,19 @@ from zep_cloud import NotFoundError
 
 from app.config import Config
 from app.models.project_model import ProjectManager, ProjectStatus
+from app.models.simulation_model import SimulationManager, SimulationStatus
 from app.services.document_parser import parse_document
+from app.services.document_parser.errors import CorruptedFileError, DocumentParserError, EmptyDocumentError
 from app.services.graph_builder import GraphBuilderService, PersistedBatch, load_project_graph
 from app.services.ontology_generator import OntologyGenerator
+from app.services.simulation_runner import SimulationRunner
 from app.models.task_model import TaskStatus, task_manager
 from app.services.text_processor import clean_text
 from app.utils.llm_client import LLMResponseError
 from app.utils.locks import KeyedLocks
 from app.utils.logger import get_logger
 from app.utils.request_body import json_object_body
-from app.utils.zep_client import get_graph_readers, graph_lifecycle_lock
+from app.utils.zep_client import graph_lifecycle_lock
 
 logger = get_logger(__name__)
 
@@ -30,7 +34,7 @@ _build_locks: KeyedLocks[threading.Lock] = KeyedLocks(threading.Lock)
 
 
 class GraphInUseError(RuntimeError):
-    """Raised when attempting to delete a Zep graph that has active readers."""
+    """Raised when attempting to delete a Zep graph that a running meeting uses."""
 
 
 def _project_has_active_build(project) -> bool:
@@ -55,15 +59,21 @@ def _delete_cloud_graph_if_present(graph_id: str | None) -> None:
     if not graph_id or not Config.ZEP_API_KEY:
         return
     with graph_lifecycle_lock(graph_id):
-        active_readers = get_graph_readers(graph_id)
-        if active_readers:
-            raise GraphInUseError(
-                f"Graph {graph_id} is in use by active reader(s): {', '.join(active_readers)}"
-            )
         try:
             GraphBuilderService(api_key=Config.ZEP_API_KEY).delete_graph(graph_id)
         except NotFoundError:
             logger.info("Zep Cloud graph already absent: %s", graph_id)
+
+
+def _ensure_no_running_meeting(project_id: str) -> None:
+    """Raise GraphInUseError while a meeting of the project is running, since it reads and writes the graph."""
+    for sim in SimulationManager.list_simulations(limit=None):
+        if sim.project_id != project_id or sim.status != SimulationStatus.RUNNING:
+            continue
+        SimulationRunner.reconcile(sim.simulation_id)
+        current = SimulationManager.get_simulation(sim.simulation_id)
+        if current is not None and current.status == SimulationStatus.RUNNING:
+            raise GraphInUseError(f"Simulation {sim.simulation_id} is using this graph; stop the meeting first")
 
 
 def _reused_build_response(project, message: str):
@@ -78,6 +88,23 @@ def _reused_build_response(project, message: str):
             "message": message,
         },
     }), 202
+
+
+def _skip_reason(error: DocumentParserError) -> str:
+    """Why an upload was skipped, in words safe to send to the client: parser messages can hold server paths."""
+    if isinstance(error, EmptyDocumentError):
+        return "The file has no extractable text."
+    if isinstance(error, CorruptedFileError):
+        return "The file is corrupted or encrypted."
+    return "Unsupported file type."
+
+
+def _discard_upload(path: str) -> None:
+    """Remove a skipped upload; one that is still locked goes away with its project."""
+    try:
+        os.remove(path)
+    except OSError as error:
+        logger.warning("Could not remove skipped upload %s: %s", path, error)
 
 
 def allowed_file(filename: str) -> bool:
@@ -138,28 +165,43 @@ def generate_ontology():
         logger.info("Created project: %s", project.project_id)
 
         document_texts: list[str] = []
+        skipped_files: list[dict[str, str]] = []
         all_text = ""
 
         for file in uploaded_files:
-            if file and file.filename and allowed_file(file.filename):
-                file_info = ProjectManager.save_file_to_project(
-                    project.project_id, file, file.filename
-                )
-                project.files.append({
-                    "filename": file_info["original_filename"],
-                    "size": file_info["size"],
-                })
+            if not file or not file.filename:
+                continue
+            if not allowed_file(file.filename):
+                skipped_files.append({"filename": file.filename, "reason": "Unsupported file type."})
+                continue
 
-                parsed = parse_document(file_info["path"])
-                text = clean_text(parsed.text)
-                document_texts.append(text)
-                all_text += f"\n\n=== {file_info['original_filename']} ===\n{text}"
+            file_info = ProjectManager.save_file_to_project(project.project_id, file, file.filename)
+            text = ""
+            reason = "No usable text after cleaning."
+            try:
+                text = clean_text(parse_document(file_info["path"]).text)
+            except DocumentParserError as parse_error:
+                logger.warning("Skipping upload %s: %s", file.filename, parse_error)
+                reason = _skip_reason(parse_error)
+            if not text:
+                _discard_upload(file_info["path"])
+                skipped_files.append({"filename": file.filename, "reason": reason})
+                continue
+
+            project.files.append({
+                "filename": file_info["original_filename"],
+                "size": file_info["size"],
+            })
+            document_texts.append(text)
+            all_text += f"\n\n=== {file_info['original_filename']} ===\n{text}"
 
         if not document_texts:
             ProjectManager.delete_project(project.project_id)
+            reasons = "; ".join(f"{item['filename']}: {item['reason']}" for item in skipped_files)
             return jsonify({
                 "success": False,
-                "error": "No supported documents could be processed.",
+                "error": f"No supported documents could be processed. {reasons}".strip(),
+                "data": {"skipped_files": skipped_files},
             }), 400
 
         project.total_text_length = len(all_text)
@@ -201,6 +243,7 @@ def generate_ontology():
                 "ontology": project.ontology,
                 "analysis_summary": project.analysis_summary,
                 "files": project.files,
+                "skipped_files": skipped_files,
                 "total_text_length": project.total_text_length,
             },
         })
@@ -257,7 +300,7 @@ def build_graph():
     """Serialize build claims for the same project within this process."""
     data = json_object_body()
     project_id = str(data.get("project_id") or "").strip()
-    if not project_id:
+    if not ProjectManager.is_valid_project_id(project_id):
         return _build_graph_impl(data)
     with _build_locks.get(project_id):
         return _build_graph_impl(data)
@@ -337,8 +380,7 @@ def _build_graph_impl(data: dict):
         if (
             project.status == ProjectStatus.GRAPH_COMPLETED
             and not force
-            and project.graph_build_task_id
-            and task_manager.get(project.graph_build_task_id) is not None
+            and project.graph_id
         ):
             return _reused_build_response(project, "Graph build already completed.")
 
@@ -373,6 +415,7 @@ def _build_graph_impl(data: dict):
         if project.status == ProjectStatus.FAILED or (
             force and project.status == ProjectStatus.GRAPH_COMPLETED
         ):
+            _ensure_no_running_meeting(project_id)
             graph_id_to_delete = project.graph_id
             graph_guard = (
                 graph_lifecycle_lock(graph_id_to_delete)
@@ -461,11 +504,14 @@ def _build_graph_impl(data: dict):
                 build_logger.error("[%s] Graph build failed: %s", task_id, str(e))
                 build_logger.debug(traceback.format_exc())
 
+                task_manager.fail(task_id, str(e), message=f"Graph build failed: {str(e)}")
                 with _build_locks.get(project_id):
                     project.status = ProjectStatus.FAILED
                     project.error = str(e)
-                    ProjectManager.save_project(project)
-                    task_manager.fail(task_id, str(e), message=f"Graph build failed: {str(e)}")
+                    try:
+                        ProjectManager.save_project(project)
+                    except OSError:
+                        build_logger.exception("[%s] Could not record the failed build", task_id)
 
         thread = threading.Thread(target=build_task, daemon=True)
         thread.start()
@@ -506,7 +552,7 @@ def get_graph_data(identifier: str):
     project = ProjectManager.get_project(identifier)
     if project is not None:
         builder = GraphBuilderService(api_key=Config.ZEP_API_KEY) if Config.ZEP_API_KEY else None
-        graph, live = load_project_graph(project, builder)
+        graph, live = load_project_graph(project, builder, fresh=request.args.get("fresh") == "1")
         if graph is None:
             return jsonify({"success": False, "error": "Graph not built yet"}), 404
         nodes = graph.get("nodes", [])
