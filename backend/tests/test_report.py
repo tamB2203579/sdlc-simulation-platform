@@ -347,20 +347,63 @@ def test_generate_diagram_stores_mermaid_and_validates_links(report_dirs):
     assert ReportManager.get_diagrams(report_id)[0]["diagram_id"] == rec["diagram_id"]
 
 
-def test_generate_diagram_replaces_same_type_and_keeps_others(report_dirs):
+def test_generate_diagram_keeps_every_request_in_type_order(report_dirs):
     from app.services.report.diagrams import generate_diagram
 
     report_id = _report_with_requirements()
     generate_diagram(report_id, "use_case", llm_client=_FakeDiagramLLM())
-    generate_diagram(report_id, "use_case", llm_client=_FakeDiagramLLM())  # redraw
     generate_diagram(report_id, "architecture", llm_client=_FakeDiagramLLM())
+    generate_diagram(report_id, "use_case", llm_client=_FakeDiagramLLM())
 
     diagrams = ReportManager.get_diagrams(report_id)
-    assert [d["type"] for d in diagrams] == ["use_case", "architecture"]  # one per type, ordered
+    assert [d["type"] for d in diagrams] == ["use_case", "use_case", "architecture"]
 
 
-def test_generate_diagram_falls_back_when_llm_fails(report_dirs):
+@pytest.mark.parametrize(
+    "source",
+    [
+        "@startuml left to right direction\nactor A\n@enduml",
+        "@startuml\n\nleft to right direction\nactor A\n@enduml",
+        "@startuml\ntop to bottom direction\nactor A\n@enduml",
+        "@startuml\nactor A\n@enduml",
+    ],
+)
+def test_use_case_direction_is_on_its_own_line(source):
+    from app.services.report.diagrams import _left_to_right
+
+    lines = [line for line in _left_to_right(source).split("\n") if line]
+    assert lines == ["@startuml", "left to right direction", "actor A", "@enduml"]
+
+
+def test_generate_diagram_stores_a_left_to_right_use_case(report_dirs):
     from app.services.report.diagrams import generate_diagram
+
+    class _SameLineLLM(_FakeDiagramLLM):
+        def chat_json(self, *a, **k):
+            return {"title": "Use Cases", "mermaid": "@startuml left to right direction\nactor A\n@enduml", "linked_req_ids": []}
+
+    record = generate_diagram(_report_with_requirements(), "use_case", llm_client=_SameLineLLM())
+    assert record["mermaid"].startswith("@startuml\nleft to right direction\nactor A")
+
+
+def test_delete_diagram_removes_only_that_diagram(report_dirs):
+    from app.services.report.diagrams import generate_diagram
+
+    report_id = _report_with_requirements()
+    first = generate_diagram(report_id, "use_case", llm_client=_FakeDiagramLLM())
+    second = generate_diagram(report_id, "use_case", llm_client=_FakeDiagramLLM())
+
+    assert ReportManager.delete_diagram(report_id, first["diagram_id"]) is True
+    assert [d["diagram_id"] for d in ReportManager.get_diagrams(report_id)] == [second["diagram_id"]]
+    assert ReportManager.delete_diagram(report_id, first["diagram_id"]) is False
+
+
+def test_delete_diagram_of_an_unknown_report_is_refused(report_dirs):
+    assert ReportManager.delete_diagram("report_0123456789ab", "diag_000000000000") is False
+
+
+def test_generate_diagram_reports_an_llm_failure(report_dirs):
+    from app.services.report.diagrams import DiagramGenerationError, generate_diagram
 
     class _BrokenLLM:
         model = "broken"
@@ -369,9 +412,9 @@ def test_generate_diagram_falls_back_when_llm_fails(report_dirs):
             raise RuntimeError("down")
 
     report_id = _report_with_requirements()
-    rec = generate_diagram(report_id, "architecture", llm_client=_BrokenLLM())
-    assert rec["format"] == "mermaid" and rec["mermaid"].startswith("flowchart TB")  # placeholder dialect
-    assert rec["linked_req_ids"] == ["SRS-X-001", "SRS-X-002"]  # architecture covers all
+    with pytest.raises(DiagramGenerationError):
+        generate_diagram(report_id, "architecture", llm_client=_BrokenLLM())
+    assert ReportManager.get_diagrams(report_id) == []
 
 
 def _fake_gen_diagram(report_id, diagram_type, progress_callback=None, llm_client=None):
@@ -481,18 +524,66 @@ def test_export_zip_bundles_md_docx_and_manifest(report_dirs):
         names = zf.namelist()
         assert "srs.md" in names and "srs.docx" in names and "manifest.json" in names
         assert "diagrams/use_case.drawio" in names and "diagrams/use_case.mmd" in names
+        assert b".svg, .png" in zf.read("diagrams/use_case.MISSING.txt")
         manifest = json.loads(zf.read("manifest.json"))
         assert manifest["standard"] == "nasa" and manifest["version"] == 1
 
 
+def test_export_zip_gives_each_diagram_four_files(report_dirs):
+    import base64
+    import io
+    import json
+    import zipfile
+    from app.services.report.export import export_zip
+
+    rid = _completed_report_with_content()
+    png = "data:image/png;base64," + base64.b64encode(b"png-bytes").decode()
+    common = {"title": "Use Cases", "type": "use_case", "linked_req_ids": []}
+    ReportManager.save_diagrams(rid, [
+        {**common, "diagram_id": "diag_000000000001", "format": "plantuml", "mermaid": "@startuml\n@enduml",
+         "drawio_xml": "<mxfile/>", "svg": "<svg/>", "png": png},
+        {**common, "diagram_id": "diag_000000000002", "format": "plantuml", "mermaid": "@startuml\nactor A\n@enduml",
+         "drawio_xml": "<mxfile/>", "svg": "<svg/>", "png": png},
+    ])
+
+    with zipfile.ZipFile(io.BytesIO(export_zip(rid).data)) as zf:
+        names = set(zf.namelist())
+        expected = {f"diagrams/{stem}.{ext}" for stem in ("use_case", "use_case_2") for ext in ("svg", "png", "drawio", "plantuml")}
+        assert expected <= names
+        assert not [name for name in names if "MISSING" in name or name.endswith(".puml")]
+        assert zf.read("diagrams/use_case.png") == b"png-bytes"
+        assert zf.read("diagrams/use_case_2.plantuml") == b"@startuml\nactor A\n@enduml"
+        assert expected <= set(json.loads(zf.read("manifest.json"))["files"])
+
+
 def test_export_drawio_single_and_bundle(report_dirs):
+    import io
+    import zipfile
     from app.services.report.export import export_drawio
 
     rid = _completed_report_with_content()
     one = export_drawio(rid, diagram_id="diag_000000000000")
     assert one.filename.endswith(".drawio") and b"mxGraphModel" in one.data
+
+    ReportManager.save_diagrams(rid, [
+        {"diagram_id": "diag_000000000001", "type": "use_case", "drawio_xml": "<mxfile/>"},
+        {"diagram_id": "diag_000000000002", "type": "sequence", "drawio_xml": ""},
+    ])
     allz = export_drawio(rid)
     assert allz.filename.endswith(".zip")
+    with zipfile.ZipFile(io.BytesIO(allz.data)) as zf:
+        assert set(zf.namelist()) == {"use_case.drawio", "sequence.MISSING.txt"}
+
+
+def test_export_drawio_refuses_a_diagram_that_was_never_converted(report_dirs):
+    from app.services.report.export import ExportUnavailable, export_drawio
+
+    rid = _completed_report_with_content()
+    ReportManager.save_diagrams(rid, [{"diagram_id": "diag_000000000001", "type": "use_case", "mermaid": "x", "drawio_xml": ""}])
+    with pytest.raises(ExportUnavailable):
+        export_drawio(rid, diagram_id="diag_000000000001")
+    with pytest.raises(ExportUnavailable):
+        export_drawio(rid)
 
 
 def test_export_unsupported_and_generating(report_dirs):

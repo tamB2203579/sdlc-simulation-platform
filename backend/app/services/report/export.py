@@ -322,30 +322,75 @@ def export_pdf(report_id: str, version: Optional[int] = None) -> ExportResult:
     return ExportResult(_render_pdf(document), f"{base}.pdf", "application/pdf")
 
 
+def _diagram_file_stems(diagrams: List[Dict[str, Any]]) -> List[str]:
+    """A distinct file name per diagram, since a report can hold several of one type."""
+    seen: Dict[str, int] = {}
+    stems: List[str] = []
+    for diagram in diagrams:
+        kind = str(diagram.get("type", "diagram"))
+        seen[kind] = seen.get(kind, 0) + 1
+        stems.append(kind if seen[kind] == 1 else f"{kind}_{seen[kind]}")
+    return stems
+
+
+def _missing_note(extensions: List[str]) -> str:
+    """Why a diagram lacks some files: they are made in the browser, by the Draw.io embed."""
+    return f"Not converted: {', '.join(extensions)}. Export from the report page, which converts diagrams with Draw.io."
+
+
 def export_drawio(report_id: str, version: Optional[int] = None, diagram_id: Optional[str] = None) -> ExportResult:
-    """One diagram's .drawio when diagram_id is given, else a .zip of every diagram's .drawio."""
+    """One diagram's .drawio when diagram_id is given, else a .zip of every converted diagram's .drawio."""
     _, _content, diagrams, base = _load(report_id, version)
     if not diagrams:
         raise ExportError("No diagrams to export")
-
-    def _xml(d: Dict[str, Any]) -> str:
-        return d.get("drawio_xml") or f"<!-- No Draw.io XML saved yet. Mermaid source:\n{d.get('mermaid', '')}\n-->"
 
     if diagram_id:
         d = next((x for x in diagrams if x.get("diagram_id") == diagram_id), None)
         if d is None:
             raise ExportError("Diagram not found")
-        return ExportResult(_xml(d).encode("utf-8"), f"{base}_{d.get('type', 'diagram')}.drawio", "application/xml")
+        if not d.get("drawio_xml"):
+            raise ExportUnavailable(_missing_note([".drawio"]))
+        return ExportResult(d["drawio_xml"].encode("utf-8"), f"{base}_{d.get('type', 'diagram')}.drawio", "application/xml")
 
+    if not any(d.get("drawio_xml") for d in diagrams):
+        raise ExportUnavailable(_missing_note([".drawio"]))
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        for d in diagrams:
-            zf.writestr(f"{d.get('type', 'diagram')}.drawio", _xml(d))
+        for stem, d in zip(_diagram_file_stems(diagrams), diagrams):
+            if d.get("drawio_xml"):
+                zf.writestr(f"{stem}.drawio", d["drawio_xml"])
+            else:
+                zf.writestr(f"{stem}.MISSING.txt", _missing_note([".drawio"]))
     return ExportResult(buf.getvalue(), f"{base}_diagrams.zip", "application/zip")
 
 
+def _png_bytes(diagram: Dict[str, Any]) -> Optional[bytes]:
+    """The diagram's saved PNG, or None when there is no valid one."""
+    png = diagram.get("png") or ""
+    if not png.startswith("data:image") or "," not in png:
+        return None
+    try:
+        return base64.b64decode(png.split(",", 1)[1])
+    except ValueError:
+        return None
+
+
+def _diagram_files(stem: str, diagram: Dict[str, Any]) -> Tuple[Dict[str, Any], List[str]]:
+    """The bundle files of one diagram by name, and the extensions it has no content for."""
+    source_ext = ".plantuml" if diagram.get("format") == "plantuml" else ".mmd"
+    svg = diagram.get("svg") or ""
+    contents = {
+        ".svg": svg if svg.strip().startswith("<svg") else None,
+        ".png": _png_bytes(diagram),
+        ".drawio": diagram.get("drawio_xml") or None,
+        source_ext: diagram.get("mermaid", ""),
+    }
+    files = {f"diagrams/{stem}{ext}": data for ext, data in contents.items() if data is not None}
+    return files, [ext for ext, data in contents.items() if data is None]
+
+
 def export_zip(report_id: str, version: Optional[int] = None) -> ExportResult:
-    """Package srs.md, srs.docx, srs.pdf (if renderable), diagrams/ and a manifest."""
+    """Package srs.md, srs.docx, srs.pdf (if renderable), each diagram's SVG, PNG, Draw.io and source files, and a manifest."""
     state, content, diagrams, base = _load(report_id, version)
     files: List[str] = []
     buf = io.BytesIO()
@@ -361,24 +406,13 @@ def export_zip(report_id: str, version: Optional[int] = None) -> ExportResult:
             logger.warning("ZIP export without PDF: %s", exc)
             zf.writestr("srs.pdf.MISSING.txt", f"PDF not generated: {exc}")
 
-        for d in diagrams:
-            dtype = d.get("type", "diagram")
-            if d.get("drawio_xml"):
-                zf.writestr(f"diagrams/{dtype}.drawio", d["drawio_xml"])
-                files.append(f"diagrams/{dtype}.drawio")
-            if (d.get("svg") or "").strip().startswith("<svg"):
-                zf.writestr(f"diagrams/{dtype}.svg", d["svg"])
-                files.append(f"diagrams/{dtype}.svg")
-            png = d.get("png") or ""
-            if png.startswith("data:image") and "," in png:
-                try:
-                    zf.writestr(f"diagrams/{dtype}.png", base64.b64decode(png.split(",", 1)[1]))
-                    files.append(f"diagrams/{dtype}.png")
-                except Exception:  # noqa: BLE001
-                    pass
-            src_ext = "puml" if d.get("format") == "plantuml" else "mmd"
-            zf.writestr(f"diagrams/{dtype}.{src_ext}", d.get("mermaid", ""))
-            files.append(f"diagrams/{dtype}.{src_ext}")
+        for stem, d in zip(_diagram_file_stems(diagrams), diagrams):
+            diagram_files, missing = _diagram_files(stem, d)
+            for name, data in diagram_files.items():
+                zf.writestr(name, data)
+                files.append(name)
+            if missing:
+                zf.writestr(f"diagrams/{stem}.MISSING.txt", _missing_note(missing))
 
         manifest = {
             "report_id": report_id,
