@@ -10,7 +10,7 @@ from flask import Blueprint, Response, jsonify, request
 from app.models.report_model import ReportManager, ReportStatus, VALID_STANDARDS, DEFAULT_STANDARD
 from app.models.simulation_model import SimulationManager, SimulationStatus
 from app.models.task_model import task_manager, TaskStatus
-from app.services.report.diagrams import DIAGRAM_TYPES, generate_and_save_diagram
+from app.services.report.diagrams import DIAGRAM_TYPES, diagram_patch_error, generate_and_save_diagram
 from app.services.report.export import ExportError, ExportFormatError, ExportNotReady, ExportUnavailable, export_report
 from app.services.report.generator import generate_and_save_report
 from app.services.report.versions import (
@@ -23,6 +23,7 @@ from app.services.report.versions import (
     save_edited_version,
     settle_interrupted,
 )
+from app.utils.locks import KeyedLocks
 from app.utils.logger import get_logger
 from app.utils.request_body import json_object_body
 from app.utils.timestamps import utc_now_iso
@@ -30,6 +31,9 @@ from app.utils.timestamps import utc_now_iso
 logger = get_logger(__name__)
 
 report_bp = Blueprint("report", __name__, url_prefix="/api/report")
+
+# Two requests for one standard must not both start a compilation.
+_compile_locks: KeyedLocks[threading.Lock] = KeyedLocks(threading.Lock)
 
 # A report may only be compiled once the meeting has finished.
 _REPORTABLE_STATUSES = frozenset({SimulationStatus.COMPLETED, SimulationStatus.STOPPED})
@@ -68,17 +72,18 @@ def generate_report():
         return jsonify({"success": False, "error": f"standard must be one of {list(VALID_STANDARDS)}"}), 400
 
     graph_id = data.get("graph_id") or sim.graph_id
-    existing = ReportManager.by_simulation(sim_id, standard)
-    if existing is not None and existing.status == ReportStatus.GENERATING and task_manager.is_active(
-        existing.generate_task_id
-    ):
-        return jsonify({"success": False, "error": f"The {standard.upper()} SRS is already being compiled"}), 409
-    # The task exists before the report says it is compiling, so a reader never sees it as interrupted.
-    task = task_manager.create("report_generate")
-    if existing is not None:
-        state = begin_recompile(existing.report_id, graph_id, task.task_id)
-    else:
-        state = ReportManager.create_report(sim_id, sim.project_id, graph_id, standard, task.task_id)
+    with _compile_locks.get(f"{sim_id}:{standard}"):
+        existing = ReportManager.by_simulation(sim_id, standard)
+        if existing is not None and existing.status == ReportStatus.GENERATING and task_manager.is_active(
+            existing.generate_task_id
+        ):
+            return jsonify({"success": False, "error": f"The {standard.upper()} SRS is already being compiled"}), 409
+        # The task exists before the report says it is compiling, so a reader never sees it as interrupted.
+        task = task_manager.create("report_generate")
+        if existing is not None:
+            state = begin_recompile(existing.report_id, graph_id, task.task_id)
+        else:
+            state = ReportManager.create_report(sim_id, sim.project_id, graph_id, standard, task.task_id)
 
     threading.Thread(target=_generate_task, args=(state.report_id, task.task_id), daemon=True).start()
     return jsonify({"success": True, "data": {
@@ -181,7 +186,7 @@ def _diagram_task(report_id: str, diagram_type: str, task_id: str) -> None:
 
 @report_bp.post("/<report_id>/diagrams/generate")
 def generate_diagram_route(report_id: str):
-    """Start async generation (or redraw) of one diagram type for a compiled report."""
+    """Start async generation of a new diagram of one type for a compiled report."""
     if not ReportManager.is_valid_report_id(report_id):
         return jsonify({"success": False, "error": "Invalid report ID"}), 404
     state = ReportManager.get_state(report_id)
@@ -222,22 +227,37 @@ def list_diagrams(report_id: str):
     return jsonify({"success": True, "data": ReportManager.get_diagrams(report_id)})
 
 
+@report_bp.delete("/<report_id>/diagrams/<diagram_id>")
+def delete_diagram(report_id: str, diagram_id: str):
+    """Delete one diagram from a report."""
+    if not ReportManager.is_valid_report_id(report_id):
+        return jsonify({"success": False, "error": "Invalid report ID"}), 404
+    if not ReportManager.delete_diagram(report_id, diagram_id):
+        return jsonify({"success": False, "error": "Diagram not found"}), 404
+    return jsonify({"success": True, "data": {"diagram_id": diagram_id}})
+
+
 @report_bp.put("/<report_id>/diagrams/<diagram_id>")
 def update_diagram(report_id: str, diagram_id: str):
     """Save edits to a diagram (Draw.io XML + rendered svg/png, or an edited Mermaid source)."""
     if not ReportManager.is_valid_report_id(report_id):
         return jsonify({"success": False, "error": "Invalid report ID"}), 404
     data = json_object_body()
-    diagrams = ReportManager.get_diagrams(report_id)
-    target = next((d for d in diagrams if d.get("diagram_id") == diagram_id), None)
-    if target is None:
-        return jsonify({"success": False, "error": "Diagram not found"}), 404
+    patch_error = diagram_patch_error(data)
+    if patch_error:
+        return jsonify({"success": False, "error": patch_error}), 400
 
-    for key in ("mermaid", "drawio_xml", "svg", "png", "title", "linked_req_ids"):
-        if key in data:
-            target[key] = data[key]
-    target["updated_at"] = utc_now_iso()
-    ReportManager.save_diagrams(report_id, diagrams)
+    with ReportManager.report_lock(report_id):
+        diagrams = ReportManager.get_diagrams(report_id)
+        target = next((d for d in diagrams if d.get("diagram_id") == diagram_id), None)
+        if target is None:
+            return jsonify({"success": False, "error": "Diagram not found"}), 404
+
+        for key in ("mermaid", "drawio_xml", "svg", "png", "title", "linked_req_ids"):
+            if key in data:
+                target[key] = data[key]
+        target["updated_at"] = utc_now_iso()
+        ReportManager.save_diagrams(report_id, diagrams)
     return jsonify({"success": True, "data": target})
 
 

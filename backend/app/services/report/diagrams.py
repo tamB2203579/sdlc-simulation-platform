@@ -1,6 +1,6 @@
 """Generate visual design models (Mermaid) from a compiled SRS: use-case, architecture, sequence.
 
-Each diagram is produced by the LLM, grounded strictly on the report's requirement records, and stored
+Each request adds a new diagram, since two requests may ask for different things, and is produced by the LLM, grounded strictly on the report's requirement records, and stored
 with the ``[SRS-...]`` ids it covers (``linked_req_ids``) so the report UI can cross-link diagrams and
 requirements. The Mermaid source is the source of truth; the ``.drawio``/``.svg``/``.png`` renders are
 filled in when the user saves the diagram in the embedded Draw.io editor, or exported.
@@ -8,6 +8,7 @@ filled in when the user saves the diagram in the embedded Draw.io editor, or exp
 
 from __future__ import annotations
 
+import re
 import uuid
 from typing import Any, Dict, List, Optional
 
@@ -42,13 +43,16 @@ _SPEC: Dict[str, Dict[str, str]] = {
             "error/exception handling, retries and alternate flows into the main use case they belong to; do not "
             "create a use case per requirement.\n"
             "Syntax order:\n"
-            "1. Add 'left to right direction' after @startuml to keep it compact.\n"
+            "1. Put 'left to right direction' on its own line directly below @startuml, never on the same line.\n"
             "2. Declare every actor FIRST, OUTSIDE any rectangle: actor \"Patient\" as Patient.\n"
             "3. Open the boundary and put ONLY use cases inside: rectangle \"System Name\" { usecase \"Book "
             "Appointment\" as UC1 ... }.\n"
-            "4. Associate actor to use case with a PLAIN line, NO arrowhead: Patient -- UC1.\n"
+            "4. Associate actor to use case with a PLAIN line, NO arrowhead. The order sets the side of the "
+            "diagram: write a human actor first so it stays on the left (Patient -- UC1), and write a third-party "
+            "system last so it goes on the right (UC1 -- PaymentGateway).\n"
             "5. include: base ..> included : <<include>>. extend: extension ..> base : <<extend>>. "
-            "Use include/extend sparingly for the few that matter. End with @enduml."
+            "Use include/extend sparingly for the few that matter. Do not also link an actor to a use case it "
+            "reaches through <<include>>. End with @enduml."
         ),
     },
     "architecture": {
@@ -86,6 +90,9 @@ _MERMAID_RULES = (
     "5. Use the plain ASCII hyphen '-' only; never a unicode dash."
 )
 
+_STARTUML_LINE = re.compile(r"^@startuml\b[^\n]*")
+_DIRECTION_LINE = re.compile(r"^[ \t]*(?:left to right|top to bottom) direction[ \t]*\n", re.MULTILINE)
+
 _PLANTUML_RULES = (
     "Follow PlantUML syntax: the diagram starts with @startuml and ends with @enduml. Declare actors and "
     "use cases with simple ASCII aliases (actor \"Patient\" as Patient; usecase \"Book Appointment\" as UC1). "
@@ -93,6 +100,14 @@ _PLANTUML_RULES = (
     "plain line '--' (no arrowhead); reserve '..>' for include/extend only. "
     "Use only ASCII characters (plain hyphen '-'). Do not include skinparam or colors."
 )
+
+
+def _left_to_right(source: str) -> str:
+    """PlantUML source with the direction on its own line below @startuml, since text on that line is ignored."""
+    if not _STARTUML_LINE.match(source):
+        return source
+    body = _DIRECTION_LINE.sub("", _STARTUML_LINE.sub("", source, count=1))
+    return "@startuml\nleft to right direction" + body
 
 
 def _diagram_schema(req_ids: List[str]) -> Dict[str, Any]:
@@ -142,12 +157,35 @@ def _fallback_linked_ids(requirements: List[Dict[str, Any]], diagram_type: str) 
     return functional or [r["req_id"] for r in requirements]
 
 
+class DiagramGenerationError(RuntimeError):
+    """The LLM produced no usable diagram, so nothing was added."""
+
+
+MAX_DIAGRAM_FIELD_CHARS = 10_000_000
+_DIAGRAM_TEXT_FIELDS = ("mermaid", "drawio_xml", "svg", "png", "title")
+
+
+def diagram_patch_error(data: Dict[str, Any]) -> Optional[str]:
+    """The first invalid field in an edit of a saved diagram, or None."""
+    for key in _DIAGRAM_TEXT_FIELDS:
+        if key in data:
+            if not isinstance(data[key], str):
+                return f"{key} must be a string"
+            if len(data[key]) > MAX_DIAGRAM_FIELD_CHARS:
+                return f"{key} is too large"
+    if "linked_req_ids" in data:
+        linked = data["linked_req_ids"]
+        if not isinstance(linked, list) or not all(isinstance(item, str) for item in linked):
+            return "linked_req_ids must be a list of strings"
+    return None
+
+
 def generate_diagram(
     report_id: str,
     diagram_type: str,
     llm_client: Any = None,
 ) -> Dict[str, Any]:
-    """Generate one diagram of a type and store it, replacing any existing diagram of the same type."""
+    """Generate one diagram of a type and add it beside the existing ones; raises DiagramGenerationError on failure."""
     if diagram_type not in DIAGRAM_TYPES:
         raise ValueError(f"Unknown diagram type: {diagram_type}")
 
@@ -186,15 +224,14 @@ def generate_diagram(
         source = str(res.get("mermaid") or "").strip()
         title = str(res.get("title") or spec["title"]).strip() or spec["title"]
         linked_ids = [rid for rid in (res.get("linked_req_ids") or []) if rid in req_ids]
-    except Exception as exc:  # noqa: BLE001 - surface as an empty diagram the user can regenerate
+    except Exception as exc:  # noqa: BLE001 - the task reports it and the existing diagrams stay as they are
         logger.warning("Diagram generation failed for %s/%s: %s", report_id, diagram_type, exc)
+        raise DiagramGenerationError("The model could not generate this diagram. Try again.") from exc
 
     if not source:
-        source = (
-            "@startuml\nnote \"Diagram could not be generated — regenerate\" as N\n@enduml"
-            if fmt == "plantuml"
-            else f"{spec['header']}\n  note[\"Diagram could not be generated — regenerate or edit in Draw.io\"]"
-        )
+        raise DiagramGenerationError("The model returned an empty diagram. Try again.")
+    if diagram_type == "use_case":
+        source = _left_to_right(source)
     if not linked_ids:
         linked_ids = _fallback_linked_ids(requirements, diagram_type)
 
@@ -214,11 +251,11 @@ def generate_diagram(
         "updated_at": utc_now_iso(),
     }
 
-    # Replace any existing diagram of the same type (regenerate / redraw).
-    diagrams = [d for d in ReportManager.get_diagrams(report_id) if d.get("type") != diagram_type]
-    diagrams.append(record)
-    diagrams.sort(key=lambda d: DIAGRAM_TYPES.index(d["type"]) if d.get("type") in DIAGRAM_TYPES else 99)
-    ReportManager.save_diagrams(report_id, diagrams)
+    with ReportManager.report_lock(report_id):
+        diagrams = ReportManager.get_diagrams(report_id)
+        diagrams.append(record)
+        diagrams.sort(key=lambda d: DIAGRAM_TYPES.index(d["type"]) if d.get("type") in DIAGRAM_TYPES else 99)
+        ReportManager.save_diagrams(report_id, diagrams)
     return record
 
 

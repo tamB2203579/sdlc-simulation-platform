@@ -8,6 +8,7 @@ save against an outdated version is rejected instead of overwriting someone else
 
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, List, Optional
 
 from app.models.report_model import ReportManager, ReportState, ReportStatus, snapshot_meta
@@ -17,6 +18,8 @@ from app.utils.timestamps import utc_now_iso
 
 # Longest markdown accepted from the editor.
 MAX_MARKDOWN_CHARS = 2_000_000
+
+_REQ_ID = re.compile(r"SRS-[A-Z0-9]+-\d{3,}")
 
 
 class ReportNotFound(Exception):
@@ -33,6 +36,13 @@ class VersionConflict(Exception):
     def __init__(self, current_version: int):
         super().__init__(f"The SRS was saved as version {current_version} in the meantime")
         self.current_version = current_version
+
+
+def traceability_drift(markdown: str, requirements: List[Dict[str, Any]]) -> Dict[str, List[str]]:
+    """Requirement ids that an edit removed from the text, and ids in the text with no requirement record."""
+    in_text = set(_REQ_ID.findall(markdown))
+    recorded = {str(req.get("req_id")) for req in requirements if req.get("req_id")}
+    return {"missing_req_ids": sorted(recorded - in_text), "unknown_req_ids": sorted(in_text - recorded)}
 
 
 def _version_info(content: Dict[str, Any], version: int, is_current: bool) -> Dict[str, Any]:
@@ -68,6 +78,7 @@ def save_edited_version(report_id: str, markdown: str, base_version: int) -> Dic
             **content,
             "markdown_content": markdown,
             "sections": outline_from_markdown(markdown, content.get("sections")),
+            "traceability_drift": traceability_drift(markdown, content.get("requirements") or []),
             "version": new_version,
             "source": "edited",
             "saved_at": now,

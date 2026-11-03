@@ -22,6 +22,7 @@ import os
 import re
 import shutil
 import threading
+import time
 from typing import Any, Dict, List, Optional
 import uuid
 
@@ -48,6 +49,7 @@ REPORT_ID_REGEX = re.compile(r"^report_[0-9a-f]{12}$")
 
 VERSIONS_SUBDIR = "versions"
 SNAPSHOT_FILE = re.compile(r"^\d+\.json$")
+INDEX_RESCAN_SECONDS = 30.0
 
 
 @dataclass
@@ -128,6 +130,7 @@ class ReportManager:
     REPORTS_DIR: Optional[str] = None
     _report_locks: KeyedLocks[threading.Lock] = KeyedLocks(threading.Lock)
     _index_lock = threading.Lock()
+    _last_rescan: Dict[str, float] = {}
 
     @classmethod
     def is_valid_report_id(cls, report_id: str) -> bool:
@@ -186,12 +189,26 @@ class ReportManager:
         return index
 
     @classmethod
+    def _may_rescan(cls) -> bool:
+        """True when the index is missing or the last rescan is old enough, so unknown ids cannot force a scan each time."""
+        root = cls.reports_root()
+        now = time.monotonic()
+        with cls._index_lock:
+            last = cls._last_rescan.get(root)
+            if os.path.exists(cls._index_path()) and last is not None and now - last < INDEX_RESCAN_SECONDS:
+                return False
+            cls._last_rescan[root] = now
+        return True
+
+    @classmethod
     def _locate(cls, report_id: str) -> Optional[str]:
         """Folder of an existing report, or None; a stale or missing index entry triggers a rescan."""
         if not cls.is_valid_report_id(report_id):
             return None
         for index in (cls._read_index(), None):
             if index is None:
+                if not cls._may_rescan():
+                    return None
                 index = cls.rebuild_index()
             entry = index.get(report_id)
             path = cls._entry_dir(entry) if entry else None
@@ -334,6 +351,17 @@ class ReportManager:
     def save_diagrams(cls, report_id: str, diagrams: List[Dict[str, Any]]) -> None:
         """Persist the report's diagram list atomically."""
         write_json_atomic(os.path.join(cls._get_report_dir(report_id), "diagrams.json"), diagrams)
+
+    @classmethod
+    def delete_diagram(cls, report_id: str, diagram_id: str) -> bool:
+        """Remove one diagram from a report; False when the report has no such diagram."""
+        with cls.report_lock(report_id):
+            diagrams = cls.get_diagrams(report_id)
+            remaining = [d for d in diagrams if d.get("diagram_id") != diagram_id]
+            if len(remaining) == len(diagrams):
+                return False
+            cls.save_diagrams(report_id, remaining)
+        return True
 
 
     @classmethod
