@@ -1,5 +1,11 @@
 import type { NextConfig } from "next";
+import { existsSync } from "node:fs";
 import path from "node:path";
+
+// Next.js only loads .env files from this folder, so share the repo root's .env
+// with the backend. Variables that are already set keep their value.
+const rootEnvFile = path.resolve(__dirname, "../.env");
+if (existsSync(rootEnvFile)) process.loadEnvFile(rootEnvFile);
 
 const nextConfig: NextConfig = {
   // The MongoDB driver opens raw sockets and ships optional native bits; keep
