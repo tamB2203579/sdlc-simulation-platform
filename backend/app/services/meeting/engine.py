@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.services.meeting.oasis_logs import use_simulation_log_dir
@@ -41,6 +42,9 @@ CONTEXT_PHASES = frozenset({Phase.CUSTOMER, Phase.BA, Phase.DOMAIN_EXPERT})
 
 # How often the environment kept open after the meeting checks for commands.
 COMMAND_POLL_SECONDS = 0.5
+
+# A finished meeting exits after this long without a command, so a closed tab cannot leave it running forever.
+ENV_IDLE_TIMEOUT_SECONDS = 900.0
 
 
 def build_agent_graph(
@@ -313,12 +317,18 @@ class MeetingRun:
         server = CommandServer(self.store)
         self.store.set_env_status("alive")
         self.store.append_event("env_waiting")
+        deadline = time.monotonic() + ENV_IDLE_TIMEOUT_SECONDS
         try:
             while not self.store.stop_requested():
                 command = server.poll()
                 if command is None:
+                    if time.monotonic() >= deadline:
+                        self.store.append_event("env_idle_timeout")
+                        break
                     await asyncio.sleep(COMMAND_POLL_SECONDS)
-                elif command.command_type == CommandType.CLOSE_ENV.value:
+                    continue
+                deadline = time.monotonic() + ENV_IDLE_TIMEOUT_SECONDS
+                if command.command_type == CommandType.CLOSE_ENV.value:
                     server.respond(command, CommandStatus.COMPLETED, {"message": "Environment is closing"})
                     break
                 else:

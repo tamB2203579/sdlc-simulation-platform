@@ -22,6 +22,7 @@ LEFT JOIN user u ON u.user_id = t.user_id
 LEFT JOIN post p ON p.post_id = json_extract(t.info, '$.post_id')
 WHERE t.rowid > ? AND t.rowid <= ? AND t.action IN ({_ACTION_PLACEHOLDERS})
 ORDER BY t.rowid
+LIMIT ?
 """
 
 
@@ -63,13 +64,18 @@ def _connect(db_path: str) -> sqlite3.Connection:
     return sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
 
 
-def fetch_utterances(db_path: str, after_rowid: int = 0, until_rowid: Optional[int] = None) -> List[Utterance]:
-    """Meeting utterances with trace rowid in (after_rowid, until_rowid], oldest first."""
+def fetch_utterances(
+    db_path: str,
+    after_rowid: int = 0,
+    until_rowid: Optional[int] = None,
+    limit: Optional[int] = None,
+) -> List[Utterance]:
+    """Meeting utterances with trace rowid in (after_rowid, until_rowid], oldest first, at most limit of them."""
     if not os.path.exists(db_path):
         return []
     upper = until_rowid if until_rowid is not None else 2**62
     with closing(_connect(db_path)) as conn:
-        rows = conn.execute(_UTTERANCE_QUERY, (after_rowid, upper, *SRS_ACTION_VALUES)).fetchall()
+        rows = conn.execute(_UTTERANCE_QUERY, (after_rowid, upper, *SRS_ACTION_VALUES, -1 if limit is None else limit)).fetchall()
 
     utterances: List[Utterance] = []
     for rowid, user_id, name, user_name, action, info_text, post_content in rows:
