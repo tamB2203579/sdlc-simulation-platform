@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Step 2 workspace — Setup & Review (S2-05).
+ * Step 2 workspace — Setup & Review.
  *
  * Split layout (like Step 1): the prior knowledge graph on the left, the step
  * content on the right. Mounted at /simulation/<simulation_id>, it resolves the

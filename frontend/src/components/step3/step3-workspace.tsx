@@ -302,7 +302,7 @@ export function Step3Workspace({
     })();
   }, [appendLog, projectId, simId, t]);
 
-  // 4. Real-time Polling Loop (S2-10): run-status, transcript, graph updates.
+  // 4. Real-time Polling Loop: run-status, transcript, graph updates.
   // Stops once the run ends, after reading the transcript's final tail.
   useEffect(() => {
     if (!simId || !pollActive) return;
@@ -447,7 +447,7 @@ export function Step3Workspace({
     };
   }, [appendLog, meetingActive]);
 
-  // Meeting Controls (S2-10)
+  // Meeting Controls
   const handleStop = useCallback(async () => {
     if (!simId) return;
     setIsActionLoading(true);

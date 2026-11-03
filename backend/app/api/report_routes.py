@@ -1,4 +1,4 @@
-"""Report API routes: SRS compilation, realtime streaming, retrieval (Module 5.0, Step 4)."""
+"""Report API routes: SRS compilation, realtime streaming, retrieval (Step 4)."""
 
 from __future__ import annotations
 
@@ -155,7 +155,7 @@ def reports_by_simulation(sim_id: str):
     return jsonify({"success": True, "data": [_summary(s) for s in ReportManager.list_by_simulation(sim_id)]})
 
 
-# --- S3-02: design diagrams (Mermaid) ---
+# --- design diagrams (Mermaid) ---
 
 def _diagram_task(report_id: str, diagram_type: str, task_id: str) -> None:
     """Background diagram generation; surfaces failures to the task."""
@@ -234,7 +234,7 @@ def update_diagram(report_id: str, diagram_id: str):
     return jsonify({"success": True, "data": target})
 
 
-# --- S3-05: multi-format export ---
+# --- multi-format export ---
 
 @report_bp.get("/<report_id>/export")
 def export_report_route(report_id: str):

@@ -1,4 +1,4 @@
-"""Tests for the multi-format document parser (TS-05)."""
+"""Tests for the multi-format document parser."""
 
 import docx
 import pymupdf

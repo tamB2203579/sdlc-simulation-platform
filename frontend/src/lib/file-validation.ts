@@ -1,7 +1,7 @@
 /**
  * Client-side file validation. Mirrors the backend whitelist + size cap so
  * users get instant feedback; the backend remains the authority. Reused by the
- * TS-04 dropzone and anywhere else files are accepted — do not reimplement.
+ * file dropzone and anywhere else files are accepted — do not reimplement.
  */
 
 import {
