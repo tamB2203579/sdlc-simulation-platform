@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -54,6 +55,12 @@ class PersistedBatch:
     graph_id: str
     batch_id: str
     operation_id: str
+
+
+# Every open workspace polls the graph, so polls within this window share one read from Zep.
+GRAPH_CACHE_SECONDS = 30.0
+_graph_cache: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+_graph_cache_lock = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -699,14 +706,36 @@ class GraphBuilderService:
         self.client.graph.delete(graph_id=graph_id)
 
 
-def load_project_graph(project: Project, builder: Optional["GraphBuilderService"]) -> Tuple[Optional[Dict[str, Any]], bool]:
-    """Latest graph of a project and whether it is live: read from Zep and saved locally, else the saved copy."""
+def clear_graph_cache() -> None:
+    """Forget every cached graph."""
+    with _graph_cache_lock:
+        _graph_cache.clear()
+
+
+def _save_graph_if_changed(project_id: str, graph: Dict[str, Any]) -> None:
+    """Keep the local copy current without rewriting it when nothing changed."""
+    try:
+        if ProjectManager.get_graph(project_id) != graph:
+            ProjectManager.save_graph(project_id, graph)
+    except OSError as exc:
+        logger.warning("Could not save the graph of project %s: %s", project_id, exc)
+
+
+def load_project_graph(project: Project, builder: Optional["GraphBuilderService"], fresh: bool = False) -> Tuple[Optional[Dict[str, Any]], bool]:
+    """Latest graph of a project and whether it is live: from Zep or a short cache unless fresh is set, else the saved copy."""
     if builder is not None and project.graph_id:
+        now = time.monotonic()
+        with _graph_cache_lock:
+            cached = _graph_cache.get(project.graph_id)
+        if cached is not None and not fresh and now - cached[0] < GRAPH_CACHE_SECONDS:
+            return cached[1], True
         try:
             graph = builder.get_graph_data(project.graph_id)
         except Exception as exc:
             logger.warning("Could not read graph %s from Zep, serving the saved copy: %s", project.graph_id, exc)
         else:
-            ProjectManager.save_graph(project.project_id, graph)
+            with _graph_cache_lock:
+                _graph_cache[project.graph_id] = (now, graph)
+            _save_graph_if_changed(project.project_id, graph)
             return graph, True
     return ProjectManager.get_graph(project.project_id), False

@@ -1,12 +1,17 @@
 """In-memory background task registry and models."""
 
 import threading
+import time
 import uuid
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, Optional
 
 from app.utils.timestamps import utc_now_iso
+
+
+# Finished tasks stay readable this long; every workspace falls back to the state saved on disk afterwards.
+TASK_TTL_SECONDS = 3600.0
 
 
 class TaskStatus(str, Enum):
@@ -52,16 +57,26 @@ class Task:
 class TaskManager:
     """Thread-safe in-memory task registry keyed by task ID."""
 
-    def __init__(self) -> None:
+    def __init__(self, ttl_seconds: float = TASK_TTL_SECONDS) -> None:
         self._tasks: Dict[str, Task] = {}
+        self._finished_at: Dict[str, float] = {}
+        self._ttl_seconds = ttl_seconds
         self._lock = threading.Lock()
 
     def create(self, task_type: str) -> Task:
         """Create and register a new pending task."""
         task = Task(task_id=f"task_{uuid.uuid4().hex[:12]}", task_type=task_type)
         with self._lock:
+            self._evict_expired()
             self._tasks[task.task_id] = task
         return task
+
+    def _evict_expired(self) -> None:
+        cutoff = time.monotonic() - self._ttl_seconds
+        for task_id, finished_at in list(self._finished_at.items()):
+            if finished_at <= cutoff:
+                del self._finished_at[task_id]
+                self._tasks.pop(task_id, None)
 
     def update(
         self,
@@ -81,6 +96,8 @@ class TaskManager:
                 return
             if status is not None:
                 task.status = status
+                if status in (TaskStatus.COMPLETED, TaskStatus.FAILED):
+                    self._finished_at[task_id] = time.monotonic()
             if progress is not None:
                 task.progress = max(0, min(100, progress))
             if message is not None:

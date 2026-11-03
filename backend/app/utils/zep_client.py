@@ -164,7 +164,6 @@ def call_zep_read_with_retry(
 
 # Lifecycle locks keyed by graph ID; complements, not replaces, a distributed lock.
 _graph_locks: KeyedLocks[threading.RLock] = KeyedLocks(threading.RLock)
-_graph_readers: dict[str, set[str]] = {}
 
 
 def graph_lifecycle_lock(graph_id: str) -> threading.RLock:
@@ -173,34 +172,6 @@ def graph_lifecycle_lock(graph_id: str) -> threading.RLock:
     if not graph_id:
         raise ValueError("graph_id is required for lifecycle locking")
     return _graph_locks.get(graph_id)
-
-
-def register_graph_reader(graph_id: str, reader_id: str) -> None:
-    """Register a long-running read lease under the graph lifecycle lock."""
-
-    if not reader_id:
-        raise ValueError("reader_id is required")
-    with graph_lifecycle_lock(graph_id):
-        _graph_readers.setdefault(graph_id, set()).add(reader_id)
-
-
-def unregister_graph_reader(graph_id: str, reader_id: str) -> None:
-    """Release a previously registered graph read lease."""
-
-    with graph_lifecycle_lock(graph_id):
-        readers = _graph_readers.get(graph_id)
-        if not readers:
-            return
-        readers.discard(reader_id)
-        if not readers:
-            _graph_readers.pop(graph_id, None)
-
-
-def get_graph_readers(graph_id: str) -> list[str]:
-    """Return active reader IDs while serializing with lifecycle mutations."""
-
-    with graph_lifecycle_lock(graph_id):
-        return sorted(_graph_readers.get(graph_id, set()))
 
 
 # Node/edge pagination via opaque response cursors

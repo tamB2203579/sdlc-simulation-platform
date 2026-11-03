@@ -110,11 +110,7 @@ def _string_list(data: Dict[str, Any], field: str) -> List[str]:
 
 
 def _resolve_graph_id(data: Dict[str, Any]) -> str:
-    """graph_id from the body, falling back to the simulation's or project's graph."""
-    graph_id = str(data.get("graph_id") or "").strip()
-    if graph_id:
-        return graph_id
-
+    """The simulation's or project's own graph; a graph_id from the body counts only when neither is given."""
     simulation_id = str(data.get("simulation_id") or "").strip()
     if simulation_id:
         state = SimulationManager.get_simulation(simulation_id)
@@ -133,6 +129,9 @@ def _resolve_graph_id(data: Dict[str, Any]) -> str:
             raise LookupError(f"Project {project_id} has no knowledge graph")
         return project.graph_id
 
+    graph_id = str(data.get("graph_id") or "").strip()
+    if graph_id:
+        return graph_id
     raise ValueError("graph_id is required")
 
 

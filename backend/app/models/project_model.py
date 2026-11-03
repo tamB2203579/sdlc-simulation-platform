@@ -11,6 +11,9 @@ from typing import Any, Dict, List, Optional
 
 from app.config import Config
 from app.utils.json_store import read_json, write_json_atomic
+from app.utils.logger import get_logger
+
+logger = get_logger(__name__)
 
 PROJECT_ID_REGEX = re.compile(r"proj_[0-9a-f]{12}")
 
@@ -191,7 +194,11 @@ class ProjectManager:
         data = read_json(cls._get_project_meta_path(project_id))
         if not isinstance(data, dict):
             return None
-        return Project.from_dict(data)
+        try:
+            return Project.from_dict(data)
+        except (KeyError, TypeError, ValueError) as error:
+            logger.warning("Ignoring unreadable project %s: %s", project_id, error)
+            return None
 
     @classmethod
     def list_projects(cls, limit: Optional[int] = 50) -> List[Project]:
