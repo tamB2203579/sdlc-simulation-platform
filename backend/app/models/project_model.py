@@ -1,6 +1,7 @@
 """Project model and file-based persistence helpers."""
 
 import os
+import re
 import shutil
 import uuid
 from dataclasses import dataclass, field
@@ -10,6 +11,8 @@ from typing import Any, Dict, List, Optional
 
 from app.config import Config
 from app.utils.json_store import read_json, write_json_atomic
+
+PROJECT_ID_REGEX = re.compile(r"proj_[0-9a-f]{12}")
 
 
 class ProjectStatus(str, Enum):
@@ -121,8 +124,15 @@ class ProjectManager:
         os.makedirs(cls._projects_dir(), exist_ok=True)
 
     @classmethod
+    def is_valid_project_id(cls, project_id: Any) -> bool:
+        """True if project_id is exactly the format create_project generates."""
+        return isinstance(project_id, str) and PROJECT_ID_REGEX.fullmatch(project_id) is not None
+
+    @classmethod
     def _get_project_dir(cls, project_id: str) -> str:
-        """Return a project's directory path."""
+        """Return a project's directory path; raises ValueError on a bad ID so no path can leave the projects root."""
+        if not cls.is_valid_project_id(project_id):
+            raise ValueError(f"Invalid project ID format: {project_id!r}")
         return os.path.join(cls._projects_dir(), project_id)
 
     @classmethod
@@ -175,7 +185,9 @@ class ProjectManager:
 
     @classmethod
     def get_project(cls, project_id: str) -> Optional[Project]:
-        """Load project by ID, or return None if not found or unreadable."""
+        """Load project by ID, or return None if invalid, not found or unreadable."""
+        if not cls.is_valid_project_id(project_id):
+            return None
         data = read_json(cls._get_project_meta_path(project_id))
         if not isinstance(data, dict):
             return None
@@ -198,6 +210,8 @@ class ProjectManager:
     @classmethod
     def delete_project(cls, project_id: str) -> bool:
         """Delete project directory and contents. Return True if removed."""
+        if not cls.is_valid_project_id(project_id):
+            return False
         project_dir = cls._get_project_dir(project_id)
 
         if not os.path.exists(project_dir):
@@ -238,6 +252,8 @@ class ProjectManager:
     @classmethod
     def get_extracted_text(cls, project_id: str) -> Optional[str]:
         """Return extracted text for a project, or None."""
+        if not cls.is_valid_project_id(project_id):
+            return None
         text_path = cls._get_project_text_path(project_id)
 
         if not os.path.exists(text_path):
@@ -254,4 +270,6 @@ class ProjectManager:
     @classmethod
     def get_graph(cls, project_id: str) -> Optional[Dict[str, Any]]:
         """Return extracted graph data, or None."""
+        if not cls.is_valid_project_id(project_id):
+            return None
         return read_json(cls._get_project_graph_path(project_id))
