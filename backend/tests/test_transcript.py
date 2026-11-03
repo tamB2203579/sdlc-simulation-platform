@@ -110,6 +110,31 @@ def test_a_limit_larger_than_the_table_returns_everything(db_path):
     assert len(fetch_utterances(db_path, limit=100)) == 4
 
 
+def test_reading_only_some_actions_happens_in_the_query(db_path):
+    clarify = SrsAction.CLARIFY_QUESTION.value
+
+    assert [u.rowid for u in fetch_utterances(db_path, actions=[clarify])] == [3, 4, 5]
+    assert [u.rowid for u in fetch_utterances(db_path, actions=[clarify], limit=1)] == [3]
+
+
+def test_actions_outside_the_meeting_are_never_read(db_path):
+    assert fetch_utterances(db_path, actions=["sign_up"]) == []
+
+
+def test_reading_one_requirement_skips_rows_without_one(db_path):
+    assert [u.rowid for u in fetch_utterances(db_path, post_id=1)] == [1, 3, 4]
+    assert fetch_utterances(db_path, post_id=2) == []
+
+
+def test_reading_one_requirement_survives_a_row_with_unusable_info(db_path):
+    conn = sqlite3.connect(db_path)
+    _trace(conn, 1, SrsAction.CLARIFY_QUESTION.value, "{not json")
+    conn.commit()
+    conn.close()
+
+    assert [u.rowid for u in fetch_utterances(db_path, post_id=1)] == [1, 3, 4]
+
+
 def _rowids(page):
     return [utterance.rowid for utterance in page]
 

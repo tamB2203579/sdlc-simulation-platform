@@ -12,7 +12,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 from app.services.meeting.srs import SRS_ACTION_VALUES, SrsAction
 from app.services.simulation_config_generator import normalize_role, role_group
 
-_ACTION_PLACEHOLDERS = ", ".join("?" for _ in SRS_ACTION_VALUES)
+_INFO_POST_ID = "CASE WHEN json_valid(t.info) THEN json_extract(t.info, '$.post_id') END"
 
 # trace rows of meeting actions, with the speaker (user) and the requirement (post) they refer to.
 # json_valid guards the join: one trace row whose info is not valid JSON must not make
@@ -21,8 +21,8 @@ _UTTERANCE_QUERY = f"""
 SELECT t.rowid, t.user_id, u.name, u.user_name, t.action, t.info, p.content
 FROM trace t
 LEFT JOIN user u ON u.user_id = t.user_id
-LEFT JOIN post p ON p.post_id = CASE WHEN json_valid(t.info) THEN json_extract(t.info, '$.post_id') END
-WHERE t.rowid > ? AND t.rowid <= ? AND t.action IN ({_ACTION_PLACEHOLDERS})
+LEFT JOIN post p ON p.post_id = {_INFO_POST_ID}
+WHERE t.rowid > ? AND t.rowid <= ? AND t.action IN ({{actions}}){{post_filter}}
 ORDER BY t.rowid
 LIMIT ?
 """
@@ -71,13 +71,23 @@ def fetch_utterances(
     after_rowid: int = 0,
     until_rowid: Optional[int] = None,
     limit: Optional[int] = None,
+    actions: Optional[Sequence[str]] = None,
+    post_id: Optional[int] = None,
 ) -> List[Utterance]:
-    """Meeting utterances with trace rowid in (after_rowid, until_rowid], oldest first, at most limit of them."""
+    """Meeting utterances with trace rowid in (after_rowid, until_rowid], oldest first, at most limit of them, optionally only these actions or one requirement."""
     if not os.path.exists(db_path):
         return []
+    wanted = [action for action in SRS_ACTION_VALUES if not actions or action in actions]
+    if not wanted:
+        return []
     upper = until_rowid if until_rowid is not None else 2**62
+    query = _UTTERANCE_QUERY.format(
+        actions=", ".join("?" for _ in wanted),
+        post_filter=f" AND {_INFO_POST_ID} = ?" if post_id is not None else "",
+    )
+    params = [after_rowid, upper, *wanted, *([post_id] if post_id is not None else []), -1 if limit is None else limit]
     with closing(_connect(db_path)) as conn:
-        rows = conn.execute(_UTTERANCE_QUERY, (after_rowid, upper, *SRS_ACTION_VALUES, -1 if limit is None else limit)).fetchall()
+        rows = conn.execute(query, params).fetchall()
 
     utterances: List[Utterance] = []
     for rowid, user_id, name, user_name, action, info_text, post_content in rows:
@@ -124,24 +134,22 @@ def lookup_utterances(
 
     roles are role labels or aliases ("Customer", "BA", "Domain Expert"); query is a
     case-insensitive substring search over the statement, its evidence and the requirement.
+    Actions and post_id are filtered in SQL; roles and query need Python, since roles have aliases.
     """
-    utterances = fetch_utterances(db_path, after_rowid=after_rowid, until_rowid=until_rowid)
+    utterances = fetch_utterances(
+        db_path, after_rowid=after_rowid, until_rowid=until_rowid, actions=actions, post_id=post_id
+    )
 
     role_groups = {
         group
         for group in (role_group(normalize_role(role)) for role in roles or [])
         if group
     }
-    action_values = set(actions or ())
     needle = (query or "").strip().casefold()
 
     matched: List[Utterance] = []
     for utterance in utterances:
         if role_groups and role_group(normalize_role(utterance.role)) not in role_groups:
-            continue
-        if action_values and utterance.action not in action_values:
-            continue
-        if post_id is not None and utterance.post_id != post_id:
             continue
         if needle and not any(
             needle in part.casefold()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import atexit
+from contextlib import nullcontext
 import logging
 import os
 import signal
@@ -19,6 +20,7 @@ from app.config import Config
 from app.models.simulation_model import SimulationManager, SimulationStatus
 from app.services.meeting.ipc import CommandClient, CommandStatus, CommandType
 from app.services.meeting.run_state import TERMINAL_RUN_STATUSES, RunState, RunStatus, RunStore
+from app.utils.zep_client import graph_lifecycle_lock
 
 logger = logging.getLogger(__name__)
 
@@ -141,7 +143,11 @@ class SimulationRunner:
         cls.reconcile(sim_id)
         if force or cls.env_status(sim_id)["env_alive"]:
             cls._stop_for_restart(sim_id)
-        with SimulationManager.sim_lock(sim_id):
+        current = SimulationManager.get_simulation(sim_id)
+        graph_id = current.graph_id if current is not None else None
+        # Taken before sim_lock, the order a graph rebuild uses, so a rebuild cannot delete the graph mid-start.
+        graph_guard = graph_lifecycle_lock(graph_id) if graph_id else nullcontext()
+        with graph_guard, SimulationManager.sim_lock(sim_id):
             state = SimulationManager.get_simulation(sim_id)
             if state is None:
                 raise SimulationRunError("Simulation not found")

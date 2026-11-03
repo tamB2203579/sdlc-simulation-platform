@@ -416,14 +416,15 @@ def _build_graph_impl(data: dict):
         if project.status == ProjectStatus.FAILED or (
             force and project.status == ProjectStatus.GRAPH_COMPLETED
         ):
-            _ensure_no_running_meeting(project)
             graph_id_to_delete = project.graph_id
             graph_guard = (
                 graph_lifecycle_lock(graph_id_to_delete)
                 if graph_id_to_delete
                 else nullcontext()
             )
+            # Checked under the graph lock, which a meeting start also holds, so none can start in between.
             with graph_guard:
+                _ensure_no_running_meeting(project)
                 _delete_cloud_graph_if_present(graph_id_to_delete)
                 project.status = ProjectStatus.ONTOLOGY_GENERATED
                 _clear_project_graph_reference(project)
@@ -547,39 +548,29 @@ def get_build_status(task_id: str):
     return jsonify({"success": True, "data": task.to_dict()})
 
 
-@graph_bp.get("/data/<identifier>")
-def get_graph_data(identifier: str):
-    """Return the entity-relation graph for a project_id or graph_id, read live from Zep so knowledge added during a meeting shows up."""
-    project = ProjectManager.get_project(identifier)
-    if project is not None:
-        builder = GraphBuilderService(api_key=Config.ZEP_API_KEY) if Config.ZEP_API_KEY else None
-        graph, live = load_project_graph(project, builder, fresh=request.args.get("fresh") == "1")
-        if graph is None:
-            return jsonify({"success": False, "error": "Graph not built yet"}), 404
-        nodes = graph.get("nodes", [])
-        edges = graph.get("edges", [])
-        return jsonify({
-            "success": True,
-            "data": {
-                "graph_id": graph.get("graph_id") or project.graph_id,
-                "nodes": nodes,
-                "edges": edges,
-                "node_count": len(nodes),
-                "edge_count": len(edges),
-                "live": live,
-            },
-        })
+@graph_bp.get("/data/<project_id>")
+def get_graph_data(project_id: str):
+    """Return a project's entity-relation graph, read live from Zep so knowledge added during a meeting shows up.
 
-    # Fallback: treat identifier as a direct Zep graph_id
-    if not Config.ZEP_API_KEY:
+    Only project ids are accepted: a bare Zep graph_id could name any graph on the account.
+    """
+    project = ProjectManager.get_project(project_id)
+    if project is None:
         return jsonify({"success": False, "error": "Project not found"}), 404
-    try:
-        builder = GraphBuilderService(api_key=Config.ZEP_API_KEY)
-        graph_data = builder.get_graph_data(identifier)
-        return jsonify({"success": True, "data": graph_data})
-    except Exception:
-        logger.exception("Could not read graph %s", identifier)
-        return jsonify({
-            "success": False,
-            "error": "The graph could not be read; check the server logs",
-        }), 500
+    builder = GraphBuilderService(api_key=Config.ZEP_API_KEY) if Config.ZEP_API_KEY else None
+    graph, live = load_project_graph(project, builder, fresh=request.args.get("fresh") == "1")
+    if graph is None:
+        return jsonify({"success": False, "error": "Graph not built yet"}), 404
+    nodes = graph.get("nodes", [])
+    edges = graph.get("edges", [])
+    return jsonify({
+        "success": True,
+        "data": {
+            "graph_id": graph.get("graph_id") or project.graph_id,
+            "nodes": nodes,
+            "edges": edges,
+            "node_count": len(nodes),
+            "edge_count": len(edges),
+            "live": live,
+        },
+    })

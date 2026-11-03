@@ -24,20 +24,14 @@ function errorResponse(message: string, status: number): Response {
   return Response.json({ error: message }, { status });
 }
 
-/** A human-readable message for a stream error, whatever shape it arrives in. */
+/**
+ * The message the browser sees for a stream error. Provider errors can name the model or the
+ * endpoint, so they stay in the server log; only our own configuration errors are shown as is.
+ */
 function streamErrorMessage(error: unknown): string {
   if (error instanceof AgentConfigError) return error.message;
-  if (typeof error === "string" && error) return error;
-  if (error instanceof Error) {
-    if (error.message) return error.message;
-    const cause = (error as { cause?: unknown }).cause;
-    if (cause instanceof Error && cause.message) return cause.message;
-  }
-  if (error && typeof error === "object" && "message" in error) {
-    const message = (error as { message?: unknown }).message;
-    if (typeof message === "string" && message) return message;
-  }
-  return "The agent stream failed";
+  console.error("agent stream failed", error);
+  return "The agent stream failed; check the server logs";
 }
 
 export async function POST(request: Request): Promise<Response> {
