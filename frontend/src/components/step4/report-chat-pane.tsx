@@ -16,7 +16,7 @@
  * language without resetting the message history.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import {
@@ -178,6 +178,7 @@ export function ReportChatPane({
   // an empty draft when there is nothing saved yet.
   useEffect(() => {
     let cancelled = false;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- a new simulation starts from an empty draft while its history loads.
     setThreadId(newThreadId());
     setInitialMessages(null);
     setThreads([]);
@@ -536,15 +537,18 @@ function ChatSession({
   const { pendingAgent, consumeAgent, report } = useSrsSync();
 
   const contextRef = useRef({ simulationId, projectId, graphId, lang });
-  contextRef.current = { simulationId, projectId, graphId, lang };
 
   // Editor changes stay in the browser, so every turn carries the current text
   // for the agent's SRS tools; an oversized document falls back to the compiled copy.
-  const srsMarkdownRef = useRef("");
-  srsMarkdownRef.current = report.markdown;
+  const srsMarkdownRef = useRef(report.markdown);
   // The agent works on the template open in the editor, not just the latest one.
-  const reportIdRef = useRef<string | null>(null);
-  reportIdRef.current = report.reportId;
+  const reportIdRef = useRef<string | null>(report.reportId);
+
+  useLayoutEffect(() => {
+    contextRef.current = { simulationId, projectId, graphId, lang };
+    srsMarkdownRef.current = report.markdown;
+    reportIdRef.current = report.reportId;
+  });
 
   // A selection-triggered turn carries its passage once, on the request it
   // starts; the transport reads and clears it so later turns stay plain.
@@ -552,6 +556,7 @@ function ChatSession({
 
   const transport = useMemo(
     () =>
+      // eslint-disable-next-line react-hooks/refs -- body() reads the refs when a request is sent, not during render.
       new DefaultChatTransport({
         api: "/api/chat",
         body: () => {
@@ -608,11 +613,13 @@ function ChatSession({
   useEffect(() => {
     if (!pendingAgent) return;
     consumeAgent();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- moves a one-shot request from another pane into this queue.
     setQueued({ prompt: pendingAgent.prompt, selection: pendingAgent.selection });
   }, [consumeAgent, pendingAgent]);
 
   useEffect(() => {
     if (!queued || isBusy) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the queued prompt is sent exactly once, right here.
     setQueued(null);
     selectionRef.current = queued.selection;
     void sendMessage({ text: queued.prompt });
@@ -623,6 +630,7 @@ function ChatSession({
   useEffect(() => {
     if (!isEmpty) return;
     const controller = new AbortController();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- clears the old suggestions while new ones load.
     setSuggestions(null);
     setSuggestionsFailed(false);
 

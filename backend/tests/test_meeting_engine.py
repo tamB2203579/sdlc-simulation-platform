@@ -107,13 +107,13 @@ def test_render_meeting_state_lists_threads_and_trims_from_the_start():
 
 def test_allowed_actions_follow_the_turn_phase():
     """Each phase offers its role's actions; the closing phase lets the BA write specs and Customer review them."""
-    assert allowed_actions(Phase.CUSTOMER, "customer")[0] is SrsAction.PROPOSE_REQUIREMENT
-    assert SrsAction.CONFIRM_SPEC in allowed_actions(Phase.CUSTOMER, "customer")
-    assert SrsAction.PROPOSE_REQUIREMENT in allowed_actions(Phase.BA, "ba")
-    assert SrsAction.CLARIFY_QUESTION in allowed_actions(Phase.BA, "ba")
-    assert SrsAction.ASSERT_CONSTRAINT in allowed_actions(Phase.DOMAIN_EXPERT, "domainexpert")
-    assert allowed_actions(Phase.CLOSING, "ba") == [SrsAction.SYNTHESIZE_SPEC]
-    assert allowed_actions(Phase.CLOSING_REVIEW, "customer") == [SrsAction.CONFIRM_SPEC, SrsAction.ELABORATE_DETAIL]
+    assert allowed_actions(Phase.CUSTOMER)[0] is SrsAction.PROPOSE_REQUIREMENT
+    assert SrsAction.CONFIRM_SPEC in allowed_actions(Phase.CUSTOMER)
+    assert SrsAction.PROPOSE_REQUIREMENT in allowed_actions(Phase.BA)
+    assert SrsAction.CLARIFY_QUESTION in allowed_actions(Phase.BA)
+    assert SrsAction.ASSERT_CONSTRAINT in allowed_actions(Phase.DOMAIN_EXPERT)
+    assert allowed_actions(Phase.CLOSING) == [SrsAction.SYNTHESIZE_SPEC]
+    assert allowed_actions(Phase.CLOSING_REVIEW) == [SrsAction.CONFIRM_SPEC, SrsAction.ELABORATE_DETAIL]
 
 
 def test_statements_without_verified_evidence_are_flagged_unsupported():
@@ -493,6 +493,17 @@ def test_invalid_target_is_recorded_as_rejection(tmp_path, model):
     }]
 
 
+def test_empty_statement_is_rejected_so_the_agent_retries(tmp_path, model):
+    agent = MeetingAgent(1, {"role": "BA"}, str(tmp_path / "meeting.db"), model)
+    propose = agent._guarded(SrsAction.PROPOSE_REQUIREMENT, None, ["other"])
+
+    result = asyncio.run(propose(content="   ", agenda_topic="other", priority="must"))
+
+    assert result["success"] is False
+    assert agent.rejections[0]["reason"] == "empty_content"
+    assert agent._acted is False
+
+
 def test_closing_retries_after_an_invalid_target(simulation, model, monkeypatch):
     """An invalid post_id during closing is rejected, retried with the focused id, and still writes the spec."""
     _install_fake_astep(monkeypatch, first_post_id=0)
@@ -598,12 +609,12 @@ def test_customer_prioritizes_unanswered_questions_and_ba_skips_already_asked_th
 
     customer = MeetingAgent(0, {"role": "Customer"}, db_path, model)
     ba = MeetingAgent(1, {"role": "BA"}, db_path, model)
-    cust_turn = Turn(1, Phase.CUSTOMER, allowed_actions(Phase.CUSTOMER, "customer"), agenda=["Loyalty"])
+    cust_turn = Turn(1, Phase.CUSTOMER, allowed_actions(Phase.CUSTOMER), agenda=["Loyalty"])
     assert customer.turn_targets(cust_turn, threads) == {SrsAction.ELABORATE_DETAIL: [2]}
     prompt = asyncio.run(customer.env.to_text_prompt(cust_turn, utterances, customer.turn_targets(cust_turn, threads)))
     assert "## Questions awaiting your answer\n- #2: How many hours before for full refund?" in prompt
 
-    ba_turn = Turn(1, Phase.BA, allowed_actions(Phase.BA, "ba"))
+    ba_turn = Turn(1, Phase.BA, allowed_actions(Phase.BA))
     assert ba.turn_targets(ba_turn, threads)[SrsAction.CLARIFY_QUESTION] == [1]
 
 
@@ -860,7 +871,7 @@ def test_ba_propose_requirement_offered_only_while_agenda_uncovered(tmp_path, mo
     utterances = _specified_thread()
     threads = build_threads(utterances)
 
-    ba_turn = Turn(1, Phase.BA, allowed_actions(Phase.BA, "ba"), agenda=["Offline sync"], full_agenda=["Court booking", "Offline sync"])
+    ba_turn = Turn(1, Phase.BA, allowed_actions(Phase.BA), agenda=["Offline sync"], full_agenda=["Court booking", "Offline sync"])
     ba_targets = ba.turn_targets(ba_turn, threads)
     assert SrsAction.PROPOSE_REQUIREMENT in ba_targets
     ba_schema = tool_schema(SrsAction.PROPOSE_REQUIREMENT, None, ba._agenda_topics(ba_turn, utterances))
@@ -871,11 +882,11 @@ def test_ba_propose_requirement_offered_only_while_agenda_uncovered(tmp_path, mo
     assert "## Agenda not yet discussed\n- Offline sync" in ba_prompt
     assert "[outside agenda]" in ba_prompt
 
-    cust_turn = Turn(1, Phase.CUSTOMER, allowed_actions(Phase.CUSTOMER, "customer"), agenda=["Offline sync"], full_agenda=["Court booking", "Offline sync"])
+    cust_turn = Turn(1, Phase.CUSTOMER, allowed_actions(Phase.CUSTOMER), agenda=["Offline sync"], full_agenda=["Court booking", "Offline sync"])
     cust_schema = tool_schema(SrsAction.PROPOSE_REQUIREMENT, None, customer._agenda_topics(cust_turn, utterances))
     assert cust_schema["function"]["parameters"]["properties"]["agenda_topic"]["enum"] == ["Court booking", "Offline sync", "other"]
 
-    covered_turn = Turn(1, Phase.BA, allowed_actions(Phase.BA, "ba"), agenda=[], full_agenda=["Court booking"])
+    covered_turn = Turn(1, Phase.BA, allowed_actions(Phase.BA), agenda=[], full_agenda=["Court booking"])
     assert SrsAction.PROPOSE_REQUIREMENT not in ba.turn_targets(covered_turn, threads)
 
 

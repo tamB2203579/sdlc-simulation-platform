@@ -14,7 +14,7 @@
  * resolved report id and stay disabled until one exists.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   FileText,
   ListTree,
@@ -58,9 +58,11 @@ export function ReportPane({ className, inert }: ReportPaneProps) {
 
   // Keep the clicked chapter marked even though the cross-pane request itself
   // is consumed by the editor.
-  useEffect(() => {
+  const [seenSectionRequest, setSeenSectionRequest] = useState<typeof sectionRequest>(null);
+  if (sectionRequest !== seenSectionRequest) {
+    setSeenSectionRequest(sectionRequest);
     if (sectionRequest) setActiveAnchor(sectionRequest.anchor);
-  }, [sectionRequest]);
+  }
 
   const ViewIcon = VIEWS.find(({ id }) => id === view)?.Icon ?? FileText;
   const showEditor = report.phase === "generating" || report.phase === "completed";
@@ -78,9 +80,11 @@ export function ReportPane({ className, inert }: ReportPaneProps) {
   );
 
   // A cross-pane jump needs the SRS tab visible.
-  useEffect(() => {
+  const [seenPhase, setSeenPhase] = useState(report.phase);
+  if (report.phase !== seenPhase) {
+    setSeenPhase(report.phase);
     if (report.phase === "completed" || report.phase === "generating") setView("srs");
-  }, [report.phase]);
+  }
 
   // The dialog stays open until the compile has started, so its error shows there.
   const handleStart = async (standard: ReportStandard) => {

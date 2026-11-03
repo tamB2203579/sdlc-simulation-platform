@@ -554,7 +554,6 @@ class GraphBuilderService:
             percent = float(getattr(progress, "percent_complete", 0) or 0) / 100
             if progress_callback:
                 completed = int(getattr(progress, "succeeded_items", 0) or 0)
-                pending = max(submission.item_count - completed, 0)
                 elapsed = int(time.time() - start_time)
                 progress_callback(
                     f"Extracting entities & relations ({completed}/{submission.item_count} completed)" if completed > 0 else f"Extracting entities & relations from {submission.item_count} chunks with ontology",

@@ -260,7 +260,7 @@ class SimulationRunner:
                 return
             if run.status in TERMINAL_RUN_STATUSES:
                 state = SimulationManager.get_simulation(sim_id)
-                if state is None or state.status not in (SimulationStatus.RUNNING, SimulationStatus.PAUSED):
+                if state is None or state.status != SimulationStatus.RUNNING:
                     return
                 exit_code = 0  # the run recorded its own end, its environment may still be open; only the session status lags
             else:

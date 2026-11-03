@@ -10,7 +10,7 @@
  * that creates a new report id.
  */
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Check, FileText, Loader2, Sparkles } from "lucide-react";
 
 import type { ReportStandard } from "@/api/report";
@@ -30,7 +30,11 @@ export function SrsTemplatePicker({
   const { t } = useT();
   const [standard, setStandard] = useState<ReportStandard>(initialStandard);
 
-  useEffect(() => setStandard(initialStandard), [initialStandard]);
+  const [seenInitial, setSeenInitial] = useState(initialStandard);
+  if (initialStandard !== seenInitial) {
+    setSeenInitial(initialStandard);
+    setStandard(initialStandard);
+  }
 
   const errorText =
     error === "meeting-not-finished"

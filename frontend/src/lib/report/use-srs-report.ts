@@ -17,7 +17,7 @@
  * `switchReport` opens another one in the editor.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { ApiError } from "@/api/client";
 import {
@@ -173,7 +173,9 @@ export function useSrsReport(simulationId: string): UseSrsReport {
   const [compilingId, setCompilingId] = useState<string | null>(null);
 
   const markdownRef = useRef(markdown);
-  markdownRef.current = markdown;
+  useLayoutEffect(() => {
+    markdownRef.current = markdown;
+  });
 
   const adopt = useCallback((doc: ReportDocument) => {
     setDocument(doc);
@@ -270,6 +272,7 @@ export function useSrsReport(simulationId: string): UseSrsReport {
     let cancelled = false;
 
     if (!simulationId) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the phase reflects this load's outcome.
       setPhase("idle");
       return;
     }

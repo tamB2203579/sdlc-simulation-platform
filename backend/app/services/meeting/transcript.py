@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass, field
 import json
 import os
 import sqlite3
-from typing import Any, Dict, Iterable, List, Optional, Sequence
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from app.services.meeting.srs import SRS_ACTION_VALUES, SrsAction
 from app.services.simulation_config_generator import normalize_role, role_group

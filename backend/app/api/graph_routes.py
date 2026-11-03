@@ -18,6 +18,7 @@ from app.services.text_processor import clean_text
 from app.utils.llm_client import LLMResponseError
 from app.utils.locks import KeyedLocks
 from app.utils.logger import get_logger
+from app.utils.request_body import json_object_body
 from app.utils.zep_client import get_graph_readers, graph_lifecycle_lock
 
 logger = get_logger(__name__)
@@ -258,8 +259,8 @@ def generate_ontology():
 @graph_bp.post("/build")
 def build_graph():
     """Serialize build claims for the same project within this process."""
-    data = request.get_json(silent=True) or {}
-    project_id = (data.get("project_id") or "").strip()
+    data = json_object_body()
+    project_id = str(data.get("project_id") or "").strip()
     if not project_id:
         return _build_graph_impl(data)
     with _build_locks.get(project_id):
@@ -277,7 +278,7 @@ def _build_graph_impl(data: dict):
                 "error": "ZEP_API_KEY is not configured",
             }), 500
 
-        project_id = (data.get("project_id") or "").strip()
+        project_id = str(data.get("project_id") or "").strip()
         if not project_id:
             return jsonify({"success": False, "error": "project_id is required"}), 400
 

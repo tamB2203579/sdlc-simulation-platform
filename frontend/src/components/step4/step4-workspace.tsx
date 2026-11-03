@@ -166,18 +166,23 @@ function Step4WorkspaceBody({ simulationId, initialProjectId }: Step4WorkspacePr
   }, [projectId, setGraphNodes]);
 
   // A cross-pane jump must be visible: reopen the pane it targets.
-  useEffect(() => {
+  const [seenFocusNonce, setSeenFocusNonce] = useState(0);
+  if (focusRequest.nonce !== seenFocusNonce) {
+    setSeenFocusNonce(focusRequest.nonce);
     if (focusRequest.nonce > 0) {
       setCollapsed((current) => (current.graph ? { ...current, graph: false } : current));
       setView((current) => (current === "chat" || current === "report" ? "split" : current));
     }
-  }, [focusRequest.nonce]);
+  }
 
-  useEffect(() => {
-    if (!clauseRequest) return;
-    setCollapsed((current) => (current.report ? { ...current, report: false } : current));
-    setView((current) => (current === "chat" || current === "graph" ? "split" : current));
-  }, [clauseRequest]);
+  const [seenClauseRequest, setSeenClauseRequest] = useState<typeof clauseRequest>(null);
+  if (clauseRequest !== seenClauseRequest) {
+    setSeenClauseRequest(clauseRequest);
+    if (clauseRequest) {
+      setCollapsed((current) => (current.report ? { ...current, report: false } : current));
+      setView((current) => (current === "chat" || current === "graph" ? "split" : current));
+    }
+  }
 
   const showPane = (pane: Step4Pane) => {
     if (pane === "graph" && collapsed.graph) {
