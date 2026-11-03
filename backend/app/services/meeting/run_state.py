@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from enum import Enum
 import json
 import os
 import shutil
+import threading
 from typing import Any, Dict, List, Optional
 
 from app.utils.json_store import read_json, write_json_atomic
@@ -70,6 +71,19 @@ class RunState:
         return cls(**{**fields, "status": status})
 
 
+@dataclass
+class _EventDetails:
+    """What has been read of one event log so far."""
+
+    offset: int = 0
+    closing: bool = False
+    details: Dict[int, Dict[str, Any]] = field(default_factory=dict)
+
+
+_details_cache: Dict[str, _EventDetails] = {}
+_details_lock = threading.Lock()
+
+
 class RunStore:
     """Files of one meeting run inside the simulation directory."""
 
@@ -103,20 +117,34 @@ class RunStore:
             f.write(line + "\n")
 
     def utterance_details(self) -> Dict[int, Dict[str, Any]]:
-        """Round, logged time and closing flag of every utterance in the event log, by rowid."""
-        details: Dict[int, Dict[str, Any]] = {}
-        closing = False
-        for event in self.read_events():
-            kind = event.get("event")
-            if kind == "closing_start":
-                closing = True
-            elif kind == "utterance" and isinstance(event.get("rowid"), int):
-                details[event["rowid"]] = {
-                    "round": event.get("round"),
-                    "timestamp": event.get("timestamp"),
-                    "closing": closing,
-                }
-        return details
+        """Round, logged time and closing flag of every utterance in the event log, by rowid; polls read only new lines."""
+        with _details_lock:
+            cached = _details_cache.get(self.events_path)
+            if cached is None or not os.path.exists(self.events_path) or os.path.getsize(self.events_path) < cached.offset:
+                cached = _details_cache[self.events_path] = _EventDetails()
+            if not os.path.exists(self.events_path):
+                return {}
+            with open(self.events_path, "rb") as f:
+                f.seek(cached.offset)
+                chunk = f.read()
+            # The writer may be mid-line; an unfinished line waits for the next poll.
+            complete = chunk[: chunk.rfind(b"\n") + 1]
+            cached.offset += len(complete)
+            for line in complete.decode("utf-8", errors="replace").splitlines():
+                try:
+                    event = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                kind = event.get("event")
+                if kind == "closing_start":
+                    cached.closing = True
+                elif kind == "utterance" and isinstance(event.get("rowid"), int):
+                    cached.details[event["rowid"]] = {
+                        "round": event.get("round"),
+                        "timestamp": event.get("timestamp"),
+                        "closing": cached.closing,
+                    }
+            return dict(cached.details)
 
     def read_events(self, after: int = 0, limit: Optional[int] = None) -> List[Dict[str, Any]]:
         """Events after the first after lines, at most limit of them."""
@@ -137,6 +165,8 @@ class RunStore:
 
     def reset_run_files(self) -> None:
         """Remove files of a previous run before starting a new one."""
+        with _details_lock:
+            _details_cache.pop(self.events_path, None)
         for path in (self.events_path, self.stop_path, self.db_path, self.env_status_path, self.requirements_path):
             if os.path.exists(path):
                 os.remove(path)
