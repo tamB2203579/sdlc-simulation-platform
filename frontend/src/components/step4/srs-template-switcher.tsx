@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Template menu for the Step 4 report topbar: one entry per SRS standard.
+ * Template menu for the report topbar: one entry per SRS standard.
  *
  * A simulation keeps one report per standard. Picking a compiled one opens it
  * in the editor; picking one that does not exist yet hands off to the compile

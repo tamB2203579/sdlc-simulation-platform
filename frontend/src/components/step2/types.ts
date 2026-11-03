@@ -35,7 +35,7 @@ export interface SetupPanelProps {
   rounds: number;
   /** The system's original round estimate, highlighted as "recommended". */
   recommended: number | null;
-  /** Owner project, used by the "Back to Step 1" button. */
+  /** Owner project, used by the button that returns to the knowledge base. */
   projectId: string;
   onStart: () => void;
 }

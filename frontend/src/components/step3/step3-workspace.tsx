@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Step 3 workspace — Multi-Agent Negotiation & Meeting Timeline.
+ * Meeting workspace — Multi-Agent Negotiation & Meeting Timeline.
  *
  * Implements the unified split layout via `WorkspaceLayout`:
  *   - Left Rail: Prior Knowledge Graph Topology (`GraphPanel`), auto-refreshed as
@@ -148,7 +148,6 @@ export function Step3Workspace({
     };
   }, []);
 
-  // 1. Resolve projectId from simulation session if not provided
   useEffect(() => {
     if (projectId || !simId) return;
     (async () => {
@@ -163,7 +162,6 @@ export function Step3Workspace({
     })();
   }, [projectId, simId]);
 
-  // 2. Load Knowledge Graph for the Left Panel
   useEffect(() => {
     if (!projectId) return;
     (async () => {
@@ -204,12 +202,11 @@ export function Step3Workspace({
     }
   }, [projectId]);
 
-  // 3. STEP 3 MOUNT: Preload Round 0 seed posts & trigger /api/simulation/start
   useEffect(() => {
     if (!simId || startAttemptedRef.current) return;
     startAttemptedRef.current = true;
 
-    // Optimistically preload Round 0 seed posts from Step 2 config so the timeline
+    // Optimistically preload Round 0 seed posts from the setup config so the timeline
     // renders immediately while the OASIS subprocess initializes SQLite.
     (async () => {
       try {
@@ -310,8 +307,7 @@ export function Step3Workspace({
     })();
   }, [appendLog, projectId, simId, t]);
 
-  // 4. Real-time Polling Loop: run-status, transcript, graph updates.
-  // Stops once the run ends, after reading the transcript's final tail.
+  // Polling stops once the run ends, after reading the transcript's final tail.
   useEffect(() => {
     if (!simId || !pollActive) return;
     let timer: NodeJS.Timeout;
@@ -322,7 +318,6 @@ export function Step3Workspace({
     const poll = async () => {
       if (!mountedRef.current || cancelled) return;
       try {
-        // Poll status
         const run: RunState = await getRunStatus(simId);
         if (mountedRef.current && run) {
           const currentPhase = toMeetingPhase(run.phase);
@@ -390,7 +385,6 @@ export function Step3Workspace({
           }
         }
 
-        // Poll incremental transcript
         const page = await getTranscript(simId, lastRowidRef.current);
         if (mountedRef.current && page?.utterances?.length > 0) {
           lastRowidRef.current = page.next_rowid;
@@ -416,7 +410,6 @@ export function Step3Workspace({
             return [...realPrev, ...fresh];
           });
 
-          // Log latest utterance
           const latest = page.utterances[page.utterances.length - 1];
           appendLog(
             "info",
@@ -466,7 +459,6 @@ export function Step3Workspace({
     };
   }, [appendLog, meetingActive]);
 
-  // Meeting Controls
   const handleStop = useCallback(async () => {
     if (!simId) return;
     setIsActionLoading(true);
@@ -505,7 +497,7 @@ export function Step3Workspace({
     }
   }, [simId, t]);
 
-  // Leaving Step 3 closes the environment a finished meeting kept open
+  // Leaving this workspace closes the environment a finished meeting kept open
   const closeOpenEnv = useCallback(async () => {
     if (!simId) return;
     try {
@@ -544,8 +536,6 @@ export function Step3Workspace({
   const entityTypes = useMemo(() => entityTypeNames(project), [project]);
   const colorFn = useMemo(() => colorForType(entityTypes), [entityTypes]);
 
-  // Strictly render real utterances - zero mock data fallback
-  const displayUtterances = utterances;
   const currentStatusBadge: PhaseStepStatus =
     stats.is_running
       ? "in_progress"
@@ -579,7 +569,7 @@ export function Step3Workspace({
           <MeetingTimelineCard
             simulationId={simId}
             initialStats={stats}
-            initialUtterances={displayUtterances}
+            initialUtterances={utterances}
             onBack={handleBack}
             onNextStep={handleNextStep}
             onStop={handleStop}

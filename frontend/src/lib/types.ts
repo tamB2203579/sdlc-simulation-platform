@@ -3,7 +3,7 @@
  * These describe the Input Ingestion slice (project create + graph read).
  */
 
-/** Lifecycle status of a project as reported by the backend (Step 1). */
+/** Lifecycle status of a project as reported by the backend. */
 export type ProjectStatus =
   | "created"
   | "ontology_generated"
@@ -18,7 +18,6 @@ export interface OntologyAttribute {
   description?: string;
 }
 
-/** An ontology schema entity/edge type. */
 export interface OntologyType {
   name: string;
   description?: string;
@@ -27,7 +26,6 @@ export interface OntologyType {
   source_targets?: { source: string; target: string }[];
 }
 
-/** The generated ontology schema. */
 export interface Ontology {
   entity_types: OntologyType[];
   edge_types: OntologyType[];

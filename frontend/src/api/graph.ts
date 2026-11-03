@@ -1,5 +1,5 @@
 /**
- * Graph build + data endpoints (Step 02: GraphRAG build).
+ * Graph build + data endpoints (GraphRAG build).
  *
  *   POST /api/graph/build                    → start a background build
  *   GET  /api/graph/build/status/:taskId     → poll build progress
@@ -83,7 +83,6 @@ export function buildGraph(projectId: string): Promise<BuildGraphStartResponse> 
   });
 }
 
-/** Poll a build task's progress/result. */
 export function getBuildStatus(taskId: string): Promise<BuildTask> {
   return apiData<BuildTask>(`/api/graph/build/status/${taskId}`);
 }

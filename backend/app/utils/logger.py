@@ -17,7 +17,6 @@ def _ensure_utf8_stdout():
             sys.stderr.reconfigure(encoding='utf-8', errors='replace')
 
 
-# Directory to store log files
 LOG_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), 'logs')
 
 
@@ -44,7 +43,7 @@ def _shared_handlers() -> List[logging.Handler]:
     log_filename = datetime.now().strftime('%Y-%m-%d') + '.log'
     file_handler = RotatingFileHandler(
         os.path.join(LOG_DIR, log_filename),
-        maxBytes=10 * 1024 * 1024,  # 10MB
+        maxBytes=10 * 1024 * 1024,
         backupCount=5,
         encoding='utf-8'
     )
@@ -68,10 +67,8 @@ def set_up_logger(name: str = 'lvtn', level: int = logging.DEBUG) -> logging.Log
     logger = logging.getLogger(name)
     logger.setLevel(level)
 
-    # Prevent logs from propagating to ancestor loggers
     logger.propagate = False
 
-    # Avoid adding duplicate handlers if already configured
     if logger.handlers:
         return logger
 
@@ -89,11 +86,9 @@ def get_logger(name: str = "lvtn") -> logging.Logger:
     return logger
 
 
-# Default logger instance
 logger = set_up_logger()
 
 
-# Convenience log functions mapping to default logger
 def debug(msg: str, *args, **kwargs) -> None:
     logger.debug(msg, *args, **kwargs)
 

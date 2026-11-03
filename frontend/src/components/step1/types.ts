@@ -3,7 +3,7 @@ import type { Ontology, OntologyType } from "@/lib/types";
 
 export type BuildState = "idle" | "building" | "done" | "error";
 
-/** One Phase 1 step card: its ordinal (also the i18n key) and status. */
+/** One knowledge base step card: its ordinal (also the i18n key) and status. */
 export interface PhaseStep {
   index: string;
   status: PhaseStepStatus;

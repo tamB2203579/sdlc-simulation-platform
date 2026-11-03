@@ -1,5 +1,5 @@
 /**
- * Simulation session endpoints (Step 2: setup & review).
+ * Simulation session endpoints (setup & review).
  *
  *   POST /api/simulation/create                      → create a session
  *   GET  /api/simulation/:id                         → session state
@@ -315,7 +315,6 @@ export interface ActionsPage {
   limit: number;
   offset: number;
 }
-/** Query OASIS trace action history. */
 export function getSimulationActions(
   simId: string,
   params?: { role?: string; action?: string; limit?: number; offset?: number },
@@ -337,7 +336,6 @@ export interface PostItem {
   num_dislikes: number;
   num_shares: number;
 }
-/** Direct query of SQLite posts. */
 export function getSimulationPosts(
   simId: string,
   params?: { limit?: number; offset?: number },
@@ -355,7 +353,6 @@ export interface CommentItem {
   content: string;
   created_at: string;
 }
-/** Direct query of SQLite comments. */
 export function getSimulationComments(
   simId: string,
   params?: { post_id?: number; limit?: number; offset?: number },

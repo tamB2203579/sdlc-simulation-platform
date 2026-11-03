@@ -2,7 +2,7 @@
 
 This layer is deterministic (no LLM): it turns the standard-neutral ``RequirementSet`` (from
 ``RequirementNormalizer``) into numbered requirement records that every template renders and that the
-RTM and the Step 4 ↔ graph two-way sync rely on. Each record keeps its canonical id, the graph node ids
+RTM and the report ↔ graph two-way sync rely on. Each record keeps its canonical id, the graph node ids
 and the meeting source rowids so traceability survives into the exported document.
 """
 

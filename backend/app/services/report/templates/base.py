@@ -5,7 +5,7 @@ Requirement content is rendered deterministically from the numbered requirement 
 text, attributes and traceability come straight from the grounded ``RequirementSet``); only the
 narrative prose sections call the LLM, and those fall back to a plain summary if the call fails, so a
 report is always produced. Requirement headings carry the bracketed ``[SRS-<DOMAIN>-NNN]`` id that the
-Step 4 editor turns into clickable badges for the two-way graph sync.
+report editor turns into clickable badges for the two-way graph sync.
 """
 
 from __future__ import annotations
@@ -155,8 +155,6 @@ class Section:
             self.anchor = slug(self.title)
 
 
-# --------------------------- narrative (LLM) ---------------------------
-
 # Sentences about how the document was produced, not about the product — stripped from the grounding.
 _META_SENTENCE = re.compile(
     r"(simulat|workshop|ontolog|knowledge graph|\bSRS\b|requirements?[ -]analysis|produce a complete|"
@@ -196,8 +194,6 @@ def llm_narrative(ctx: RenderContext, instruction: str, grounding: str, fallback
         return fallback
 
 
-# --------------------------- grounding text ---------------------------
-
 def project_grounding(ctx: RenderContext) -> str:
     """Product-focused grounding: a cleaned description, stakeholders and the real capabilities.
 
@@ -217,8 +213,6 @@ def project_grounding(ctx: RenderContext) -> str:
         f"Key capabilities (from the requirements):\n{caps_text}"
     )
 
-
-# --------------------------- requirement rendering ---------------------------
 
 KIND_TITLES = {
     "functional": "Functional Requirements",

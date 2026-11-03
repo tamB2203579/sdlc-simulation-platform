@@ -451,7 +451,6 @@ class SimulationConfigGenerator:
 
         raw_event_config = self._generate_event_config(context, agents)
 
-        # Map poster_type to actual agents
         assigned_posts = self.assign_initial_post_agents(
             raw_event_config["initial_posts"],
             agents=agents,

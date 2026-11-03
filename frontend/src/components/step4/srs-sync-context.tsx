@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Cross-pane state for Step 4.
+ * Cross-pane state for the report workspace.
  *
  * Three panes have to agree without prop drilling: the report is the shared
  * document, the graph shows which nodes a requirement points at, the editor

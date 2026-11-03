@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Right panel: Step 1's knowledge base build panel. Renders three step cards
+ * Right panel: the knowledge base build panel. Renders three step cards
  * on the workspace background — ontology generation (type chips), GraphRAG
  * build (stat tiles), and graph verification (proceed CTA). Step statuses come
  * from the project model; the phase title and status live in the top bar.
@@ -95,7 +95,7 @@ export function KnowledgeBasePanel({
           }
         />
 
-        {/* Step 01 — Ontology Generation */}
+        {/* Ontology Generation */}
         <PhaseStepCard
           index={steps[0].index}
           titleKey={`phase.steps.${steps[0].index}.title`}
@@ -243,7 +243,7 @@ export function KnowledgeBasePanel({
           )}
         </PhaseStepCard>
 
-        {/* Step 02 — GraphRAG Build. While building, the card body stays empty
+        {/* GraphRAG Build. While building, the card body stays empty
             (progress streams to the system dashboard); its badge polls the %. */}
         <PhaseStepCard
           index={steps[1].index}
@@ -420,7 +420,7 @@ export function KnowledgeBasePanel({
           )}
         </PhaseStepCard>
 
-        {/* Step 03 — Graph Verification & Confirmation */}
+        {/* Graph Verification & Confirmation */}
         <PhaseStepCard
           index={steps[2].index}
           titleKey={`phase.steps.${steps[2].index}.title`}

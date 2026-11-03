@@ -1,4 +1,4 @@
-"""Report API routes: SRS compilation, realtime streaming, retrieval (Step 4)."""
+"""Report API routes: SRS compilation, realtime streaming, retrieval."""
 
 from __future__ import annotations
 
@@ -92,7 +92,7 @@ def generate_report():
 
 
 def _realtime_payload(state) -> Dict[str, Any]:
-    """State + whatever document exists so far, for the Step 4 streaming view."""
+    """State + whatever document exists so far, for the report streaming view."""
     content = ReportManager.get_content(state.report_id) or {}
     return {
         "report_id": state.report_id,
@@ -142,7 +142,7 @@ def _summary(state) -> Dict[str, Any]:
 
 @report_bp.get("/by-simulation/<sim_id>")
 def report_by_simulation(sim_id: str):
-    """Most recently active report for a simulation, or the one of ?standard= (Step 4 loads this first)."""
+    """Most recently active report for a simulation, or the one of ?standard= (the report workspace loads this first)."""
     if not SimulationManager.is_valid_simulation_id(sim_id):
         return jsonify({"success": False, "error": "Invalid simulation ID"}), 404
     standard = (request.args.get("standard") or "").lower() or None
@@ -163,8 +163,6 @@ def reports_by_simulation(sim_id: str):
     _settle_simulation_reports(sim_id)
     return jsonify({"success": True, "data": [_summary(s) for s in ReportManager.list_by_simulation(sim_id)]})
 
-
-# --- design diagrams (Mermaid) ---
 
 def _diagram_task(report_id: str, diagram_type: str, task_id: str) -> None:
     """Background diagram generation; surfaces failures to the task."""
@@ -243,8 +241,6 @@ def update_diagram(report_id: str, diagram_id: str):
     return jsonify({"success": True, "data": target})
 
 
-# --- multi-format export ---
-
 @report_bp.get("/<report_id>/export")
 def export_report_route(report_id: str):
     """Download the SRS as md | pdf | docx | drawio | zip (optionally a specific version)."""
@@ -272,7 +268,7 @@ def export_report_route(report_id: str):
 
 
 def _document_payload(state, content: Dict[str, Any], version: int) -> Dict[str, Any]:
-    """A report document as the Step 4 UI reads it (current or a saved version)."""
+    """A report document as the report UI reads it (current or a saved version)."""
     return {
         **content,
         "report_id": state.report_id,
@@ -295,8 +291,6 @@ def get_report(report_id: str):
     content = ReportManager.get_content(report_id) or {}
     return jsonify({"success": True, "data": _document_payload(state, content, state.version)})
 
-
-# --- SRS versions: explicit saves from the editor ---
 
 @report_bp.put("/<report_id>")
 def save_report(report_id: str):

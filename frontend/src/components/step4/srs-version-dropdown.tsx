@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Version menu for the Step 4 report topbar, next to Export.
+ * Version menu for the report topbar, next to Export.
  *
  * Lists every saved version of the SRS (newest first). Picking one loads it
  * into the editor's working copy; saving then makes it the newest version.

@@ -353,7 +353,6 @@ def build_role_context(
     local_facts = [fact for node in entities for fact in index.related_facts(node)]
     facts = _dedupe([*search_facts, *local_facts])[:MAX_CONTEXT_FACTS]
 
-    # Nodes linked to the focus entities
     neighbours: List[Dict[str, Any]] = []
     for node in entities:
         for other in index.neighbours(node):

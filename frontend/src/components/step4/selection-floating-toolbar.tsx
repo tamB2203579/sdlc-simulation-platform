@@ -184,7 +184,6 @@ export function SelectionFloatingToolbar({
         "animate-in fade-in-0 zoom-in-95 duration-150",
       )}
     >
-      {/* Quick Action Rows */}
       <div className="flex flex-col gap-0.5">
         {ACTIONS.map(({ intent, Icon, key }) => (
           <button
@@ -210,7 +209,6 @@ export function SelectionFloatingToolbar({
         ))}
       </div>
 
-      {/* AI Rewrite Input */}
       <form
         onSubmit={handleSubmit}
         className="relative mt-1 flex items-center rounded-xl border border-border/50 bg-muted/40 transition-colors focus-within:border-border focus-within:bg-muted/60"

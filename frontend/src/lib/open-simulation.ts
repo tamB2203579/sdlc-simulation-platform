@@ -1,7 +1,7 @@
 /**
- * Session hand-off from Step 1 (knowledge base) to Step 2 (environment setup).
+ * Session hand-off from the knowledge base to environment setup.
  *
- * Going back to Step 1 and continuing again must not leave orphan sessions
+ * Going back to the knowledge base and continuing again must not leave orphan sessions
  * behind, so an existing session is reused while it is still usable: same
  * project, same knowledge graph, and not yet run. READY wins over PREPARING
  * over CREATED, and newer sessions win ties.

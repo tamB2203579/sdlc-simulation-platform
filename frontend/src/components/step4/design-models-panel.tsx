@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Design models panel — the diagram view inside the Step 4 report pane.
+ * Design models panel — the diagram view inside the report pane.
  *
  * Lists the report's diagrams, generates/redraws them (backend Mermaid engine), previews the
  * Mermaid client-side, and embeds Draw.io for drag-and-drop editing. Saving in Draw.io exports the XML
@@ -194,7 +194,6 @@ export function DesignModelsPanel({ reportId, className }: DesignModelsPanelProp
         )}
       </div>
 
-      {/* Diagram selector chips */}
       {diagrams.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 border-b border-border/70 px-3 py-2">
           {diagrams.map((d) => (
@@ -238,8 +237,6 @@ export function DesignModelsPanel({ reportId, className }: DesignModelsPanelProp
     </PanelShell>
   );
 }
-
-/* ----------------------------- subcomponents ----------------------------- */
 
 function PanelShell({ children, className }: PanelShellProps) {
   return <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", className)}>{children}</div>;

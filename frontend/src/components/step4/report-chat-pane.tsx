@@ -1,9 +1,9 @@
 "use client";
 
 /**
- * Middle pane — the conversation with the Step 4 report agent.
+ * Middle pane — the conversation with the report agent.
  *
- * Same card surface as every other panel in Steps 1–3, without a header: the
+ * Same card surface as every other workspace panel, without a header: the
  * transcript starts straight away and the agent is signed by the Agora mark on
  * each reply (see `ChatMessage`), which is the only logo in the pane.
  *

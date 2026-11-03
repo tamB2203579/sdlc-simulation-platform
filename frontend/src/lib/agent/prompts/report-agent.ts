@@ -1,5 +1,5 @@
 /**
- * System prompt of the Step 4 report agent.
+ * System prompt of the report agent.
  *
  * One prompt covers both answering questions and writing a draft in chat: the
  * agent is a requirements analyst reading a finished meeting, not a chatbot.

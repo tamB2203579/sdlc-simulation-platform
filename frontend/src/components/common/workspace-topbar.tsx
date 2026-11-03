@@ -31,7 +31,6 @@ export function WorkspaceTopbar({ view, onViewChange }: WorkspaceTopbarProps) {
   return (
     <header className="sticky top-0 z-40 w-full border-b border-border/70 bg-card/85 backdrop-blur">
       <div className="flex h-16 w-full items-center justify-between gap-4 px-6">
-        {/* Brand (left) */}
         <div className="flex flex-1 items-center justify-start">
           <Link href="/" className="flex shrink-0 items-center gap-2.5">
             <Image
@@ -48,7 +47,6 @@ export function WorkspaceTopbar({ view, onViewChange }: WorkspaceTopbarProps) {
           </Link>
         </div>
 
-        {/* Segmented view switch (center) */}
         <div
           role="tablist"
           aria-label={t("workspaceTopbar.viewAria")}
@@ -77,7 +75,6 @@ export function WorkspaceTopbar({ view, onViewChange }: WorkspaceTopbarProps) {
           })}
         </div>
 
-        {/* Language switch (far right) */}
         <div className="flex flex-1 items-center justify-end">
           <LanguageToggle />
         </div>

@@ -43,7 +43,6 @@ def main() -> int:
     normalizer = RequirementNormalizer(llm_client, zep_client=zep_client, graph_id=graph_id)
     req_set = normalizer.normalize(sim_id)
 
-    # Save to requirements.json
     store.save_requirements(req_set.to_dict())
     print(f"[+] Saved canonical requirement set to: {store.requirements_path}")
     print("\n--- Normalization Summary ---")

@@ -187,7 +187,6 @@ B. **Specific Types (8 types, dynamically tailored to the input document)**:
 """
 
 
-
 class OntologyGenerator:
     """Ontology schema generator for SDLC domain modeling."""
 
@@ -279,7 +278,6 @@ class OntologyGenerator:
         if not isinstance(result.get("analysis_summary"), str):
             result["analysis_summary"] = ""
 
-        # 1. Process entity types
         entity_name_map: Dict[str, str] = {}
         processed_entities: List[Dict[str, Any]] = []
         seen_entity_names = set()
@@ -322,7 +320,6 @@ class OntologyGenerator:
 
         result["entity_types"] = processed_entities
 
-        # 2. Fallback entity types definition
         general_requirement_fallback = {
             "name": "GeneralRequirement",
             "description": "Fallback for any cross-cutting, high-level, or unclassified software requirement.",
@@ -343,12 +340,10 @@ class OntologyGenerator:
             "examples": ["NotificationWorker", "RedisCacheCluster"],
         }
 
-        # Check whether fallback types already exist in the entities
         entity_names = {e["name"] for e in result["entity_types"]}
         has_general_requirement = "GeneralRequirement" in entity_names
         has_system_component = "SystemComponent" in entity_names
 
-        # Fallback types that need to be appended
         fallbacks_to_add = []
         if not has_general_requirement:
             fallbacks_to_add.append(general_requirement_fallback)
@@ -368,7 +363,6 @@ class OntologyGenerator:
 
         result["entity_types"] = result["entity_types"][:MAX_ONTOLOGY_TYPES]
 
-        # 3. Process edge types
         valid_entity_names = {e["name"] for e in result["entity_types"]}
         for name in valid_entity_names:
             entity_name_map[name] = name

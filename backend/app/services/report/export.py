@@ -54,8 +54,6 @@ class ExportResult:
     mimetype: str
 
 
-# --------------------------- loading ---------------------------
-
 def _load(report_id: str, version: Optional[int]) -> Tuple[Any, Dict[str, Any], List[Dict[str, Any]], str]:
     """Return (state, content, diagrams, base_filename) or raise ExportError (404/409 intent)."""
     state = ReportManager.get_state(report_id)
@@ -78,8 +76,6 @@ def _load(report_id: str, version: Optional[int]) -> Tuple[Any, Dict[str, Any], 
     return state, content, diagrams, base
 
 
-# --------------------------- markdown assembly ---------------------------
-
 def _diagrams_markdown(diagrams: List[Dict[str, Any]]) -> str:
     """A 'Design Diagrams' Markdown section embedding each diagram's Mermaid source."""
     if not diagrams:
@@ -100,15 +96,11 @@ def _full_markdown(content: Dict[str, Any], diagrams: List[Dict[str, Any]]) -> s
     return f"{md}\n\n{diag}" if diag else md
 
 
-# --------------------------- Markdown (.md) ---------------------------
-
 def export_md(report_id: str, version: Optional[int] = None) -> ExportResult:
     _, content, diagrams, base = _load(report_id, version)
     data = _full_markdown(content, diagrams).encode("utf-8")
     return ExportResult(data, f"{base}.md", "text/markdown; charset=utf-8")
 
-
-# --------------------------- DOCX ---------------------------
 
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
 
@@ -179,7 +171,6 @@ def export_docx(report_id: str, version: Optional[int] = None) -> ExportResult:
     state, content, diagrams, base = _load(report_id, version)
     document = Document()
 
-    # Title page
     document.add_paragraph()
     title = document.add_heading(content.get("title", "Software Requirements Specification"), level=0)
     title.alignment = 1
@@ -220,8 +211,6 @@ def export_docx(report_id: str, version: Optional[int] = None) -> ExportResult:
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     )
 
-
-# --------------------------- PDF (Playwright/Chromium) ---------------------------
 
 _PRINT_CSS = """
 @page { size: A4; margin: 22mm 18mm; }
@@ -333,8 +322,6 @@ def export_pdf(report_id: str, version: Optional[int] = None) -> ExportResult:
     return ExportResult(_render_pdf(document), f"{base}.pdf", "application/pdf")
 
 
-# --------------------------- Draw.io ---------------------------
-
 def export_drawio(report_id: str, version: Optional[int] = None, diagram_id: Optional[str] = None) -> ExportResult:
     """One diagram's .drawio when diagram_id is given, else a .zip of every diagram's .drawio."""
     _, _content, diagrams, base = _load(report_id, version)
@@ -356,8 +343,6 @@ def export_drawio(report_id: str, version: Optional[int] = None, diagram_id: Opt
             zf.writestr(f"{d.get('type', 'diagram')}.drawio", _xml(d))
     return ExportResult(buf.getvalue(), f"{base}_diagrams.zip", "application/zip")
 
-
-# --------------------------- ZIP bundle ---------------------------
 
 def export_zip(report_id: str, version: Optional[int] = None) -> ExportResult:
     """Package srs.md, srs.docx, srs.pdf (if renderable), diagrams/ and a manifest."""

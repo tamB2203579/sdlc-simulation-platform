@@ -63,7 +63,6 @@ export function SpecificationInput() {
 
   return (
     <Card className="flex flex-col gap-0 p-6">
-      {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <FileTextIcon className="size-4 text-brand-secondary" />
@@ -77,7 +76,6 @@ export function SpecificationInput() {
         </Badge>
       </div>
 
-      {/* Prompt AI */}
       <div className="mt-3 flex justify-end">
         <button
           type="button"
@@ -89,7 +87,6 @@ export function SpecificationInput() {
         </button>
       </div>
 
-      {/* Brief */}
       <Textarea
         value={description}
         onChange={(e) => setDescription(e.target.value)}
@@ -98,7 +95,6 @@ export function SpecificationInput() {
         disabled={isSubmitting}
       />
 
-      {/* Attachments */}
       <p className="mt-5 flex-none font-mono text-xs uppercase tracking-widest text-muted-foreground">
         {t("specInput.attachLabel")}
       </p>
@@ -138,7 +134,6 @@ export function SpecificationInput() {
         )}
       </div>
 
-      {/* Submit */}
       <Button
         type="button"
         onClick={handleSubmit}

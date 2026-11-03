@@ -3,7 +3,7 @@
 /**
  * Left pane — the project's knowledge graph, read-only.
  *
- * Reuses the same `GraphPanel` card as Steps 1 and 3 (same surface, header and
+ * Reuses the same `GraphPanel` card as the knowledge base and meeting workspaces (same surface, header and
  * legend); the workspace owns loading and refreshing, this component only
  * renames the panel for the report phase and derives the legend/colours from
  * the project ontology.

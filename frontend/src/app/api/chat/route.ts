@@ -1,5 +1,5 @@
 /**
- * `POST /api/chat` — streaming endpoint for the Step 4 report agent.
+ * `POST /api/chat` — streaming endpoint for the report agent.
  *
  * The browser sends the UI message history plus the simulation context; the
  * route binds the read-only tools to that context, streams the answer back as
