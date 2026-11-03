@@ -1,6 +1,6 @@
 {
   "name": "Agora",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Autonomous multi-agent SDLC simulation platform for software requirements specification",
   "scripts": {
     "setup": "npm install && cd frontend && npm install",
