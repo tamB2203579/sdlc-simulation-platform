@@ -1,9 +1,9 @@
 "use client";
 
 /**
- * Step 2 right panel — the environment-setup pipeline.
+ * Right panel — the environment-setup pipeline.
  *
- * Mirrors Step 1's `KnowledgeBasePanel`: three step cards on the workspace
+ * Mirrors `KnowledgeBasePanel`: three step cards on the workspace
  * background (personas, meeting setup, rounds & launch) plus the persona detail
  * modal. The phase title and status pill live in the top bar. Session state
  * stays in `Step2Workspace`; this file owns only presentation and modal state.
@@ -81,7 +81,7 @@ export function SetupPanel({
         .filter(Boolean)
     : [];
 
-  // Per-step status for the numbered step cards (mirrors Step 1's pipeline).
+  // Per-step status for the numbered step cards (mirrors the knowledge base pipeline).
   const profilesDone =
     phase === "ready" || stage === "generating_config" || profiles.length >= 3;
   const personaStatus: PhaseStepStatus =
@@ -117,7 +117,7 @@ export function SetupPanel({
           </div>
         )}
 
-          {/* Step 01 — Stakeholder Personas */}
+          {/* Stakeholder Personas */}
           <PhaseStepCard
             index="01"
             titleKey="step2.steps.1.title"
@@ -141,7 +141,7 @@ export function SetupPanel({
             )}
           </PhaseStepCard>
 
-          {/* Step 02 — Meeting Setup */}
+          {/* Meeting Setup */}
           <PhaseStepCard
             index="02"
             titleKey="step2.steps.2.title"
@@ -196,7 +196,7 @@ export function SetupPanel({
             )}
           </PhaseStepCard>
 
-          {/* Step 03 — Rounds & Launch */}
+          {/* Rounds & Launch */}
           <PhaseStepCard
             index="03"
             titleKey="step2.steps.3.title"
@@ -299,8 +299,6 @@ export function SetupPanel({
   );
 }
 
-/* ----------------------------- small helpers ----------------------------- */
-
 /** Full display name for a role; the backend uses the short "BA" code. */
 function roleLabel(role: string): string {
   return role === "BA" ? "Business Analyst" : role;
@@ -336,7 +334,7 @@ function roleStyle(role: string): { chip: string; strip: string; avatar: string 
   }
 }
 
-/** A muted "in progress" row with a spinner, like Step 1's generating state. */
+/** A muted "in progress" row with a spinner, like the knowledge base's generating state. */
 function LoadingRow({ label }: { label: string }) {
   return (
     <div className="flex items-center gap-2.5 rounded-lg border border-border/70 bg-muted/40 px-3.5 py-4 text-muted-foreground">
@@ -467,7 +465,7 @@ function PersonaModal({
         className="flex max-h-[80vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-primary/25 bg-card shadow-lg ring-1 ring-primary/10 backdrop-blur-md duration-150 animate-in fade-in slide-in-from-bottom-1"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header — mirrors the Step 1 detail popup */}
+        {/* Header — mirrors the knowledge base detail popup */}
         <div className="flex items-center justify-between gap-2.5 border-b border-primary/15 bg-accent/70 px-4 py-2.5">
           <div className="flex min-w-0 items-center gap-2.5">
             <KindBadge primary>{roleLabel(profile.role)}</KindBadge>

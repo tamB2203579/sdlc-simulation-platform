@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Step 4 workspace — Report & Artifacts.
+ * Report & Artifacts workspace.
  *
  * Three independent panes:
  *   left   knowledge graph (read-only)
@@ -10,7 +10,7 @@
  *
  * On `xl` and wider all three are side by side; below that the topbar switch
  * shows one pane at a time instead of stacking them vertically. Switching a
- * pane animates the widths (same easing as the Steps 1–3 track), so picking the
+ * pane animates the widths (same easing as the other workspaces' track), so picking the
  * middle pane slides both neighbours outward and picking an edge pane expands
  * it across the row. Either outer pane can also be collapsed to give the
  * editor (or the agent) the whole row.
@@ -219,7 +219,6 @@ function Step4WorkspaceBody({ simulationId, initialProjectId }: Step4WorkspacePr
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background">
       <header className="relative z-40 flex h-16 shrink-0 items-center gap-4 border-b border-border/70 bg-card/85 px-6 backdrop-blur">
-        {/* Brand + phase identity (left) */}
         <div className="flex min-w-0 flex-1 items-center gap-3">
           <Link href="/" className="flex shrink-0 items-center gap-2">
             <Image
@@ -277,7 +276,6 @@ function Step4WorkspaceBody({ simulationId, initialProjectId }: Step4WorkspacePr
           })}
         </div>
 
-        {/* Language switch (right) */}
         <div className="flex min-w-0 flex-1 items-center justify-end">
           <LanguageToggle />
         </div>

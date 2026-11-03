@@ -1,5 +1,5 @@
 /**
- * Shared types for the Step 4 workspace.
+ * Shared types for the report workspace.
  *
  * Every pane's component file imports its shapes from here so the components
  * only carry implementation; the cross-pane intents (`SelectionIntent`,
@@ -25,8 +25,6 @@ export type TranslateFn = (
   key: string,
   vars?: Record<string, string | number>,
 ) => string;
-
-/* ------------------------------- chat + tools ------------------------------ */
 
 /** A message part read loosely: tool parts are typed per tool by the AI SDK. */
 export interface LoosePart {
@@ -85,8 +83,6 @@ export interface ChatSessionProps {
   /** Called once the assistant answer has finished streaming. */
   onFinished: () => void;
 }
-
-/* ------------------------------ cross-pane sync ---------------------------- */
 
 export type SelectionIntent = "ask" | "rewrite" | "verify";
 
@@ -163,8 +159,6 @@ export interface SrsSyncProviderProps {
   children: ReactNode;
 }
 
-/* ---------------------------------- editor --------------------------------- */
-
 export interface SelectionFloatingToolbarProps {
   container: RefObject<HTMLElement | null>;
   onAction: (intent: SelectionIntent, text: string, instruction?: string) => void;
@@ -239,8 +233,6 @@ export interface SrsTemplatePickerProps {
   onClearError?: () => void;
 }
 
-/* ------------------------------- report pane ------------------------------- */
-
 export type ReportView = "srs" | "diagram";
 
 export interface ReportPaneProps {
@@ -248,8 +240,6 @@ export interface ReportPaneProps {
   /** True while the pane is collapsed to zero width by a sibling view. */
   inert?: boolean;
 }
-
-/* --------------------------------- diagrams -------------------------------- */
 
 export type DesignModelsMode = "preview" | "edit";
 
@@ -296,8 +286,6 @@ export interface ExportArtifactsDropdownProps {
   reportId: string | null;
 }
 
-/* -------------------------------- knowledge -------------------------------- */
-
 export interface KnowledgePaneProps {
   graph: GraphData;
   project?: Project | null;
@@ -307,8 +295,6 @@ export interface KnowledgePaneProps {
   /** True while the pane is collapsed to zero width by a sibling view. */
   inert?: boolean;
 }
-
-/* -------------------------------- workspace -------------------------------- */
 
 export type Step4View = "split" | "graph" | "chat" | "report";
 

@@ -1,6 +1,6 @@
 """Saved versions of a compiled SRS.
 
-The compiler writes version 1. Every explicit save from the Step 4 editor, and every recompile of the same
+The compiler writes version 1. Every explicit save from the report editor, and every recompile of the same
 standard, freezes the current document under ``versions/<n>.json`` and makes the new text version n + 1,
 so earlier wording can always be reopened or exported. Saves use optimistic concurrency: the caller names the version it edited, and a
 save against an outdated version is rejected instead of overwriting someone else's changes.

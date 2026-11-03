@@ -1,5 +1,5 @@
 /**
- * MongoDB persistence for Step 4 report-agent conversations.
+ * MongoDB persistence for report-agent conversations.
  *
  * One document per conversation, keyed by the UUID the browser generates:
  *

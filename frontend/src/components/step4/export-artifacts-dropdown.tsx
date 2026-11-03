@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Export menu for the Step 4 report topbar. Each item downloads one format from the backend
+ * Export menu for the report topbar. Each item downloads one format from the backend
  * export endpoint; the browser handles the download via the Content-Disposition header.
  */
 

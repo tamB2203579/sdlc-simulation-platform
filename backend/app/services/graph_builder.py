@@ -262,7 +262,6 @@ class GraphBuilderService:
             attrs["__annotations__"] = annotations
             return attrs
 
-        # Build dynamic entity model classes
         entity_types: Dict[str, Any] = {}
         for entity_def in ontology.get("entity_types", [])[:MAX_ONTOLOGY_TYPES]:
             name = entity_def["name"]
@@ -273,7 +272,6 @@ class GraphBuilderService:
             entity_class.__doc__ = description
             entity_types[name] = entity_class
 
-        # Build dynamic edge model classes
         edge_definitions: Dict[str, Any] = {}
         for edge_def in ontology.get("edge_types", [])[:MAX_ONTOLOGY_TYPES]:
             name = edge_def["name"]

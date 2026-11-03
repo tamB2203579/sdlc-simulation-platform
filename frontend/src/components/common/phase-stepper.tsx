@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * Shared numbered step card used by every workflow step (Step 1 knowledge
- * base, Step 2 environment setup). Each step renders its cards directly on the
+ * Shared numbered step card used by every workflow step (knowledge
+ * base, environment setup). Each step renders its cards directly on the
  * workspace background; the phase eyebrow, title and status badge live in the
  * workspace top bar, not here.
  *

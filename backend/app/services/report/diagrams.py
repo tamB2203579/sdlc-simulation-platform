@@ -1,7 +1,7 @@
 """Generate visual design models (Mermaid) from a compiled SRS: use-case, architecture, sequence.
 
 Each diagram is produced by the LLM, grounded strictly on the report's requirement records, and stored
-with the ``[SRS-...]`` ids it covers (``linked_req_ids``) so the Step 4 UI can cross-link diagrams and
+with the ``[SRS-...]`` ids it covers (``linked_req_ids``) so the report UI can cross-link diagrams and
 requirements. The Mermaid source is the source of truth; the ``.drawio``/``.svg``/``.png`` renders are
 filled in when the user saves the diagram in the embedded Draw.io editor, or exported.
 """

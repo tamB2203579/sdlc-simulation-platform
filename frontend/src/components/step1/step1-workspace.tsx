@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Step 1 workspace shell. Implements the 4-step Optimistic Navigation flow:
+ * Knowledge base workspace shell. Implements the 4-step Optimistic Navigation flow:
  *   1. Home stashes files + requirement in `useProjectStore` and pushes `/project/new`.
  *   2. `Step1Workspace` detects `projectId === "new"` on mount (`handleNewProject`)
  *      or loads an existing project (`loadExistingProject`) on F5 / direct visit.
@@ -51,7 +51,7 @@ function graphStats(project: Project | null) {
   };
 }
 
-/** Derive the three Phase 1 step statuses from the project's lifecycle status. */
+/** Derive the three knowledge base step statuses from the project's lifecycle status. */
 function phaseSteps(project: Project | null): PhaseStep[] {
   const status = project?.status;
   const ontologyDone =
@@ -330,13 +330,13 @@ export function Step1Workspace({
         });
         if (!mountedRef.current) return;
 
-        // Step 3: Clean up temporary RAM store and update state with real project_id
+        // Clean up temporary RAM store and update state with real project_id
         clearPendingUpload();
         setCurrentId(newProject.project_id);
         applyProject(newProject);
         setIsGeneratingOntology(false);
 
-        // Step 4: Replace `/project/new` with `/project/proj_xxxx` in History Stack
+        // Replace `/project/new` with `/project/proj_xxxx` in History Stack
         // without reloading the page or losing component state.
         router.replace(`/project/${newProject.project_id}`, { scroll: false });
 
@@ -351,7 +351,7 @@ export function Step1Workspace({
           }),
         );
 
-        // Automatically kick off Step 1.2: Build Knowledge Graph
+        // Start the knowledge graph build automatically
         await handleBuild(newProject.project_id);
       } catch (error) {
         if (!mountedRef.current) return;

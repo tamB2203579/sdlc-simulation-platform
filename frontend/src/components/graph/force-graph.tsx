@@ -396,7 +396,6 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
         onClick={() => onClearSelection?.()}
       />
       <g transform={`translate(${transform.x},${transform.y}) scale(${transform.k})`}>
-        {/* Edges */}
         <g>
           {data.links.map((l) => {
             const s = endpoint(l.source);
@@ -486,7 +485,6 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
           })}
         </g>
 
-        {/* Nodes */}
         <g>
           {data.nodes.map((n) => {
             if (n.x == null || n.y == null) return null;

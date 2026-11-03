@@ -1,9 +1,9 @@
 "use client";
 
 /**
- * Step 2 workspace — Setup & Review.
+ * Setup & Review workspace.
  *
- * Split layout (like Step 1): the prior knowledge graph on the left, the step
+ * Split layout (like the knowledge base): the prior knowledge graph on the left, the step
  * content on the right. Mounted at /simulation/<simulation_id>, it resolves the
  * project from the session, loads the project graph, kicks off async
  * preparation (persona personalization + config), and polls realtime endpoints
@@ -262,7 +262,7 @@ export function Step2Workspace({
       await saveDraft();
       appendLog("info", t("step2.log.starting"));
       toast.success(t("step2.toast.starting"));
-      // Transition to Step 3 — simulation start will trigger once Step 3 mounts!
+      // The meeting workspace starts the simulation when it mounts.
       router.push(`/simulation/${simId}/start`);
     } catch (error) {
       const msg = errorMessage(error, t("step2.toast.startFailed"));

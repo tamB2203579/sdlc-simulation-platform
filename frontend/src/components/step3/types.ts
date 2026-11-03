@@ -1,5 +1,5 @@
 /**
- * Type definitions and shared styling configurations for Step 3: Multi-Agent Negotiation Timeline.
+ * Type definitions and shared styling configurations for the Multi-Agent Negotiation Timeline.
  * Represents an autonomous SDLC requirements meeting between Customer, Business Analyst,
  * and Domain Expert in the OASIS simulation environment.
  */
@@ -92,7 +92,7 @@ export const ACTION_CONFIG: Record<SrsActionType, { badgeClass: string }> = {
   },
 };
 
-/** i18n key of each action's display label (Step 3 actions block in locales/). */
+/** i18n key of each action's display label (step3 actions block in locales/). */
 export const ACTION_LABEL_KEY: Record<SrsActionType, string> = {
   propose_requirement: "step3.actions.proposeRequirement",
   clarify_question: "step3.actions.clarifyQuestion",
@@ -106,13 +106,12 @@ export const ACTION_LABEL_KEY: Record<SrsActionType, string> = {
 export interface RoleStyle {
   /** Avatar circle: tinted background + readable initials. */
   avatar: string;
-  /** Colored role text. */
   text: string;
   /** Status dot that repeats the role color. */
   dot: string;
 }
 
-/** Meeting roles map onto the three brand colours so Step 3 matches Step 2. */
+/** Meeting roles map onto the three brand colours so the meeting matches the setup workspace. */
 export const ROLE_CONFIG: Record<string, RoleStyle> = {
   "Product Manager": {
     avatar: "bg-brand-primary/15 text-primary ring-brand-primary/25",

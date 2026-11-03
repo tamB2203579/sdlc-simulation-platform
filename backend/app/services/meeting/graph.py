@@ -22,8 +22,6 @@ logger = logging.getLogger(__name__)
 MEETING_INGESTION_WAIT_SECONDS = 15.0
 
 
-# ---- Reading graph context for the next speaker ----
-
 MAX_QUERIES = 3
 EDGE_LIMIT = 8
 NODE_LIMIT = 5
@@ -117,8 +115,6 @@ class GraphContextRetriever:
             sections.append("Entities:\n" + "\n".join(f"- {entity}" for entity in entities))
         return "\n".join(sections)[: self.max_chars]
 
-
-# ---- Writing meeting utterances back to the graph ----
 
 # How each meeting action reads in an episode; Zep extracts entities and facts from this prose.
 _ACTION_PHRASES: Dict[str, str] = {

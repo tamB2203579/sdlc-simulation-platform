@@ -2,7 +2,7 @@
 
 Pipeline: normalize the meeting into the standard-neutral ``RequirementSet`` (via
 ``RequirementNormalizer``) → assign ``[SRS-<DOMAIN>-NNN]`` ids + RTM → render the chosen standard
-template section by section, saving ``report.json`` after every section so the Step 4 UI can stream the
+template section by section, saving ``report.json`` after every section so the report UI can stream the
 document in. The neutral set is also persisted for reuse.
 """
 
@@ -119,7 +119,6 @@ def generate_and_save_report(
         project_name = project.name if project else state.project_id
         graph_id = state.graph_id or (sim.graph_id if sim else None)
 
-        # 1. Normalize the meeting into the standard-neutral requirement set.
         report("Analyzing meeting results...", 8)
         req_set = _meeting_requirements(state.simulation_id, llm_client, zep_client, graph_id)
         write_json_atomic(
@@ -127,7 +126,6 @@ def generate_and_save_report(
             req_set.to_dict(),
         )
 
-        # 2. Assign SRS ids + RTM (deterministic).
         report("Assigning requirement identifiers...", 20)
         domain = derive_domain(project_name, req_set.project.summary)
         requirements = assign_srs_ids(req_set, domain)
@@ -148,7 +146,6 @@ def generate_and_save_report(
             llm=llm_client,
         )
 
-        # 3. Render section by section, streaming into report.json after each.
         title = f"{template.title} — {project_name}"
         parts: List[str] = [f"# {title}\n"]
         toc: List[dict] = []
@@ -179,7 +176,6 @@ def generate_and_save_report(
             }
             ReportManager.save_content(report_id, content)
 
-        # 4. Mark completed.
         state.status = ReportStatus.COMPLETED
         report("Completed.", 100)
         logger.info("Report %s generated: %d requirements, standard=%s", report_id, len(requirements), state.standard)

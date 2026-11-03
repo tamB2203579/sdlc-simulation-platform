@@ -1,5 +1,5 @@
 /**
- * Project + ontology endpoints (Step 1: ingestion + ontology generation).
+ * Project + ontology endpoints (ingestion + ontology generation).
  *
  * Backend contract (file-based persistence):
  *   POST   /api/graph/ontology/generate  → create project, extract text, generate ontology

@@ -42,8 +42,6 @@ _EDITABLE_ROUND_KEYS = ("max_rounds", "complexity", "reasoning")
 _EDITABLE_EVENT_KEYS = ("initial_posts", "hot_topics", "narrative_direction")
 
 
-# 1. Session Management (CRUD)
-
 @simulation_bp.post("/create")
 def create_simulation():
     """Create a new simulation session bound to a project (and its graph).
@@ -95,8 +93,6 @@ def get_simulation(sim_id: str):
     return jsonify({"success": True, "data": data})
 
 
-# 2. Preparation Lifecycle (Personas + Config Generation, Step 2)
-
 def _prepare_task(sim_id: str, task_id: str) -> None:
     """Background prepare: generate profiles, then config, then mark ready."""
     try:
@@ -107,14 +103,14 @@ def _prepare_task(sim_id: str, task_id: str) -> None:
         generate_and_save_profiles(
             sim_id,
             progress_callback=lambda msg, pct: task_manager.update(
-                task_id, message=msg, progress=5 + int(pct * 0.45)  # 5% - 50%
+                task_id, message=msg, progress=5 + int(pct * 0.45)
             ),
         )
         task_manager.update(task_id, message="Generating simulation config...", progress=55)
         generate_and_save_config(
             sim_id,
             progress_callback=lambda msg, pct: task_manager.update(
-                task_id, message=msg, progress=55 + int(pct * 0.45)  # 55% - 100%
+                task_id, message=msg, progress=55 + int(pct * 0.45)
             ),
         )
         task_manager.complete(
@@ -271,8 +267,6 @@ def prepare_status():
     return jsonify({"success": True, "data": status})
 
 
-# 3. Agent Profiles (Personas)
-
 @simulation_bp.get("/<sim_id>/profiles")
 def get_simulation_profiles(sim_id: str):
     """Return the generated agent profiles, or 404 if not generated yet."""
@@ -308,8 +302,6 @@ def get_simulation_profiles_realtime(sim_id: str):
         "count": len(profiles),
     }})
 
-
-# 4. Simulation Configuration
 
 @simulation_bp.get("/<sim_id>/config")
 def get_simulation_config(sim_id: str):
@@ -380,7 +372,7 @@ def update_simulation_config(sim_id: str):
     """Save user edits to a prepared simulation config (seed script, rounds...).
 
     Only allowed while the simulation is READY. Merges the editable round/event
-    fields into the existing config, clamps max_rounds to the configured range,
+    fields into the existing config, rejects max_rounds outside the configured range,
     validates the structure, and persists it.
     """
     if not SimulationManager.is_valid_simulation_id(sim_id):
@@ -416,7 +408,6 @@ def update_simulation_config(sim_id: str):
                 event_config[key] = body["event_config"][key]
         merged["event_config"] = event_config
 
-    # Clamp/validate max_rounds against the configured bounds.
     try:
         max_rounds = int(merged.get("round_config", {}).get("max_rounds"))
     except (TypeError, ValueError):
@@ -440,8 +431,6 @@ def update_simulation_config(sim_id: str):
     logger.info("Updated config for simulation %s", sim_id)
     return jsonify({"success": True, "data": config_dict})
 
-
-# 5. Run Control (Step 3): start, stop, environment status and close
 
 @simulation_bp.post("/start")
 def start_simulation():
@@ -509,8 +498,6 @@ def close_simulation_env():
     return jsonify({"success": True, "data": {"simulation_id": sim_id, **result}})
 
 
-# 6. Run Monitoring (Step 3 polling): status and utterance detail
-
 @simulation_bp.get("/<sim_id>/run-status")
 def get_run_status(sim_id: str):
     """Latest run progress — status, current round, speaker and counts — for monitoring a run."""
@@ -555,8 +542,6 @@ def get_simulation_requirements(sim_id: str):
         return jsonify({"success": False, "error": "Requirements not normalized yet"}), 404
     return jsonify({"success": True, "data": requirements})
 
-
-# 7. Raw Meeting Data (OASIS SQLite tables)
 
 @simulation_bp.get("/<sim_id>/actions")
 def get_simulation_actions(sim_id: str):

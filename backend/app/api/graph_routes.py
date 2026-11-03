@@ -137,7 +137,6 @@ def generate_ontology():
         project.simulation_requirement = simulation_requirement
         logger.info("Created project: %s", project.project_id)
 
-        # Save files and extract text.
         document_texts: list[str] = []
         all_text = ""
 
@@ -151,7 +150,6 @@ def generate_ontology():
                     "size": file_info["size"],
                 })
 
-                # Parse + clean the document text.
                 parsed = parse_document(file_info["path"])
                 text = clean_text(parsed.text)
                 document_texts.append(text)
@@ -164,12 +162,10 @@ def generate_ontology():
                 "error": "No supported documents could be processed.",
             }), 400
 
-        # Persist the merged extracted text.
         project.total_text_length = len(all_text)
         ProjectManager.save_extracted_text(project.project_id, all_text)
         logger.info("Text extraction complete: %d characters", len(all_text))
 
-        # Generate the ontology schema.
         logger.info("Calling LLM to generate ontology definition...")
         generator = OntologyGenerator()
         ontology = generator.generate(
@@ -430,7 +426,6 @@ def _build_graph_impl(data: dict):
                     batch_created_callback=remember_batch,
                 )
 
-                # Persist full graph data locally to graph.json
                 ProjectManager.save_graph(project_id, result.graph_data)
 
                 node_count = result.graph_data.get("node_count", 0)

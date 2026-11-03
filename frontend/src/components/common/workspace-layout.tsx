@@ -74,7 +74,6 @@ export function WorkspaceLayout({
             view === "workbench" ? "workspace-track-workbench" : "lg:translate-x-0",
           )}
         >
-          {/* Left — knowledge graph */}
           <div
             aria-hidden={view === "workbench"}
             className={cn(

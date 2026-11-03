@@ -377,7 +377,6 @@ class RequirementNormalizer:
             }
             return req_set
 
-        # Normalize threads in parallel
         thread_results: List[Tuple[ThreadSummary, List[CanonicalItem], List[OpenItem], Dict[str, int]]] = []
         max_workers = min(4, len(threads))
         with ThreadPoolExecutor(max_workers=max_workers) as executor:
@@ -387,7 +386,6 @@ class RequirementNormalizer:
             for future in as_completed(future_to_thread):
                 thread_results.append(future.result())
 
-        # Sort results deterministically by post_id
         thread_results.sort(key=lambda item: item[0].post_id)
 
         all_items: List[CanonicalItem] = []
@@ -446,7 +444,6 @@ class RequirementNormalizer:
             oi.id = f"OI-{idx}"
         req_set.open_items = all_open_items
 
-        # Compile final statistics
         by_kind: Dict[str, int] = {}
         by_status: Dict[str, int] = {}
         for item in all_items:
@@ -674,7 +671,6 @@ class RequirementNormalizer:
             is_fallback = True
 
         if is_fallback or not raw_items:
-            # Deterministic fallback per plan: one functional item using latest spec (or proposal)
             return fallback_result()
 
         # Deterministic validation and coercion
@@ -790,7 +786,6 @@ class RequirementNormalizer:
                 elif name:
                     interfaces.append({"name": name, "purpose": purpose, "source_rowids": if_sources})
 
-            # Coerce enums
             kind = str(raw.get("kind") or "").lower().strip()
             if kind not in VALID_KINDS:
                 kind = "functional"

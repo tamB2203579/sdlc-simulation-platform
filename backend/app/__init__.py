@@ -21,7 +21,6 @@ def create_app(config_object: type[Config] = Config) -> Flask:
     # Allow the frontend (any origin in dev) to call the JSON API.
     CORS(app, resources={r"/api/*": {"origins": "*"}})
 
-    # Ensure runtime directories exist.
     os.makedirs(config_object.UPLOAD_FOLDER, exist_ok=True)
 
     _register_blueprints(app)

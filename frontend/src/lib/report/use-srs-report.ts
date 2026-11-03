@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Client state hook for the Step 4 SRS document.
+ * Client state hook for the SRS document.
  *
  * Loads the report for the simulation from the backend and keeps a working
  * copy of its markdown that the editor, the agent's rewrite proposals and the

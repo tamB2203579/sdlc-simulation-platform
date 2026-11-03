@@ -1,5 +1,5 @@
 /**
- * Report types and diagram endpoints (Step 4: SRS document, design diagrams, export).
+ * Report types and diagram endpoints (SRS document, design diagrams, export).
  *
  * Compilation is asynchronous: `generateReport` starts it and returns at once,
  * then `getReportRealtime` is polled for progress and the document so far.
@@ -52,7 +52,6 @@ export interface ReportRtmRow {
   [key: string]: unknown;
 }
 
-/** The full compiled document. */
 export interface ReportDocument {
   report_id: string;
   simulation_id?: string;

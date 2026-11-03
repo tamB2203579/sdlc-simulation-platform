@@ -122,7 +122,6 @@ export function GraphPanel({
         className,
       )}
     >
-      {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 px-5 py-4">
         <div className="flex items-center gap-2.5">
           <span className="relative flex size-2.5">
@@ -166,7 +165,6 @@ export function GraphPanel({
         </div>
       </div>
 
-      {/* Canvas */}
       <div
         className="graph-dotgrid relative min-h-0 flex-1 overflow-hidden"
         onClick={(e) => {
@@ -209,13 +207,11 @@ export function GraphPanel({
                   <span className="absolute size-24 animate-[spin_12s_linear_infinite] rounded-full border border-dashed border-primary/40" />
                   <span className="absolute size-16 animate-pulse rounded-full border border-primary/50 bg-primary/10 shadow-[0_0_20px_rgba(56,189,248,0.25)]" />
 
-                  {/* Satellite mock nodes */}
                   <span className="absolute -top-1 left-7 size-2 animate-pulse rounded-full bg-sky-400 shadow-[0_0_8px_#38bdf8]" />
                   <span className="absolute top-9 -right-1 size-2 animate-pulse rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
                   <span className="absolute -bottom-1 right-7 size-2 animate-pulse rounded-full bg-amber-400 shadow-[0_0_8px_#f59e0b]" />
                   <span className="absolute bottom-9 -left-1 size-2 animate-pulse rounded-full bg-purple-400 shadow-[0_0_8px_#c084fc]" />
 
-                  {/* Center Brain Icon */}
                   <div className="relative flex size-10 items-center justify-center rounded-full border border-primary/40 bg-background/90 shadow-md backdrop-blur-md">
                     <Brain className="size-5 animate-pulse text-primary" aria-hidden />
                   </div>
@@ -344,7 +340,6 @@ function GraphItemDetailPopup({
 
   return (
     <aside className="absolute top-4 right-4 z-10 flex max-h-[calc(100%-8.5rem)] w-80 max-w-[calc(100%-2rem)] flex-col overflow-hidden rounded-xl border border-primary/25 bg-card/95 shadow-lg ring-1 ring-primary/10 backdrop-blur-md animate-in fade-in slide-in-from-top-1 duration-150">
-      {/* Header */}
       <div className="flex items-center justify-between border-b border-primary/15 bg-accent/70 px-4 py-2.5">
         <div className="flex min-w-0 items-center gap-2">
           <KindBadge primary={isNode}>
@@ -368,7 +363,6 @@ function GraphItemDetailPopup({
         <PopupCloseButton onClick={onClose} label={t("graphPanel.closeAria")} />
       </div>
 
-      {/* Body */}
       <div className="flex-1 space-y-3.5 overflow-y-auto p-4">
         {isNode ? (
           <>

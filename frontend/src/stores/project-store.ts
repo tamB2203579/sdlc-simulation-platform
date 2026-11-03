@@ -1,6 +1,6 @@
 /**
  * Global project/session state (Zustand).
- * Holds the active project so screens across the Step 1→5 flow can read it
+ * Holds the active project so screens across the workflow can read it
  * without prop-drilling. Keep this UI-agnostic — no React imports.
  */
 
@@ -22,7 +22,7 @@ const EMPTY_PENDING: PendingUpload = {
 interface ProjectState {
   /** The project the user is currently working on, if any. */
   currentProject: Project | null;
-  /** Transient files & brief held in memory when navigating from Home to Step 1. */
+  /** Transient files & brief held in memory when navigating from Home to the knowledge base. */
   pendingUpload: PendingUpload;
   /** Stash files and description before navigating to /project/new. */
   setPendingUpload: (files: File[], description: string) => void;

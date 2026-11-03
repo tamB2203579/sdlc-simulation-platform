@@ -1,10 +1,10 @@
 "use client";
 
 /**
- * First-run card of the Step 4 SRS pane.
+ * First-run card of the SRS pane.
  *
  * Nothing is compiled until the user picks a standard and presses Start — the
- * expensive part of Step 4 is an LLM pipeline, so it must be an explicit action
+ * expensive part of the report workspace is an LLM pipeline, so it must be an explicit action
  * rather than a side effect of opening the page. The same card is reused for a
  * deliberate "regenerate with another standard", with an extra warning because
  * that creates a new report id.

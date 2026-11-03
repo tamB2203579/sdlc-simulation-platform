@@ -1,5 +1,5 @@
 /**
- * Server-only tunables and identifier guards for the Step 4 report agent.
+ * Server-only tunables and identifier guards for the report agent.
  * Kept in one place so the chat route, the tools and the prompts agree.
  */
 

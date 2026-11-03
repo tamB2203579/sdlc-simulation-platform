@@ -7,7 +7,7 @@ import { SpecificationInput } from "@/components/home/specification-input";
 const WORKSPACE_ID = "workspace";
 
 /**
- * Home / intake screen (Step 1). Normal document scrolling: a full-height hero,
+ * Home / intake screen. Normal document scrolling: a full-height hero,
  * then the workflow + specification workspace below with comfortable spacing.
  */
 export default function HomePage() {

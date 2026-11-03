@@ -141,7 +141,6 @@ class ReportManager:
         """Per-report lock for coordinating state + content writes."""
         return cls._report_locks.get(report_id)
 
-    # --- layout ---
 
     @classmethod
     def reports_root(cls) -> str:
@@ -224,7 +223,6 @@ class ReportManager:
     def _snapshot_name(version: int) -> str:
         return f"{int(version):04d}.json"
 
-    # --- lifecycle ---
 
     @classmethod
     def create_report(
@@ -291,7 +289,6 @@ class ReportManager:
         """Persist the report document atomically (called repeatedly while streaming)."""
         write_json_atomic(os.path.join(cls._get_report_dir(report_id), "report.json"), content)
 
-    # --- versions ---
 
     @classmethod
     def save_version_snapshot(cls, report_id: str, version: int, content: Dict[str, Any]) -> None:
@@ -325,7 +322,6 @@ class ReportManager:
             return []
         return sorted(int(name[:-5]) for name in os.listdir(path) if SNAPSHOT_FILE.match(name))
 
-    # --- diagrams ---
 
     @classmethod
     def get_diagrams(cls, report_id: str) -> List[Dict[str, Any]]:
@@ -339,7 +335,6 @@ class ReportManager:
         """Persist the report's diagram list atomically."""
         write_json_atomic(os.path.join(cls._get_report_dir(report_id), "diagrams.json"), diagrams)
 
-    # --- lookup ---
 
     @classmethod
     def by_simulation(cls, simulation_id: str, standard: Optional[str] = None) -> Optional[ReportState]:
