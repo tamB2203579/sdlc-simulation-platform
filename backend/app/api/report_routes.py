@@ -21,6 +21,7 @@ from app.services.report.versions import (
     get_version,
     list_versions,
     save_edited_version,
+    settle_interrupted,
 )
 from app.utils.logger import get_logger
 from app.utils.request_body import json_object_body
@@ -72,14 +73,12 @@ def generate_report():
         existing.generate_task_id
     ):
         return jsonify({"success": False, "error": f"The {standard.upper()} SRS is already being compiled"}), 409
-    if existing is not None:
-        state = begin_recompile(existing.report_id, graph_id)
-    else:
-        state = ReportManager.create_report(sim_id, sim.project_id, graph_id, standard)
-
+    # The task exists before the report says it is compiling, so a reader never sees it as interrupted.
     task = task_manager.create("report_generate")
-    state.generate_task_id = task.task_id
-    ReportManager.save_state(state)
+    if existing is not None:
+        state = begin_recompile(existing.report_id, graph_id, task.task_id)
+    else:
+        state = ReportManager.create_report(sim_id, sim.project_id, graph_id, standard, task.task_id)
 
     threading.Thread(target=_generate_task, args=(state.report_id, task.task_id), daemon=True).start()
     return jsonify({"success": True, "data": {
@@ -116,10 +115,17 @@ def report_realtime(report_id: str):
     """Compilation progress plus the document built so far (markdown, sections, requirements)."""
     if not ReportManager.is_valid_report_id(report_id):
         return jsonify({"success": False, "error": "Invalid report ID"}), 404
+    settle_interrupted(report_id)
     state = ReportManager.get_state(report_id)
     if state is None:
         return jsonify({"success": False, "error": "Report not found"}), 404
     return jsonify({"success": True, "data": _realtime_payload(state)})
+
+
+def _settle_simulation_reports(sim_id: str) -> None:
+    """Bring the status of a simulation's reports up to date before listing them."""
+    for state in ReportManager.list_by_simulation(sim_id):
+        settle_interrupted(state.report_id)
 
 
 def _summary(state) -> Dict[str, Any]:
@@ -142,6 +148,7 @@ def report_by_simulation(sim_id: str):
     standard = (request.args.get("standard") or "").lower() or None
     if standard is not None and standard not in VALID_STANDARDS:
         return jsonify({"success": False, "error": f"standard must be one of {list(VALID_STANDARDS)}"}), 400
+    _settle_simulation_reports(sim_id)
     state = ReportManager.by_simulation(sim_id, standard)
     if state is None:
         return jsonify({"success": False, "error": "No report for this simulation"}), 404
@@ -153,6 +160,7 @@ def reports_by_simulation(sim_id: str):
     """One report per SRS standard for a simulation, most recently active first."""
     if not SimulationManager.is_valid_simulation_id(sim_id):
         return jsonify({"success": False, "error": "Invalid simulation ID"}), 404
+    _settle_simulation_reports(sim_id)
     return jsonify({"success": True, "data": [_summary(s) for s in ReportManager.list_by_simulation(sim_id)]})
 
 
@@ -242,6 +250,7 @@ def export_report_route(report_id: str):
     """Download the SRS as md | pdf | docx | drawio | zip (optionally a specific version)."""
     if not ReportManager.is_valid_report_id(report_id):
         return jsonify({"success": False, "error": "Invalid report ID"}), 404
+    settle_interrupted(report_id)
     fmt = (request.args.get("format") or "md").lower()
     version = request.args.get("version", type=int)
     diagram_id = request.args.get("diagram_id")
@@ -279,6 +288,7 @@ def get_report(report_id: str):
     """Full report document: markdown, sections, requirements, rtm and open items."""
     if not ReportManager.is_valid_report_id(report_id):
         return jsonify({"success": False, "error": "Invalid report ID"}), 404
+    settle_interrupted(report_id)
     state = ReportManager.get_state(report_id)
     if state is None:
         return jsonify({"success": False, "error": "Report not found"}), 404
@@ -294,6 +304,7 @@ def save_report(report_id: str):
     if not ReportManager.is_valid_report_id(report_id):
         return jsonify({"success": False, "error": "Invalid report ID"}), 404
     data = json_object_body()
+    settle_interrupted(report_id)
     base_version = data.get("base_version")
     if not isinstance(base_version, int) or isinstance(base_version, bool):
         return jsonify({"success": False, "error": "base_version must be an integer"}), 400

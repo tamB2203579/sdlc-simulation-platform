@@ -316,6 +316,8 @@
    "consensus": "ĐỒNG THUẬN"
   },
   "controls": {
+   "rerun": "Chạy lại",
+   "rerunConfirm": "Chạy lại cuộc họp? Transcript hiện tại sẽ bị thay thế.",
    "synthesizeSrs": "Tổng hợp SRS",
    "filterByRole": "Vai trò:",
    "searchPlaceholder": "Lọc theo từ khóa hoặc #Req...",
@@ -353,6 +355,7 @@
    "configPreparing": "Cấu hình mô phỏng đang được tạo từ Step 2, vui lòng đợi...",
    "connectionLost": "Mất kết nối tới backend, đang thử lại...",
    "reconnected": "Đã kết nối lại với backend.",
+   "rerunAvailable": "Cuộc họp này đã kết thúc sớm. Transcript vẫn được giữ; dùng Chạy lại để bắt đầu lại.",
    "demo": "Đang hiển thị dữ liệu demo cho tới khi cuộc họp bắt đầu."
   },
   "phaseLabel": "GIAI ĐOẠN 03 / 05"

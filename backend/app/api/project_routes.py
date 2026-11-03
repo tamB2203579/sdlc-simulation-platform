@@ -3,6 +3,7 @@
 from flask import Blueprint, jsonify
 
 from app.models.project_model import ProjectManager
+from app.services.project_deletion import ProjectBusyError, delete_project_data
 
 project_bp = Blueprint("project", __name__, url_prefix="/api/graph/project")
 
@@ -28,8 +29,11 @@ def get_project(project_id: str):
 
 @project_bp.delete("/<project_id>")
 def delete_project(project_id: str):
-    """Delete a project and all its files."""
-    deleted = ProjectManager.delete_project(project_id)
-    if not deleted:
+    """Delete a project with its simulations and reports; its Zep graph stays and is listed in the response."""
+    try:
+        deleted = delete_project_data(project_id)
+    except ProjectBusyError as error:
+        return jsonify({"success": False, "error": str(error)}), 409
+    if deleted is None:
         return jsonify({"success": False, "error": "Project not found"}), 404
-    return jsonify({"success": True})
+    return jsonify({"success": True, "data": deleted})

@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from app.models.report_model import ReportManager, ReportState, ReportStatus, snapshot_meta
+from app.models.task_model import task_manager
 from app.services.report.generator import outline_from_markdown
 from app.utils.timestamps import utc_now_iso
 
@@ -78,7 +79,19 @@ def save_edited_version(report_id: str, markdown: str, base_version: int) -> Dic
         return updated
 
 
-def begin_recompile(report_id: str, graph_id: Optional[str] = None) -> ReportState:
+def settle_interrupted(report_id: str) -> None:
+    """Mark a report failed when it says it is compiling but its background task is gone, e.g. after a server restart."""
+    with ReportManager.report_lock(report_id):
+        state = ReportManager.get_state(report_id)
+        if state is None or state.status != ReportStatus.GENERATING or task_manager.is_active(state.generate_task_id):
+            return
+        state.status = ReportStatus.FAILED
+        state.current_stage = "failed"
+        state.error = "The compilation was interrupted, for example by a server restart. Compile the SRS again."
+        ReportManager.save_state(state)
+
+
+def begin_recompile(report_id: str, graph_id: Optional[str] = None, generate_task_id: Optional[str] = None) -> ReportState:
     """Prepare an existing report to be compiled again; its current document is kept as a version."""
     with ReportManager.report_lock(report_id):
         state = ReportManager.get_state(report_id)
@@ -93,6 +106,7 @@ def begin_recompile(report_id: str, graph_id: Optional[str] = None) -> ReportSta
                                                "requirements": [], "rtm": [], "open_items": []})
 
         state.status = ReportStatus.GENERATING
+        state.generate_task_id = generate_task_id
         state.progress = 0
         state.current_stage = None
         state.error = None

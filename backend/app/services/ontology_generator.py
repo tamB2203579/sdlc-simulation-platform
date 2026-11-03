@@ -18,6 +18,31 @@ from app.utils.ontology import (
 
 logger = logging.getLogger(__name__)
 
+MAX_DOCUMENT_CHARS = 30_000
+_EXCERPT_GAP = "\n\n[... excerpt omitted ...]\n\n"
+
+
+def _sample_text(text: str, limit: int) -> str:
+    """The whole text when it fits, else equal excerpts from its start, middle and end within limit characters."""
+    if len(text) <= limit:
+        return text
+    part = (limit - 2 * len(_EXCERPT_GAP)) // 3
+    if part <= 0:
+        return text[:limit]
+    middle = (len(text) - part) // 2
+    return _EXCERPT_GAP.join((text[:part], text[middle:middle + part], text[-part:]))
+
+
+def _fit_documents(texts: List[str], limit: int = MAX_DOCUMENT_CHARS) -> List[str]:
+    """Share limit characters across the documents, giving what short documents leave unused to the longer ones."""
+    budgets: Dict[int, int] = {}
+    remaining = limit
+    by_length = sorted(range(len(texts)), key=lambda index: len(texts[index]))
+    for position, index in enumerate(by_length):
+        budgets[index] = min(len(texts[index]), remaining // (len(texts) - position))
+        remaining -= budgets[index]
+    return [_sample_text(text, budgets[index]) for index, text in enumerate(texts)]
+
 
 def _to_pascal_case(name: str) -> str:
     """Convert any free-form name or snake_case string to PascalCase."""
@@ -218,10 +243,12 @@ class OntologyGenerator:
         if simulation_requirement:
             sections.append(f"## SDLC Simulation Objectives\n{simulation_requirement.strip()}")
 
-        if isinstance(document_text, list):
-            doc_str = "\n\n---\n\n".join([t.strip() for t in document_text if isinstance(t, str) and t.strip()])
-        else:
-            doc_str = str(document_text).strip()
+        texts = document_text if isinstance(document_text, list) else [str(document_text)]
+        cleaned = [t.strip() for t in texts if isinstance(t, str) and t.strip()]
+        total_chars = sum(len(t) for t in cleaned)
+        if total_chars > MAX_DOCUMENT_CHARS:
+            logger.warning("Ontology prompt uses excerpts: %d of %d document characters", MAX_DOCUMENT_CHARS, total_chars)
+        doc_str = "\n\n---\n\n".join(_fit_documents(cleaned))
 
         sections.append(f"## Project Specifications & Documentation\n{doc_str}")
 

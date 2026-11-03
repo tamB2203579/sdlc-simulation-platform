@@ -10,22 +10,29 @@ from __future__ import annotations
 
 import os
 import re
+import threading
 from typing import Any, Callable, List, Optional
 
 from app.models.project_model import ProjectManager
 from app.models.report_model import ReportManager, ReportStatus
 from app.models.simulation_model import SimulationManager
+from app.services.meeting.run_state import RunStore
 from app.services.report.identifiers import assign_srs_ids, build_rtm, derive_domain
 from app.services.report.templates import RenderContext, get_template
-from app.services.requirements import RequirementNormalizer
+from app.services.requirements import RequirementNormalizer, RequirementSet
 from app.utils.json_store import write_json_atomic
 from app.utils.language import detect_document_language
+from app.utils.llm_client import LLMClient
+from app.utils.locks import KeyedLocks
 from app.utils.logger import get_logger
 from app.utils.timestamps import utc_now_iso
 
 logger = get_logger(__name__)
 
 ProgressCallback = Callable[[str, int], None]
+
+# Standards compiling at once wait for the first one to normalize the meeting.
+_requirement_locks: KeyedLocks[threading.Lock] = KeyedLocks(threading.Lock)
 
 _SUBHEADING = re.compile(r"^###\s+(.*)$", re.MULTILINE)
 def _toc_entry(title: str, anchor: str, body: str) -> dict:
@@ -65,6 +72,27 @@ def outline_from_markdown(markdown: str, previous: Optional[List[dict]] = None) 
     return toc
 
 
+def _meeting_requirements(simulation_id: str, llm_client: Any, zep_client: Any, graph_id: Optional[str]) -> RequirementSet:
+    """The meeting's one requirement set, normalized once so every standard and the agent share its ids."""
+    store = RunStore(SimulationManager.sim_dir(simulation_id))
+    with _requirement_locks.get(simulation_id):
+        saved = store.load_requirements()
+        if saved is not None:
+            return RequirementSet.from_dict(saved)
+
+        zep = zep_client
+        if zep is None and graph_id:
+            try:
+                from app.utils.zep_client import get_zep_client
+
+                zep = get_zep_client()
+            except Exception as exc:  # noqa: BLE001 - graph links are optional
+                logger.warning("Zep unavailable, requirements will have no graph links: %s", exc)
+        req_set = RequirementNormalizer(llm_client=llm_client, zep_client=zep, graph_id=graph_id).normalize(simulation_id)
+        store.save_requirements(req_set.to_dict())
+        return req_set
+
+
 def generate_and_save_report(
     report_id: str,
     progress_callback: Optional[ProgressCallback] = None,
@@ -84,6 +112,8 @@ def generate_and_save_report(
             progress_callback(message, progress)
 
     try:
+        # Without a client the narrative chapters, product context and glossary fall back to plain text.
+        llm_client = llm_client or LLMClient()
         sim = SimulationManager.get_simulation(state.simulation_id)
         project = ProjectManager.get_project(state.project_id) if state.project_id else None
         project_name = project.name if project else state.project_id
@@ -91,17 +121,7 @@ def generate_and_save_report(
 
         # 1. Normalize the meeting into the standard-neutral requirement set.
         report("Analyzing meeting results...", 8)
-        zep = zep_client
-        if zep is None and graph_id:
-            try:
-                from app.utils.zep_client import get_zep_client
-
-                zep = get_zep_client()
-            except Exception as exc:  # noqa: BLE001 - graph links are optional
-                logger.warning("Zep unavailable, requirements will have no graph links: %s", exc)
-        req_set = RequirementNormalizer(llm_client=llm_client, zep_client=zep, graph_id=graph_id).normalize(
-            state.simulation_id
-        )
+        req_set = _meeting_requirements(state.simulation_id, llm_client, zep_client, graph_id)
         write_json_atomic(
             os.path.join(ReportManager.report_dir(report_id), "requirement_set.json"),
             req_set.to_dict(),

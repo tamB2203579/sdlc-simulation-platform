@@ -4,6 +4,8 @@ from unittest.mock import MagicMock
 import pytest
 
 from app.services.ontology_generator import (
+    MAX_DOCUMENT_CHARS,
+    _fit_documents,
     OntologyGenerator,
     _to_pascal_case,
     _to_upper_snake_case,
@@ -182,6 +184,26 @@ def test_edge_resolution_and_description_truncation(dummy_generator):
     # UnknownEntity is filtered out; valid fuzzy-matched pair is resolved
     assert len(edge["source_targets"]) == 1
     assert edge["source_targets"][0] == {"source": "SoftwareArchitect", "target": "FunctionalRequirement"}
+
+
+def test_long_documents_are_sampled_within_the_page_limit(dummy_generator):
+    """A long document keeps excerpts from its start, middle and end; the prompt stays near 10 pages."""
+    long_doc = "START " + "a" * 60_000 + " MIDDLE " + "b" * 60_000 + " END"
+    message = dummy_generator._build_user_message(long_doc, None, None)
+
+    assert len(message) < MAX_DOCUMENT_CHARS + 1_000
+    assert "START" in message and "MIDDLE" in message and "END" in message
+    assert "excerpt omitted" in message
+
+
+def test_short_documents_are_kept_whole_and_share_the_budget():
+    """Short documents stay whole, and what they leave unused goes to the longer one."""
+    short, long_doc = "short requirement", "x" * 100_000
+    fitted = _fit_documents([short, long_doc], limit=1_000)
+
+    assert fitted[0] == short
+    assert len(fitted[1]) <= 1_000 - len(short)
+    assert _fit_documents(["whole text"], limit=1_000) == ["whole text"]
 
 
 def test_ontology_generator_document_text_as_list():

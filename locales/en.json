@@ -316,6 +316,8 @@
    "consensus": "CONSENSUS"
   },
   "controls": {
+   "rerun": "Run again",
+   "rerunConfirm": "Run the meeting again? The current transcript will be replaced.",
    "synthesizeSrs": "Synthesize SRS",
    "filterByRole": "Role:",
    "searchPlaceholder": "Filter by keyword or #Req...",
@@ -353,6 +355,7 @@
    "configPreparing": "The simulation config is still being generated in Step 2, please wait...",
    "connectionLost": "Lost the connection to the backend; retrying...",
    "reconnected": "Reconnected to the backend.",
+   "rerunAvailable": "This meeting has ended early. Its transcript is kept; use Run again to start over.",
    "demo": "Showing the demo transcript until a meeting run starts."
   },
   "phaseLabel": "PHASE 03 OF 05"
