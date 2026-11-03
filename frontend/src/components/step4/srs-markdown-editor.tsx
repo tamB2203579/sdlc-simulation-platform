@@ -339,6 +339,8 @@ export function SrsMarkdownEditor({ sections, streamText, streaming }: SrsMarkdo
                 ? t("step4.report.stream.writing")
                 : "";
 
+  const drift = report.document?.traceability_drift;
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3 py-1.5">
@@ -407,6 +409,24 @@ export function SrsMarkdownEditor({ sections, streamText, streaming }: SrsMarkdo
           ) : null}
         </div>
       </div>
+
+      {drift && (drift.missing_req_ids.length > 0 || drift.unknown_req_ids.length > 0) ? (
+        <div
+          role="status"
+          className="mx-3 mt-2 flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-foreground"
+        >
+          <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-amber-600" aria-hidden />
+          <div className="min-w-0 space-y-0.5">
+            <p className="font-medium">{t("step4.report.editor.driftTitle")}</p>
+            {drift.missing_req_ids.length > 0 ? (
+              <p>{t("step4.report.editor.driftMissing", { ids: drift.missing_req_ids.join(", ") })}</p>
+            ) : null}
+            {drift.unknown_req_ids.length > 0 ? (
+              <p>{t("step4.report.editor.driftUnknown", { ids: drift.unknown_req_ids.join(", ") })}</p>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
 
       {report.openedVersion !== null && !report.conflict ? (
         <div className="mx-3 mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-foreground">

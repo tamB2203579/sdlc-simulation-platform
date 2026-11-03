@@ -168,7 +168,8 @@
   "toast": {
    "noPending": "No pending project data found. Redirecting to home…",
    "promptAiSoon": "Prompt AI assist is coming soon.",
-   "proceedFailed": "Could not open the simulation session."
+   "proceedFailed": "Could not open the simulation session.",
+   "filesSkipped": "{n} file(s) could not be read and were skipped."
   },
   "log": {
    "graphLoaded": "Graph data loaded: {nodes} entities, {edges} relations.",
@@ -294,10 +295,13 @@
    "failed": "FAILED"
   },
   "phase": {
-   "discovery": "Discovery Phase",
-   "elaboration": "Elaboration Phase",
-   "synthesis": "Synthesis Phase",
-   "closing": "Closing Phase"
+   "customer": "Customer turn",
+   "ba": "Business Analyst turn",
+   "domain_expert": "Domain Expert turn",
+   "closing": "Closing summary",
+   "closing_review": "Customer review",
+   "graph_ingestion": "Updating the graph",
+   "normalizing": "Normalizing requirements"
   },
   "actions": {
    "proposeRequirement": "Propose Req",
@@ -467,7 +471,10 @@
     "reload": "Load latest",
     "keepMine": "Keep mine",
     "save": "Save",
-    "saveHint": "Save as a new version (Ctrl+S)"
+    "saveHint": "Save as a new version (Ctrl+S)",
+    "driftTitle": "This text no longer matches its requirement records, which this edit did not change.",
+    "driftMissing": "Removed from the text: {ids}",
+    "driftUnknown": "In the text but not in the records: {ids}"
    },
    "versions": {
     "title": "Version history",
@@ -523,8 +530,16 @@
    "loading": "Loading diagrams…",
    "empty": "No diagram yet — generate one above.",
    "generate": "Generate",
-   "redraw": "Redraw",
    "genFailed": "Could not generate the diagram.",
+   "delete": "Delete diagram",
+   "deleteConfirm": "Delete \"{title}\"? This cannot be undone.",
+   "deleteFailed": "Could not delete the diagram.",
+   "zoomIn": "Zoom in",
+   "zoomOut": "Zoom out",
+   "zoomReset": "Reset zoom",
+   "genStillRunning": "The diagram is still being generated. It will appear here when you reopen this panel.",
+   "drawioLoadFailed": "Draw.io could not open this diagram. The source may contain syntax it cannot convert.",
+   "saveFailed": "Could not save the diagram.",
    "coversCount": "Covers {n} requirements",
    "save": "Save to report",
    "type": {
@@ -542,7 +557,11 @@
    "pdf": "PDF",
    "docx": "Word (.docx)",
    "drawio": "Draw.io",
-   "zip": "Full bundle (.zip)"
+   "zip": "Full bundle (.zip)",
+   "preparing": "Converting diagrams…",
+   "diagramsFailed": "{n} diagram(s) could not be converted and were left out.",
+   "noDrawio": "No diagram could be converted to Draw.io.",
+   "prepareFailed": "Could not read the diagrams."
   }
  },
  "agent": {

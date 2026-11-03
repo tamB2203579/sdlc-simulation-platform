@@ -1,9 +1,9 @@
 /**
- * Tool: generate (or redraw) a design diagram from the compiled SRS.
+ * Tool: generate a new design diagram from the compiled SRS.
  *
  * This is the agent's one tool with a side effect: it starts the same backend
- * job as the Design Models panel, which replaces any existing diagram of that
- * type. It waits for the job so the agent can describe the result; a job that
+ * job as the Design Models panel, which adds a diagram beside the existing
+ * ones. It waits for the job so the agent can describe the result; a job that
  * outlives the wait is reported as still running rather than as a failure.
  */
 
@@ -38,7 +38,7 @@ export function generateDiagramTool(context: AgentContext) {
   return tool({
     description:
       "Generate a design diagram from the compiled SRS requirements and save it to the Design Models panel, " +
-      "replacing any existing diagram of the same type. Types: use_case (PlantUML actors and use cases), " +
+      "keeping the existing diagrams. Types: use_case (PlantUML actors and use cases), " +
       "architecture (Mermaid components, external systems, data stores), sequence (Mermaid main functional " +
       "flow). Only call it when the user asks for a diagram; it takes up to a minute.",
     inputSchema: z.object({

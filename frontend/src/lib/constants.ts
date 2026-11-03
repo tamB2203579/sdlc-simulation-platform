@@ -12,13 +12,17 @@ export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") ??
   "http://localhost:5000";
 
+/** Draw.io embed that edits diagrams and converts their PlantUML or Mermaid source to shapes. */
+export const DRAWIO_EMBED_URL =
+  "https://embed.diagrams.net/?embed=1&proto=json&spin=1&ui=min&noSaveBtn=1&noExitBtn=1&libraries=0";
+
 /**
- * PlantUML rendering server (encodes diagram text into an image URL). Defaults to the public server;
- * set NEXT_PUBLIC_PLANTUML_URL to a self-hosted plantuml-server to keep diagram text private.
+ * PlantUML rendering server (encodes diagram text into an image URL). Defaults to a plantuml-server
+ * container on this machine so diagram text stays local; NEXT_PUBLIC_PLANTUML_URL overrides it.
  */
 export const PLANTUML_URL =
   process.env.NEXT_PUBLIC_PLANTUML_URL?.replace(/\/$/, "") ??
-  "https://www.plantuml.com/plantuml";
+  "http://localhost:8080";
 
 /**
  * Accepted upload formats. Mirrors the backend whitelist in

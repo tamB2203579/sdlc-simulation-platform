@@ -66,6 +66,8 @@ export interface ReportDocument {
   requirements: ReportRequirement[];
   rtm: ReportRtmRow[];
   open_items?: Record<string, unknown>[];
+  /** Set by a manual save: requirement ids the text and the requirement records no longer share. */
+  traceability_drift?: { missing_req_ids: string[]; unknown_req_ids: string[] };
   error?: string | null;
 }
 
@@ -233,6 +235,11 @@ export function updateDiagram(
     method: "PUT",
     json: patch,
   });
+}
+
+/** Permanently delete one diagram from a report. */
+export async function deleteDiagram(reportId: string, diagramId: string): Promise<void> {
+  await apiData<unknown>(`/api/report/${reportId}/diagrams/${diagramId}`, { method: "DELETE" });
 }
 
 /** Direct download URL for an export format (the browser downloads it). */
