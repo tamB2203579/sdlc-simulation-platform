@@ -274,7 +274,8 @@ export interface DrawioEditorProps {
   saving: boolean;
   setSaving: (v: boolean) => void;
   onSaved: () => void;
-  saveLabel: string;
+  onError: (message: string) => void;
+  t: TranslateFn;
 }
 
 export interface SrsTemplateSwitcherProps {

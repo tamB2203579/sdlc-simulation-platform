@@ -168,7 +168,8 @@
   "toast": {
    "noPending": "Không tìm thấy dữ liệu dự án đang chờ. Đang chuyển về trang chủ…",
    "promptAiSoon": "Tính năng gợi ý AI sắp ra mắt.",
-   "proceedFailed": "Không thể mở phiên mô phỏng."
+   "proceedFailed": "Không thể mở phiên mô phỏng.",
+   "filesSkipped": "Đã bỏ qua {n} tệp không đọc được."
   },
   "log": {
    "graphLoaded": "Đã tải dữ liệu đồ thị: {nodes} thực thể, {edges} quan hệ.",
@@ -294,10 +295,13 @@
    "failed": "THẤT BẠI"
   },
   "phase": {
-   "discovery": "Giai đoạn Khám phá",
-   "elaboration": "Giai đoạn Làm rõ",
-   "synthesis": "Giai đoạn Tổng hợp",
-   "closing": "Giai đoạn Đóng phiên"
+   "customer": "Lượt Khách hàng",
+   "ba": "Lượt Business Analyst",
+   "domain_expert": "Lượt Chuyên gia miền",
+   "closing": "Tổng kết đóng phiên",
+   "closing_review": "Khách hàng rà soát",
+   "graph_ingestion": "Đang cập nhật đồ thị",
+   "normalizing": "Đang chuẩn hoá yêu cầu"
   },
   "actions": {
    "proposeRequirement": "Đề xuất Yêu cầu",
@@ -467,7 +471,10 @@
     "reload": "Tải bản mới nhất",
     "keepMine": "Giữ bản của tôi",
     "save": "Lưu",
-    "saveHint": "Lưu thành phiên bản mới (Ctrl+S)"
+    "saveHint": "Lưu thành phiên bản mới (Ctrl+S)",
+    "driftTitle": "Nội dung này không còn khớp với bản ghi yêu cầu; lần sửa này không thay đổi các bản ghi đó.",
+    "driftMissing": "Đã bị xoá khỏi nội dung: {ids}",
+    "driftUnknown": "Có trong nội dung nhưng không có bản ghi: {ids}"
    },
    "versions": {
     "title": "Lịch sử phiên bản",
@@ -523,8 +530,16 @@
    "loading": "Đang tải sơ đồ…",
    "empty": "Chưa có sơ đồ — bấm tạo ở trên.",
    "generate": "Tạo",
-   "redraw": "Vẽ lại",
    "genFailed": "Không tạo được sơ đồ.",
+   "delete": "Xoá sơ đồ",
+   "deleteConfirm": "Xoá \"{title}\"? Không thể hoàn tác.",
+   "deleteFailed": "Không xoá được sơ đồ.",
+   "zoomIn": "Phóng to",
+   "zoomOut": "Thu nhỏ",
+   "zoomReset": "Đặt lại mức thu phóng",
+   "genStillRunning": "Sơ đồ vẫn đang được tạo. Sơ đồ sẽ xuất hiện khi bạn mở lại mục này.",
+   "drawioLoadFailed": "Draw.io không mở được sơ đồ này. Mã nguồn có thể chứa cú pháp không chuyển đổi được.",
+   "saveFailed": "Không lưu được sơ đồ.",
    "coversCount": "Bao phủ {n} yêu cầu",
    "save": "Lưu vào báo cáo",
    "type": {
@@ -542,7 +557,11 @@
    "pdf": "PDF",
    "docx": "Word (.docx)",
    "drawio": "Draw.io",
-   "zip": "Trọn bộ (.zip)"
+   "zip": "Trọn bộ (.zip)",
+   "preparing": "Đang chuyển đổi sơ đồ…",
+   "diagramsFailed": "{n} sơ đồ không chuyển đổi được nên bị bỏ qua.",
+   "noDrawio": "Không chuyển đổi được sơ đồ nào sang Draw.io.",
+   "prepareFailed": "Không đọc được danh sách sơ đồ."
   }
  },
  "agent": {

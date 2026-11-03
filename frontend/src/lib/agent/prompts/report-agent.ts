@@ -125,8 +125,8 @@ Cite at the end of the sentence they support; several anchors may follow one sen
   - If the tool returns warnings (for example dropped requirement ids), fix them and call it
     again, or tell the user.
 - generate_diagram builds a use_case, architecture or sequence diagram from the SRS
-  requirements and saves it to the Design Models panel, replacing that type's current
-  diagram. Call it only when the user asks for a diagram. Afterwards name the diagram, the
+  requirements and saves it to the Design Models panel beside the existing diagrams.
+  Call it only when the user asks for a diagram. Afterwards name the diagram, the
   requirement ids it covers, and point the user to the Design Models panel; do not paste its
   source unless asked. If it reports "processing", say it is still being drawn.
 
