@@ -41,10 +41,13 @@ function scrollerOf(el: HTMLElement | null): HTMLElement {
 }
 
 const PHASE_KEY: Record<MeetingPhase, string> = {
-  discovery: "step3.phase.discovery",
-  elaboration: "step3.phase.elaboration",
-  synthesis: "step3.phase.synthesis",
+  customer: "step3.phase.customer",
+  ba: "step3.phase.ba",
+  domain_expert: "step3.phase.domain_expert",
   closing: "step3.phase.closing",
+  closing_review: "step3.phase.closing_review",
+  graph_ingestion: "step3.phase.graph_ingestion",
+  normalizing: "step3.phase.normalizing",
 };
 
 const METRICS: {
@@ -127,7 +130,7 @@ export function MeetingTimelineCard({
   const roundGroups = orderedUtterances.reduce<
     { key: string; round: number; phase: MeetingUtterance["phase"]; items: MeetingUtterance[] }[]
   >((groups, utterance) => {
-    // Closing utterances share the last round number, so the phase keeps them in their own section.
+    // Each speaking turn of a round gets its own section; closing turns share the last round number.
     const key = `${utterance.round_num}-${utterance.phase}`;
     const group = groups.find((item) => item.key === key);
     if (group) group.items.push(utterance);
@@ -318,7 +321,7 @@ export function MeetingTimelineCard({
                     {t("step3.timeline.round", { n: round })}
                   </span>
                   <span className="font-mono text-[9.5px] tracking-[0.14em] text-muted-foreground uppercase">
-                    {t(PHASE_KEY[phase] ?? "step3.phase.discovery")}
+                    {t(PHASE_KEY[phase])}
                   </span>
                   <span className="h-px flex-1 bg-border" aria-hidden />
                 </h2>

@@ -126,7 +126,7 @@ export function Step2Workspace({
   const refreshGraph = useCallback(async () => {
     if (!projectId) return;
     try {
-      const g = await getGraphData(projectId);
+      const g = await getGraphData(projectId, true);
       if (mountedRef.current) setGraphData(mapGraphData(g));
     } catch {
       /* ignore */

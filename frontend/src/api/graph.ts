@@ -88,6 +88,6 @@ export function getBuildStatus(taskId: string): Promise<BuildTask> {
 }
 
 /** Fetch a project's extracted graph. Throws ApiError (404) when not built. */
-export function getGraphData(projectId: string): Promise<ApiGraphData> {
-  return apiData<ApiGraphData>(`/api/graph/data/${projectId}`);
+export function getGraphData(projectId: string, fresh = false): Promise<ApiGraphData> {
+  return apiData<ApiGraphData>(`/api/graph/data/${projectId}${fresh ? "?fresh=1" : ""}`);
 }

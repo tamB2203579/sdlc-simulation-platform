@@ -154,7 +154,7 @@ function Step4WorkspaceBody({ simulationId, initialProjectId }: Step4WorkspacePr
   const refreshGraph = useCallback(async () => {
     if (!projectId) return;
     try {
-      const data = await getGraphData(projectId);
+      const data = await getGraphData(projectId, true);
       if (mountedRef.current) {
         const mapped = mapGraphData(data);
         setGraph(mapped);

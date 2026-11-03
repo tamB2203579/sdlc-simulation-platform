@@ -13,7 +13,14 @@ export type SrsActionType =
   | "synthesize_spec"
   | "confirm_spec";
 
-export type MeetingPhase = "discovery" | "elaboration" | "synthesis" | "closing";
+export type MeetingPhase =
+  | "customer"
+  | "ba"
+  | "domain_expert"
+  | "closing"
+  | "closing_review"
+  | "graph_ingestion"
+  | "normalizing";
 
 export interface MeetingUtterance {
   id: string;
@@ -51,7 +58,7 @@ export interface MeetingStats {
 export const EMPTY_MEETING_STATS: MeetingStats = {
   total_rounds: 0,
   current_round: 0,
-  phase: "discovery",
+  phase: "customer",
   total_acts: 0,
   requirements_count: 0,
   specifications_count: 0,

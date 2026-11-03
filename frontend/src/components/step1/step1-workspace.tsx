@@ -155,9 +155,9 @@ export function Step1Workspace({
   );
 
   const loadGraph = useCallback(
-    async (targetProjectId: string) => {
+    async (targetProjectId: string, fresh = false) => {
       try {
-        const g = await getGraphData(targetProjectId);
+        const g = await getGraphData(targetProjectId, fresh);
         if (!mountedRef.current) return;
         setGraphData(mapGraphData(g));
         appendLog(
@@ -222,7 +222,7 @@ export function Step1Workspace({
             setLiveStatus(undefined);
             const [p, g] = await Promise.allSettled([
               getProject(activeProjectId),
-              getGraphData(activeProjectId),
+              getGraphData(activeProjectId, true),
             ]);
             if (!mountedRef.current) return;
             if (p.status === "fulfilled") applyProject(p.value);
@@ -351,6 +351,15 @@ export function Step1Workspace({
           }),
         );
 
+        const skipped = newProject.skipped_files ?? [];
+        if (skipped.length > 0) {
+          // A toast, because the log restarts when the URL changes to the new project.
+          toast.warning(t("workspace.toast.filesSkipped", { n: skipped.length }), {
+            description: skipped.map((file) => `${file.filename}: ${file.reason}`).join("; "),
+            duration: 15_000,
+          });
+        }
+
         // Start the knowledge graph build automatically
         await handleBuild(newProject.project_id);
       } catch (error) {
@@ -430,7 +439,7 @@ export function Step1Workspace({
   const refreshGraph = useCallback(async () => {
     const activeProjectId = project?.project_id || currentId;
     if (!activeProjectId || activeProjectId === "new") return;
-    await loadGraph(activeProjectId);
+    await loadGraph(activeProjectId, true);
   }, [currentId, loadGraph, project?.project_id]);
 
   // While the graph builds, show entities as Zep extracts them. Silent: no
@@ -440,7 +449,7 @@ export function Step1Workspace({
     if (buildState !== "building" || !activeProjectId || activeProjectId === "new") return;
     const timer = setInterval(async () => {
       try {
-        const g = await getGraphData(activeProjectId);
+        const g = await getGraphData(activeProjectId, true);
         if (mountedRef.current && g.node_count > 0) setGraphData(mapGraphData(g));
       } catch {
         /* graph not readable yet */
