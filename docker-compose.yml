@@ -1,0 +1,29 @@
+name: agora
+
+services:
+  mongodb:
+    image: mongo:8.0
+    container_name: agora_mongodb
+    restart: always
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
+    volumes:
+      - mongodb_data:/data/db
+      - mongodb_config:/data/configdb
+  
+  plantuml:
+    image: plantuml/plantuml-server:jetty
+    container_name: agora_plantuml
+    restart: always
+    ports:
+      - "8080:8080"
+    volumes:
+      - plantuml_temp:/tmp/jetty
+
+volumes:
+  mongodb_data:
+  mongodb_config:
+  plantuml_temp:
