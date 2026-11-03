@@ -117,6 +117,10 @@ export function Step3Workspace({
   const startAttemptedRef = useRef(false);
   // Polling starts once the mount has started or joined a run, so it never reads a previous run's end.
   const [pollActive, setPollActive] = useState(false);
+  /** Bumped by a re-run so polling starts again after the previous run ended it. */
+  const [pollRun, setPollRun] = useState(0);
+  /** The run ended early, so the user may run the meeting again. */
+  const [rerunnable, setRerunnable] = useState(false);
   // What the graph memory could not ingest by the end of the run (from run-status).
   const [graphGap, setGraphGap] = useState<{ pending: number; failed: number } | null>(null);
   const lastRowidRef = useRef(0);
@@ -262,29 +266,28 @@ export function Step3Workspace({
           setProjectId(simState.project_id);
         }
 
-        const isActive = simState.status === "running";
-        const run = isActive ? await getRunStatus(simId).catch(() => null) : null;
-        if (isActive && run?.process_alive) {
-          const isRunningOrStarting =
-            run.status === "starting" || run.status === "running";
-          setStats((prev) => ({
-            ...prev,
-            is_running: isRunningOrStarting,
-            current_speaker: run.speaker,
-            raw_phase: run.phase,
-            is_starting: run.status === "starting",
-          }));
+        if (simState.status === "running") {
+          // A meeting left running across a backend restart is followed, never restarted.
+          const run = await getRunStatus(simId).catch(() => null);
+          if (run) {
+            setStats((prev) => ({
+              ...prev,
+              is_running: run.status === "starting" || run.status === "running",
+              current_speaker: run.speaker,
+              raw_phase: run.phase,
+              is_starting: run.status === "starting",
+            }));
+          }
           appendLog("info", "Attached to live ongoing meeting simulation.");
-        } else if (
-          isActive ||
-          simState.status === "ready" ||
-          simState.status === "stopped" ||
-          simState.status === "failed"
-        ) {
+        } else if (simState.status === "stopped" || simState.status === "failed") {
+          // An ended run keeps its transcript; running it again is the user's decision.
+          setRerunnable(true);
+          appendLog("info", t("step3.logs.rerunAvailable"));
+        } else if (simState.status === "ready") {
           appendLog("info", "Step 3 mounted: Starting OASIS multi-agent meeting simulation...");
           setStats((prev) => ({ ...prev, is_running: true, is_starting: true }));
           try {
-            await startSimulation(simId, undefined, undefined, isActive);
+            await startSimulation(simId);
             appendLog("success", "OASIS negotiation active: Customer, Business Analyst, Domain Expert.");
           } catch (startErr) {
             const startMsg = startErr instanceof Error ? startErr.message : String(startErr);
@@ -362,6 +365,7 @@ export function Step3Workspace({
           }
           finished = run.status === "completed" || run.status === "stopped" || run.status === "failed";
           if (finished) {
+            setRerunnable(run.status === "stopped" || run.status === "failed");
             setGraphGap({ pending: run.graph_pending_episodes ?? 0, failed: run.graph_failed_batches ?? 0 });
             refreshGraph();
           }
@@ -442,7 +446,7 @@ export function Step3Workspace({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [appendLog, pollActive, refreshGraph, simId, t]);
+  }, [appendLog, pollActive, pollRun, refreshGraph, simId, t]);
 
   const meetingActive = stats.is_running;
   const refreshGraphRef = useRef(refreshGraph);
@@ -476,6 +480,30 @@ export function Step3Workspace({
       setIsActionLoading(false);
     }
   }, [appendLog, simId]);
+
+  // Running again replaces the previous transcript, so it always asks first.
+  const handleRerun = useCallback(async () => {
+    if (!simId || !window.confirm(t("step3.controls.rerunConfirm"))) return;
+    setIsActionLoading(true);
+    try {
+      await startSimulation(simId);
+      lastRowidRef.current = 0;
+      lastRoundRef.current = 0;
+      lastPhaseRef.current = null;
+      lastConsensusRef.current = -1;
+      lastStatusRef.current = null;
+      setRerunnable(false);
+      setUtterances([]);
+      setGraphGap(null);
+      setStats({ ...EMPTY_MEETING_STATS, is_running: true, is_starting: true });
+      setPollRun((run) => run + 1);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      toast.error(t("step3.toast.startFailed", { message }));
+    } finally {
+      setIsActionLoading(false);
+    }
+  }, [simId, t]);
 
   // Leaving Step 3 closes the environment a finished meeting kept open
   const closeOpenEnv = useCallback(async () => {
@@ -555,6 +583,7 @@ export function Step3Workspace({
             onBack={handleBack}
             onNextStep={handleNextStep}
             onStop={handleStop}
+            onRerun={rerunnable ? handleRerun : undefined}
             isActionLoading={isActionLoading}
           />
         </div>

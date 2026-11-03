@@ -233,6 +233,7 @@ class ReportManager:
         project_id: str,
         graph_id: Optional[str] = None,
         standard: str = DEFAULT_STANDARD,
+        generate_task_id: Optional[str] = None,
     ) -> ReportState:
         """Create the simulation's report for one standard; raises ValueError if it already exists."""
         standard = standard if standard in VALID_STANDARDS else DEFAULT_STANDARD
@@ -249,6 +250,7 @@ class ReportManager:
             graph_id=graph_id,
             standard=standard,
             status=ReportStatus.GENERATING,
+            generate_task_id=generate_task_id,
             created_at=now,
             updated_at=now,
         )

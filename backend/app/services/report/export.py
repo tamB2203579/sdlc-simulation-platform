@@ -10,11 +10,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import base64
+import html
 import io
 import json
 import re
 import zipfile
 from typing import Any, Dict, List, Optional, Tuple
+
+import nh3
 
 from app.models.project_model import ProjectManager
 from app.models.report_model import ReportManager, ReportStatus
@@ -235,32 +238,58 @@ blockquote { color: #475569; border-left: 3px solid #cbd5e1; margin: 8px 0; padd
 """
 
 
+# Markdown and saved diagrams may hold text from an LLM or an API caller, so only these reach the PDF renderer.
+_SVG_TAGS = {
+    "svg", "g", "defs", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text", "tspan",
+    "marker", "clipPath", "linearGradient", "radialGradient", "stop", "foreignObject", "switch", "div", "span",
+    "font", "p", "b", "i", "u", "br",
+}
+_SVG_ATTRIBUTES = {
+    "viewBox", "width", "height", "x", "y", "x1", "y1", "x2", "y2", "cx", "cy", "r", "rx", "ry", "d", "points",
+    "transform", "fill", "fill-opacity", "stroke", "stroke-width", "stroke-dasharray", "stroke-opacity", "opacity",
+    "font-family", "font-size", "font-weight", "text-anchor", "dominant-baseline", "style", "class", "id",
+    "marker-start", "marker-end", "markerWidth", "markerHeight", "refX", "refY", "orient", "clip-path",
+    "offset", "stop-color", "stop-opacity", "gradientUnits", "pointer-events", "color", "face", "size", "xmlns",
+}
+
+
+def _clean_markup(body: str) -> str:
+    """Rendered Markdown without scripts, event handlers or other active content."""
+    attributes = {tag: set(allowed) for tag, allowed in nh3.ALLOWED_ATTRIBUTES.items()}
+    attributes["*"] = {"id", "class"}
+    return nh3.clean(body, attributes=attributes, link_rel=None)
+
+
+def _clean_svg(svg: str) -> str:
+    """A saved diagram SVG reduced to drawing elements."""
+    return nh3.clean(svg, tags=_SVG_TAGS, attributes={"*": _SVG_ATTRIBUTES}, link_rel=None)
+
+
 def _markdown_to_html(md: str, title: str, diagrams: List[Dict[str, Any]]) -> str:
     """Render SRS Markdown to a self-contained print HTML, embedding diagram SVGs where available."""
     import markdown as md_lib
 
-    body = md_lib.markdown(md, extensions=["tables", "fenced_code", "toc", "sane_lists"])
+    body = _clean_markup(md_lib.markdown(md, extensions=["tables", "fenced_code", "toc", "sane_lists"]))
     diagram_html = ""
     if diagrams:
         parts = ["<h2>Design Diagrams</h2>"]
         for d in diagrams:
-            parts.append(f"<h3>{d.get('title', d.get('type', 'Diagram'))}</h3>")
+            parts.append(f"<h3>{html.escape(str(d.get('title', d.get('type', 'Diagram'))))}</h3>")
             svg = d.get("svg") or ""
             if svg.strip().startswith("<svg"):
-                parts.append(f"<div class='diagram'>{svg}</div>")
+                parts.append(f"<div class='diagram'>{_clean_svg(svg)}</div>")
             else:
-                mermaid = (d.get("mermaid") or "").replace("<", "&lt;")
+                mermaid = html.escape(d.get("mermaid") or "")
                 parts.append(f"<pre>{mermaid}</pre><p><em>(Rendered diagram not yet saved.)</em></p>")
         diagram_html = "\n".join(parts)
     return (
-        f"<!doctype html><html><head><meta charset='utf-8'><title>{title}</title>"
+        f"<!doctype html><html><head><meta charset='utf-8'><title>{html.escape(title)}</title>"
         f"<style>{_PRINT_CSS}</style></head><body>{body}{diagram_html}</body></html>"
     )
 
 
-def export_pdf(report_id: str, version: Optional[int] = None) -> ExportResult:
-    _, content, diagrams, base = _load(report_id, version)
-    html = _markdown_to_html(content.get("markdown_content", ""), content.get("title", "SRS"), diagrams)
+def _render_pdf(document: str) -> bytes:
+    """Print HTML to PDF in a browser with JavaScript off and no network, so the document cannot reach any service."""
     try:
         from playwright.sync_api import sync_playwright
     except ImportError as exc:  # pragma: no cover - dependency missing
@@ -270,9 +299,14 @@ def export_pdf(report_id: str, version: Optional[int] = None) -> ExportResult:
         with sync_playwright() as p:
             browser = p.chromium.launch()
             try:
-                page = browser.new_page()
-                page.set_content(html, wait_until="load")
-                pdf = page.pdf(
+                context = browser.new_context(java_script_enabled=False)
+                context.route(
+                    "**/*",
+                    lambda route: route.continue_() if route.request.url.startswith(("data:", "about:")) else route.abort(),
+                )
+                page = context.new_page()
+                page.set_content(document, wait_until="load")
+                return page.pdf(
                     format="A4",
                     print_background=True,
                     display_header_footer=True,
@@ -291,7 +325,12 @@ def export_pdf(report_id: str, version: Optional[int] = None) -> ExportResult:
         raise ExportUnavailable(
             "The Chromium PDF renderer is not available. Run `playwright install chromium`."
         ) from exc
-    return ExportResult(pdf, f"{base}.pdf", "application/pdf")
+
+
+def export_pdf(report_id: str, version: Optional[int] = None) -> ExportResult:
+    _, content, diagrams, base = _load(report_id, version)
+    document = _markdown_to_html(content.get("markdown_content", ""), content.get("title", "SRS"), diagrams)
+    return ExportResult(_render_pdf(document), f"{base}.pdf", "application/pdf")
 
 
 # --------------------------- Draw.io ---------------------------

@@ -487,11 +487,11 @@ def _build_graph_impl(data: dict):
 
     except GraphInUseError as e:
         return jsonify({"success": False, "error": str(e)}), 409
-    except Exception as e:
+    except Exception:
+        logger.exception("Could not start the graph build")
         return jsonify({
             "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc(),
+            "error": "The graph build could not be started; check the server logs",
         }), 500
 
 
@@ -535,9 +535,9 @@ def get_graph_data(identifier: str):
         builder = GraphBuilderService(api_key=Config.ZEP_API_KEY)
         graph_data = builder.get_graph_data(identifier)
         return jsonify({"success": True, "data": graph_data})
-    except Exception as e:
+    except Exception:
+        logger.exception("Could not read graph %s", identifier)
         return jsonify({
             "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc(),
+            "error": "The graph could not be read; check the server logs",
         }), 500

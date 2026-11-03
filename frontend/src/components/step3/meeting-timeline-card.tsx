@@ -7,6 +7,7 @@ import {
   ArrowRightIcon,
   FileTextIcon,
   Loader2Icon,
+  RotateCcwIcon,
   SquareIcon,
 } from "lucide-react";
 
@@ -93,6 +94,7 @@ interface MeetingTimelineCardProps {
   onBack?: () => void;
   onNextStep?: () => void;
   onStop?: () => void;
+  onRerun?: () => void;
   isActionLoading?: boolean;
 }
 
@@ -108,6 +110,7 @@ export function MeetingTimelineCard({
   onBack,
   onNextStep,
   onStop,
+  onRerun,
   isActionLoading = false,
 }: MeetingTimelineCardProps) {
   const { t } = useT();
@@ -208,6 +211,18 @@ export function MeetingTimelineCard({
               >
                 <SquareIcon className="size-3 text-destructive" aria-hidden />
                 <span>{t("step3.controls.stop")}</span>
+              </Button>
+            )}
+            {onRerun && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={onRerun}
+                disabled={isActionLoading}
+                className="h-8 gap-1 rounded-lg px-2.5 font-mono text-[11px] font-medium"
+              >
+                <RotateCcwIcon className="size-3" aria-hidden />
+                <span>{t("step3.controls.rerun")}</span>
               </Button>
             )}
             {onBack && (

@@ -12,6 +12,7 @@ from app.config import Config
 from app.models.project_model import ProjectManager
 from app.models.report_model import ReportManager, ReportStatus
 from app.models.simulation_model import SimulationManager, SimulationStatus
+from app.services.meeting.run_state import RunStore
 from app.services.report.export import ExportError, ExportFormatError, ExportNotReady
 from app.services.report.identifiers import assign_srs_ids, build_rtm, srs_id
 from app.utils.language import detect_document_language
@@ -109,6 +110,111 @@ def _finished_simulation() -> tuple[str, str]:
     return sim.simulation_id, project.project_id
 
 
+class _NoProseLLM:
+    """Forces the deterministic prose: every narrative falls back to plain text."""
+
+    def chat(self, *args, **kwargs):
+        raise RuntimeError("no LLM in this test")
+
+
+class _CountingNormalizer(_FakeNormalizer):
+    calls = 0
+
+    def normalize(self, sim_id):
+        type(self).calls += 1
+        return super().normalize(sim_id)
+
+
+def test_every_standard_shares_one_normalized_requirement_set(report_dirs, monkeypatch):
+    from app.services.report import generator as gen
+
+    _CountingNormalizer.calls = 0
+    monkeypatch.setattr(gen, "RequirementNormalizer", _CountingNormalizer)
+    sim_id, project_id = _finished_simulation()
+    nasa = ReportManager.create_report(sim_id, project_id, None, "nasa")
+    ieee = ReportManager.create_report(sim_id, project_id, None, "ieee")
+
+    first = gen.generate_and_save_report(nasa.report_id, llm_client=_NoProseLLM())
+    again = gen.generate_and_save_report(nasa.report_id, llm_client=_NoProseLLM())
+    other = gen.generate_and_save_report(ieee.report_id, llm_client=_NoProseLLM())
+
+    assert _CountingNormalizer.calls == 1
+    ids = [r["req_id"] for r in first["requirements"]]
+    assert ids == [r["req_id"] for r in again["requirements"]] == [r["req_id"] for r in other["requirements"]]
+    assert RunStore(SimulationManager.sim_dir(sim_id)).load_requirements() is not None
+
+
+def test_generator_creates_an_llm_client_for_the_prose(report_dirs, monkeypatch):
+    from app.services.report import generator as gen
+
+    created = []
+
+    class _FakeClient(_NoProseLLM):
+        def __init__(self):
+            created.append(self)
+
+    monkeypatch.setattr(gen, "RequirementNormalizer", _FakeNormalizer)
+    monkeypatch.setattr(gen, "LLMClient", _FakeClient)
+    sim_id, project_id = _finished_simulation()
+    state = ReportManager.create_report(sim_id, project_id, None, "nasa")
+
+    gen.generate_and_save_report(state.report_id)
+
+    assert len(created) == 1
+
+
+def test_missing_llm_configuration_marks_the_report_failed(report_dirs, monkeypatch):
+    from app.services.report import generator as gen
+
+    def _unconfigured():
+        raise ValueError("LLM_API_KEY is not configured")
+
+    monkeypatch.setattr(gen, "LLMClient", _unconfigured)
+    sim_id, project_id = _finished_simulation()
+    state = ReportManager.create_report(sim_id, project_id, None, "nasa")
+
+    with pytest.raises(ValueError):
+        gen.generate_and_save_report(state.report_id)
+
+    saved = ReportManager.get_state(state.report_id)
+    assert saved.status is ReportStatus.FAILED and "LLM_API_KEY" in saved.error
+
+
+def test_abandoned_compilation_is_marked_interrupted(report_dirs):
+    from app.models.task_model import task_manager
+    from app.services.report.versions import settle_interrupted
+
+    sim_id, project_id = _finished_simulation()
+    abandoned = ReportManager.create_report(sim_id, project_id, None, "nasa", "task_from_before_a_restart")
+    active_task = task_manager.create("report_generate")
+    running = ReportManager.create_report(sim_id, project_id, None, "ieee", active_task.task_id)
+
+    settle_interrupted(abandoned.report_id)
+    settle_interrupted(running.report_id)
+
+    settled = ReportManager.get_state(abandoned.report_id)
+    assert settled.status is ReportStatus.FAILED and "interrupted" in settled.error
+    assert ReportManager.get_state(running.report_id).status is ReportStatus.GENERATING
+    task_manager.complete(active_task.task_id, {})
+
+
+def test_pdf_markup_is_cleaned_of_active_content():
+    from app.services.report.export import _markdown_to_html
+
+    document = _markdown_to_html(
+        "# Title\n\n<script>fetch('http://localhost:5000')</script>\n\n<img src=x onerror=alert(1)>\n\n| A |\n|---|\n| 1 |\n",
+        "<script>alert(2)</script>",
+        [
+            {"title": "<img src=x onerror=alert(3)>", "svg": "<svg viewBox='0 0 9 9' onload=alert(4)><script>alert(5)</script><rect width='9' height='9'/></svg>"},
+            {"type": "sequence", "mermaid": "A -> B: <script>alert(6)</script>"},
+        ],
+    )
+
+    assert "<script" not in document and "<img src=x onerror" not in document and "onload" not in document
+    assert "&lt;script&gt;alert(2)" in document and "&lt;script&gt;alert(6)" in document
+    assert "<table>" in document and "<rect" in document and "viewBox" in document
+
+
 def test_generate_and_save_report_streams_document(report_dirs, monkeypatch):
     from app.services.report import generator as gen
 
@@ -116,7 +222,7 @@ def test_generate_and_save_report_streams_document(report_dirs, monkeypatch):
     sim_id, project_id = _finished_simulation()
     state = ReportManager.create_report(sim_id, project_id, None, "nasa")
 
-    content = gen.generate_and_save_report(state.report_id, llm_client=None)
+    content = gen.generate_and_save_report(state.report_id, llm_client=_NoProseLLM())
 
     assert "[SRS-COURTB-001]" in content["markdown_content"]
     assert content["domain"] == "COURTB"
