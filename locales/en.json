@@ -281,10 +281,14 @@
   "title": "Autonomous Multi-Agent Negotiation",
   "subtitle": "Watch stakeholders debate, challenge assumptions, and synthesize software requirements in the OASIS environment.",
   "eyebrow": "SDLC Meeting Simulation",
+  "toast": {
+   "startFailed": "Could not start the meeting: {message}",
+   "backendUnreachable": "Could not reach the backend ({url}). Make sure the Flask backend is running.",
+   "meetingFailed": "The meeting failed: {reason}"
+  },
   "status": {
    "running": "RUNNING",
    "completed": "COMPLETED",
-   "paused": "PAUSED",
    "stopped": "STOPPED",
    "starting": "STARTING",
    "failed": "FAILED"
@@ -346,6 +350,9 @@
   },
   "logs": {
    "connected": "Connected to the OASIS meeting engine (session {id}).",
+   "configPreparing": "The simulation config is still being generated in Step 2, please wait...",
+   "connectionLost": "Lost the connection to the backend; retrying...",
+   "reconnected": "Reconnected to the backend.",
    "demo": "Showing the demo transcript until a meeting run starts."
   },
   "phaseLabel": "PHASE 03 OF 05"

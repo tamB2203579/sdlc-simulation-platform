@@ -41,7 +41,6 @@ export interface MeetingStats {
   specifications_count: number;
   active_speakers_count: number;
   is_running: boolean;
-  is_paused?: boolean;
   consensus_index?: number;
   current_speaker?: string | null;
   raw_phase?: string | null;
@@ -58,7 +57,6 @@ export const EMPTY_MEETING_STATS: MeetingStats = {
   specifications_count: 0,
   active_speakers_count: 0,
   is_running: false,
-  is_paused: false,
   consensus_index: 0,
   current_speaker: null,
   raw_phase: null,

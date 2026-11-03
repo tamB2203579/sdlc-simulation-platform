@@ -12,16 +12,17 @@ import re
 from typing import Any, Dict, List
 
 from app.services.requirements.model import CanonicalItem, RequirementSet
+from app.utils.language import strip_diacritics
 
 _SLUG_STRIP = re.compile(r"[^A-Za-z0-9]+")
 
 # Placeholder names that carry no domain meaning.
-_GENERIC_NAMES = {"UNNAMED", "UNNAMEDPROJECT", "PROJECT", "UNTITLED", "NEW", "DRAFT", "SYSTEM", "APP"}
+_GENERIC_NAMES = {"UNNAMED", "UNNAMEDPROJECT", "PROJECT", "UNTITLED", "NEW", "DRAFT", "SYSTEM", "APP", "PLATFORM", "APPLICATION"}
 # "Build <Product>" / "Phát triển <Product>" lead-ins that name the product in the brief.
+# Only the lead-in ignores case: a product name must start with a capital, so "build the platform" names none.
 _BUILD_VERB = re.compile(
-    r"\b(?:build|create|develop|design|implement|xây dựng|xây|dựng|phát triển)\s+"
-    r"(?:an?\s+|một\s+)?([A-Z][A-Za-z0-9]+)",
-    re.IGNORECASE,
+    r"\b(?i:build|create|develop|design|implement|xây dựng|xây|dựng|phát triển)\s+"
+    r"(?i:an?\s+|the\s+|một\s+)?([A-Z][A-Za-z0-9]+)",
 )
 # A product-looking token: CamelCase (MediTrack) or ALL-CAPS acronym.
 _PROPER = re.compile(r"\b([A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)+|[A-Z]{2,}[0-9]*)\b")
@@ -29,14 +30,8 @@ _PROPER = re.compile(r"\b([A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)+|[A-Z]{2,}[0-9]*)\b")
 
 def _name_token(name: str) -> str:
     """Uppercase alphanumerics of a name, or '' when the name is generic/empty."""
-    cleaned = _SLUG_STRIP.sub("", (name or "").upper())
+    cleaned = _SLUG_STRIP.sub("", strip_diacritics(name).upper())
     return "" if not cleaned or cleaned in _GENERIC_NAMES else cleaned
-
-
-def domain_slug(project_name: str, fallback: str = "SYS") -> str:
-    """A short uppercase domain token for [SRS-<DOMAIN>-NNN] derived from the project name."""
-    cleaned = _SLUG_STRIP.sub("", (project_name or "").upper())
-    return (cleaned[:6] or fallback)
 
 
 def derive_domain(project_name: str, summary: str = "", fallback: str = "SYS") -> str:

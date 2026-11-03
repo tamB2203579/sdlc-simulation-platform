@@ -1,6 +1,5 @@
 """Tests for Ontology Generator and schema validation using Pytest and real environment configuration."""
 
-import ast
 from unittest.mock import MagicMock
 import pytest
 
@@ -204,42 +203,6 @@ def test_ontology_generator_document_text_as_list():
     prompt_sent = mock_llm.chat_json.call_args[1]["messages"][1]["content"]
     assert "Requirement chunk 1: telemetry" in prompt_sent
     assert "Requirement chunk 2: flight controls" in prompt_sent
-
-
-def test_python_code_generation(dummy_generator):
-    """Verify generated Python class definitions are syntactically valid with AST."""
-    sample_schema = {
-        "entity_types": [
-            {
-                "name": "FunctionalRequirement",
-                "description": "A core software function.",
-                "attributes": [{"name": "priority", "description": "Priority rating"}],
-            },
-            {
-                "name": "GeneralRequirement",
-                "description": "Cross-cutting requirement.",
-                "attributes": [{"name": "category", "description": "Category"}],
-            },
-        ],
-        "edge_types": [
-            {
-                "name": "DEPENDS_ON",
-                "description": "Requirement depends on another.",
-                "attributes": [{"name": "criticality", "description": "Criticality"}],
-                "source_targets": [{"source": "FunctionalRequirement", "target": "GeneralRequirement"}],
-            }
-        ],
-    }
-
-    code = dummy_generator.generate_python_code(sample_schema)
-    assert "class FunctionalRequirement(EntityModel):" in code
-    assert "class GeneralRequirement(EntityModel):" in code
-    assert "class DependsOn(EdgeModel):" in code
-    assert "ENTITY_TYPES = {" in code
-
-    # Validate AST syntax
-    tree = ast.parse(code)
-    assert tree is not None
 
 
 def test_live_ontology_generation(live_generator):

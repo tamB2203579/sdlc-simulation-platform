@@ -281,10 +281,14 @@
   "title": "Đàm phán Đa tác nhân Tự trị",
   "subtitle": "Theo dõi các bên liên quan tranh luận, phản biện giả định và đúc kết đặc tả yêu cầu phần mềm trong môi trường OASIS.",
   "eyebrow": "Mô phỏng Cuộc họp SDLC",
+  "toast": {
+   "startFailed": "Không thể khởi động phiên họp: {message}",
+   "backendUnreachable": "Không thể kết nối backend ({url}). Vui lòng đảm bảo backend Flask đang chạy.",
+   "meetingFailed": "Phiên họp thất bại: {reason}"
+  },
   "status": {
    "running": "ĐANG DIỄN RA",
    "completed": "HOÀN TẤT",
-   "paused": "TẠM DỪNG",
    "stopped": "ĐÃ DỪNG",
    "starting": "ĐANG KHỞI ĐỘNG",
    "failed": "THẤT BẠI"
@@ -346,6 +350,9 @@
   },
   "logs": {
    "connected": "Đã kết nối OASIS Meeting Engine (phiên {id}).",
+   "configPreparing": "Cấu hình mô phỏng đang được tạo từ Step 2, vui lòng đợi...",
+   "connectionLost": "Mất kết nối tới backend, đang thử lại...",
+   "reconnected": "Đã kết nối lại với backend.",
    "demo": "Đang hiển thị dữ liệu demo cho tới khi cuộc họp bắt đầu."
   },
   "phaseLabel": "GIAI ĐOẠN 03 / 05"

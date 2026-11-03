@@ -12,6 +12,17 @@ else:
     load_dotenv(override=True)
 
 
+def _int_env(name: str, default: int) -> int:
+    """Integer environment variable, or default when unset; a non-integer value is reported by name."""
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        return int(raw)
+    except ValueError as error:
+        raise ValueError(f"{name} must be an integer, got {raw!r}") from error
+
+
 class Config:
     """Application configuration parameters and service defaults."""
 
@@ -36,10 +47,10 @@ class Config:
     DEFAULT_CHUNK_OVERLAP = 50
 
     # Oasis simulation settings
-    OASIS_DEFAULT_MAX_ROUNDS = int(os.environ.get('OASIS_DEFAULT_MAX_ROUNDS', '10'))
+    OASIS_DEFAULT_MAX_ROUNDS = _int_env('OASIS_DEFAULT_MAX_ROUNDS', 10)
     OASIS_SIMULATION_DATA_DIR = os.path.join(os.path.dirname(__file__), '../uploads/simulations')
-    SIMULATION_MIN_ROUNDS = int(os.environ.get('SIMULATION_MIN_ROUNDS', '5'))
-    SIMULATION_MAX_ROUNDS = int(os.environ.get('SIMULATION_MAX_ROUNDS', '20'))
+    SIMULATION_MIN_ROUNDS = _int_env('SIMULATION_MIN_ROUNDS', 5)
+    SIMULATION_MAX_ROUNDS = _int_env('SIMULATION_MAX_ROUNDS', 20)
 
     @classmethod
     def validate(cls) -> list[str]:
@@ -51,7 +62,9 @@ class Config:
             errors.append("Missing required environment variable: ZEP_API_KEY")
         if os.environ.get("ZEP_API_URL"):
             errors.append("Custom ZEP_API_URL is unsupported; only Zep Cloud is supported")
+        if cls.SIMULATION_MIN_ROUNDS > cls.SIMULATION_MAX_ROUNDS:
+            errors.append("SIMULATION_MIN_ROUNDS must not exceed SIMULATION_MAX_ROUNDS")
         if cls.DEBUG:
             import warnings
-            warnings.warn("Flask DEBUG mode is enabled. Do not use in production.", RuntimeWarning)
+            warnings.warn("Flask DEBUG mode is enabled. Do not use in production.", RuntimeWarning, stacklevel=2)
         return errors

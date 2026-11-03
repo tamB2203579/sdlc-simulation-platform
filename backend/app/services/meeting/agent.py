@@ -390,6 +390,8 @@ class MeetingAgent(SocialAgent):
                     post_ids=list(post_ids),
                 )
             content = str(kwargs.get("content") or "")
+            if not content.strip():
+                return self._reject(action, "Write what you say in content; it cannot be empty.", "empty_content")
             if action is SrsAction.PROPOSE_REQUIREMENT:
                 raw_priority = str(kwargs.get("priority") or "should").lower().strip()
                 kwargs["priority"] = raw_priority if raw_priority in ("must", "should", "could") else "should"

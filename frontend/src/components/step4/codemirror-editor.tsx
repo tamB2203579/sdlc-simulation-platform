@@ -12,7 +12,7 @@
  * stay clickable, which is the Edit-side half of the graph sync.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import CodeMirror from "@uiw/react-codemirror";
 import { markdown } from "@codemirror/lang-markdown";
 import {
@@ -102,8 +102,10 @@ export default function CodeMirrorEditor({
   const reqClickRef = useRef(onReqClick);
   const [ready, setReady] = useState(false);
 
-  valueRef.current = value;
-  reqClickRef.current = onReqClick;
+  useLayoutEffect(() => {
+    valueRef.current = value;
+    reqClickRef.current = onReqClick;
+  });
 
   const applyValue = useCallback((next: string) => {
     const view = viewRef.current;
@@ -169,6 +171,7 @@ export default function CodeMirrorEditor({
         EditorView.lineWrapping,
         badgeHighlighter,
         editorTheme,
+        // eslint-disable-next-line react-hooks/refs -- the handler reads the ref on mousedown, not during render.
         EditorView.domEventHandlers({
           mousedown(event) {
             const target = event.target as HTMLElement | null;

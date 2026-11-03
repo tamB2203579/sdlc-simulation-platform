@@ -174,7 +174,7 @@ class MeetingRun:
                 agent.turn = Turn(
                     round_num,
                     phase,
-                    allowed_actions(phase, agent.role_group),
+                    allowed_actions(phase),
                     context,
                     agenda=tuple(uncovered),
                     full_agenda=tuple(self.agenda),
@@ -224,7 +224,7 @@ class MeetingRun:
             ba.turn = Turn(
                 self.max_rounds,
                 Phase.CLOSING,
-                allowed_actions(Phase.CLOSING, ba.role_group),
+                allowed_actions(Phase.CLOSING),
                 focus_post_id=post_id,
             )
             self._save(phase=Phase.CLOSING.value, speaker=ba.display_name)
@@ -280,7 +280,7 @@ class MeetingRun:
                 if self.store.stop_requested():
                     return False
                 customer.turn = Turn(
-                    self.max_rounds, Phase.CLOSING_REVIEW, allowed_actions(Phase.CLOSING_REVIEW, customer.role_group)
+                    self.max_rounds, Phase.CLOSING_REVIEW, allowed_actions(Phase.CLOSING_REVIEW)
                 )
                 self._save(phase=Phase.CLOSING_REVIEW.value, speaker=customer.display_name)
                 await env.step({customer: LLMAction()})
@@ -418,14 +418,6 @@ class MeetingRun:
                     agenda_covered=self.state.agenda_covered,
                     graph_items_sent=memory.get("items_sent"),
                 )
-                if self.store.pause_requested() and not self.store.stop_requested():
-                    self._save(status=RunStatus.PAUSED)
-                    self.store.append_event("round_paused", round=round_num)
-                    while self.store.pause_requested() and not self.store.stop_requested():
-                        await asyncio.sleep(0.5)
-                    if not self.store.stop_requested():
-                        self._save(status=RunStatus.RUNNING)
-                        self.store.append_event("round_resumed", round=round_num)
             else:
                 if not await self._close(env, agents):
                     end_reason = "stopped"

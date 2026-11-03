@@ -76,6 +76,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem(STORAGE_KEY);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage is only readable after mount, so SSR and the first render match.
       if (saved === "en" || saved === "vi") setLangState(saved);
     } catch {
       /* localStorage unavailable (private mode, etc.) — keep default */

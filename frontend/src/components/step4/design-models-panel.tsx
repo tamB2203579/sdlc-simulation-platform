@@ -93,12 +93,14 @@ export function DesignModelsPanel({ reportId, className }: DesignModelsPanelProp
   }, [reportId]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- load fetches the diagrams and shows its spinner.
     void load();
   }, [load]);
 
   // The report agent saved a diagram: reload and show it.
   useEffect(() => {
     if (diagramsRefresh.nonce === 0) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reacts to a save made by the agent in another pane.
     void load(diagramsRefresh.diagramId);
     setMode("preview");
   }, [diagramsRefresh, load]);
@@ -248,6 +250,7 @@ function ZoomPan({ children, className }: ZoomPanProps) {
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const drag = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
+  const [dragging, setDragging] = useState(false);
   const frameRef = useRef<HTMLDivElement>(null);
   const clamp = (z: number) => Math.min(4, Math.max(0.2, z));
 
@@ -269,13 +272,17 @@ function ZoomPan({ children, className }: ZoomPanProps) {
       onPointerDown={(e) => {
         drag.current = { x: e.clientX, y: e.clientY, px: pan.x, py: pan.y };
         e.currentTarget.setPointerCapture(e.pointerId);
+        setDragging(true);
       }}
       onPointerMove={(e) => {
         if (!drag.current) return;
         setPan({ x: drag.current.px + (e.clientX - drag.current.x), y: drag.current.py + (e.clientY - drag.current.y) });
       }}
-      onPointerUp={() => (drag.current = null)}
-      style={{ cursor: drag.current ? "grabbing" : "grab" }}
+      onPointerUp={() => {
+        drag.current = null;
+        setDragging(false);
+      }}
+      style={{ cursor: dragging ? "grabbing" : "grab" }}
     >
       <div
         className="origin-top-left p-4"
@@ -322,6 +329,7 @@ function MermaidPreview({ diagram, t }: MermaidPreviewProps) {
 
   useEffect(() => {
     let active = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- clears the previous render before this diagram is drawn.
     setFailed(false);
     setSvg("");
     setPlantumlUrl("");

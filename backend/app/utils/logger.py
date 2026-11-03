@@ -5,6 +5,7 @@ import sys
 import logging
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
+from typing import List
 
 
 def _ensure_utf8_stdout():
@@ -20,19 +21,13 @@ def _ensure_utf8_stdout():
 LOG_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), 'logs')
 
 
-def set_up_logger(name: str = 'lvtn', level: int = logging.DEBUG) -> logging.Logger:
-    """Set up and configure a logger with file and console handlers."""
-    os.makedirs(LOG_DIR, exist_ok=True)
+_handlers: List[logging.Handler] = []
 
-    logger = logging.getLogger(name)
-    logger.setLevel(level)
 
-    # Prevent logs from propagating to ancestor loggers
-    logger.propagate = False
-
-    # Avoid adding duplicate handlers if already configured
-    if logger.handlers:
-        return logger
+def _shared_handlers() -> List[logging.Handler]:
+    """File and console handlers used by every logger of this process, so one file has one writer."""
+    if _handlers:
+        return _handlers
 
     # Log formatters: detailed for files, concise for console
     detailed_formatter = logging.Formatter(
@@ -62,8 +57,26 @@ def set_up_logger(name: str = 'lvtn', level: int = logging.DEBUG) -> logging.Log
     console_handler.setLevel(logging.INFO)
     console_handler.setFormatter(simple_formatter)
 
-    logger.addHandler(file_handler)
-    logger.addHandler(console_handler)
+    _handlers.extend([file_handler, console_handler])
+    return _handlers
+
+
+def set_up_logger(name: str = 'lvtn', level: int = logging.DEBUG) -> logging.Logger:
+    """Set up and configure a logger with file and console handlers."""
+    os.makedirs(LOG_DIR, exist_ok=True)
+
+    logger = logging.getLogger(name)
+    logger.setLevel(level)
+
+    # Prevent logs from propagating to ancestor loggers
+    logger.propagate = False
+
+    # Avoid adding duplicate handlers if already configured
+    if logger.handlers:
+        return logger
+
+    for handler in _shared_handlers():
+        logger.addHandler(handler)
 
     return logger
 

@@ -13,6 +13,7 @@ from app.models.project_model import ProjectManager
 from app.models.simulation_model import SimulationManager
 from app.services.graph_search import hybrid_search
 from app.services.meeting.roles import participant_name
+from app.services.meeting.run_state import RunStore
 from app.services.simulation_config_generator import agent_role
 from app.services.meeting.transcript import RequirementThread, Utterance, build_threads, fetch_utterances
 from app.services.requirements.model import (
@@ -346,9 +347,7 @@ class RequirementNormalizer:
             for idx, p in enumerate(profiles)
         ]
 
-        sim_dir = SimulationManager.sim_dir(sim_id)
-        db_path = f"{sim_dir}/meeting.db"
-        utterances = fetch_utterances(db_path)
+        utterances = fetch_utterances(RunStore(SimulationManager.sim_dir(sim_id)).db_path)
         threads = build_threads(utterances)
 
         req_set = RequirementSet(
@@ -623,27 +622,8 @@ class RequirementNormalizer:
             f"Transcript:\n{thread_transcript}\n"
         )
 
-        raw_items: List[Dict[str, Any]] = []
-        is_fallback = False
-        try:
-            res = self.llm_client.chat_json_with_retry(
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_message},
-                ],
-                json_schema=thread_normalizer_schema(),
-                schema_name="thread_items",
-                max_tokens=THREAD_NORMALIZER_MAX_TOKENS,
-            )
-            raw_items = list(res.get("items") or [])
-            if not raw_items:
-                is_fallback = True
-        except Exception as exc:
-            logger.warning("LLM normalization failed for thread #%s: %s", post_id, exc)
-            is_fallback = True
-
-        if is_fallback or not raw_items:
-            # Deterministic fallback per plan: one functional item using latest spec (or proposal)
+        def fallback_result() -> Tuple[ThreadSummary, List[CanonicalItem], List[OpenItem], Dict[str, int]]:
+            """One functional item from the latest spec or proposal, so the thread is never lost."""
             stats["fallbacks"] += 1
             fallback_item = CanonicalItem(
                 id=f"REQ-{post_id}.1",
@@ -673,6 +653,29 @@ class RequirementNormalizer:
                 normalization="fallback",
             )
             return summary, canonical_items, open_items, stats
+
+        raw_items: List[Dict[str, Any]] = []
+        is_fallback = False
+        try:
+            res = self.llm_client.chat_json_with_retry(
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_message},
+                ],
+                json_schema=thread_normalizer_schema(),
+                schema_name="thread_items",
+                max_tokens=THREAD_NORMALIZER_MAX_TOKENS,
+            )
+            raw_items = list(res.get("items") or [])
+            if not raw_items:
+                is_fallback = True
+        except Exception as exc:
+            logger.warning("LLM normalization failed for thread #%s: %s", post_id, exc)
+            is_fallback = True
+
+        if is_fallback or not raw_items:
+            # Deterministic fallback per plan: one functional item using latest spec (or proposal)
+            return fallback_result()
 
         # Deterministic validation and coercion
         item_counter = 0
@@ -831,35 +834,7 @@ class RequirementNormalizer:
 
         if not canonical_items:
             # If all items were invalid or dropped, trigger fallback to ensure thread is preserved
-            stats["fallbacks"] += 1
-            fallback_item = CanonicalItem(
-                id=f"REQ-{post_id}.1",
-                thread_id=f"T-{post_id}",
-                status=thread_status,
-                kind="functional",
-                statement=latest_utterance.content,
-                title=short_title(latest_utterance.content),
-                categories=["operational_state"],
-                rationale=thread.proposal.content if latest_utterance != thread.proposal else "",
-                actors=[thread.proposal.speaker],
-                priority=stated_priority or "unknown",
-                source_rowids=[latest_utterance.rowid],
-                verification_method="inspection",
-            )
-            canonical_items.append(fallback_item)
-            summary = ThreadSummary(
-                thread_id=f"T-{post_id}",
-                post_id=post_id,
-                title=proposal_title,
-                agenda_topic=thread.proposal.agenda_topic or "other",
-                priority=thread_priority,
-                proposer=thread.proposal.speaker,
-                status=thread_status,
-                spec_rowid=spec_rowid,
-                item_ids=[fallback_item.id],
-                normalization="fallback",
-            )
-            return summary, canonical_items, open_items, stats
+            return fallback_result()
 
         summary = ThreadSummary(
             thread_id=f"T-{post_id}",

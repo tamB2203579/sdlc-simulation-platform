@@ -85,6 +85,6 @@ _PHASE_ACTIONS: Dict[Phase, List[SrsAction]] = {
 }
 
 
-def allowed_actions(phase: Phase, role_group: Optional[str]) -> List[SrsAction]:
-    """Actions a participant of role_group may take in phase."""
+def allowed_actions(phase: Phase) -> List[SrsAction]:
+    """Actions the speaker of a phase may take."""
     return list(_PHASE_ACTIONS[phase])

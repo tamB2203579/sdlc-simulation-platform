@@ -1,10 +1,12 @@
 """Tests for LLM client using Pytest and real environment configuration."""
 
+import logging
 from unittest.mock import MagicMock
 import pytest
 
-from app.config import Config
+from app.config import Config, _int_env
 from app.utils.llm_client import LLMClient, LLMResponseError, _strip_code_fence
+from app.utils.logger import get_logger
 
 
 @pytest.fixture
@@ -204,3 +206,19 @@ def test_live_chat_json_completion(llm_client):
     )
     assert isinstance(result, dict)
     assert result.get("status") == "active"
+
+
+def test_int_env_names_the_bad_variable(monkeypatch):
+    monkeypatch.setenv("SIMULATION_MAX_ROUNDS", "many")
+    with pytest.raises(ValueError, match="SIMULATION_MAX_ROUNDS"):
+        _int_env("SIMULATION_MAX_ROUNDS", 20)
+    monkeypatch.setenv("SIMULATION_MAX_ROUNDS", "12")
+    assert _int_env("SIMULATION_MAX_ROUNDS", 20) == 12
+    monkeypatch.delenv("SIMULATION_MAX_ROUNDS")
+    assert _int_env("SIMULATION_MAX_ROUNDS", 20) == 20
+
+
+def test_loggers_share_one_file_handler():
+    first, second = get_logger("audit.first"), get_logger("audit.second")
+    file_handlers = {h for h in [*first.handlers, *second.handlers] if isinstance(h, logging.FileHandler)}
+    assert len(file_handlers) == 1

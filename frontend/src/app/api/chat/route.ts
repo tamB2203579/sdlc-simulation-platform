@@ -88,6 +88,7 @@ export async function POST(request: Request): Promise<Response> {
       tools: buildTools(context),
       stopWhen: stepCountIs(AGENT_LIMITS.maxSteps),
       temperature: 0.4,
+      abortSignal: request.signal,
     });
 
     return result.toUIMessageStreamResponse({

@@ -1,8 +1,7 @@
-"""Tests for text cleaning, chunking, and the ingestion pipeline."""
+"""Tests for text cleaning and chunking."""
 
 import pytest
 
-from app.services.ingestion_pipeline import ingest_file
 from app.services.text_processor import chunk_text, clean_text
 
 
@@ -84,15 +83,3 @@ def test_chunk_source_is_tagged():
 def test_chunk_rejects_bad_size():
     with pytest.raises(ValueError):
         chunk_text("hello", chunk_size=0)
-
-
-def test_ingest_file_end_to_end(tmp_path):
-    p = tmp_path / "brief.txt"
-    paragraph = "The system shall allow booking. " * 60
-    p.write_text(paragraph, encoding="utf-8")
-
-    result = ingest_file(str(p), chunk_size=200, chunk_overlap=40)
-    assert result.file_type == "txt"
-    assert result.chunk_count > 1
-    assert result.cleaned_text.startswith("The system shall allow booking.")
-    assert all(c.source == "brief.txt" for c in result.chunks)

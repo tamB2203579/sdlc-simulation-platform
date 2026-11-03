@@ -12,16 +12,16 @@ from app.config import Config
 from app.models.project_model import ProjectManager
 from app.models.report_model import ReportManager, ReportStatus
 from app.models.simulation_model import SimulationManager, SimulationStatus
-from app.services.report.identifiers import assign_srs_ids, build_rtm, domain_slug, srs_id
+from app.services.report.export import ExportError, ExportFormatError, ExportNotReady
+from app.services.report.identifiers import assign_srs_ids, build_rtm, srs_id
+from app.utils.language import detect_document_language
 from app.services.report.templates import available_standards, get_template, RenderContext
 from app.services.requirements.model import CanonicalItem, OpenItem, ProjectMeta, RequirementSet
 
 
 # ---- Identifiers ----
 
-def test_domain_slug_and_srs_id():
-    assert domain_slug("Court Booking App") == "COURTB"
-    assert domain_slug("") == "SYS"
+def test_srs_id():
     assert srs_id("COURTB", 7) == "SRS-COURTB-007"
 
 
@@ -578,6 +578,22 @@ def test_derive_domain_from_brief():
     assert derive_domain("Unnamed Project", "Build MediTrack, a clinic platform") == "MEDITR"
     assert derive_domain("Court Booking App", "") == "COURTB"
     assert derive_domain("", "") == "SYS"
+
+
+def test_derive_domain_ignores_generic_words_and_accents():
+    assert derive_domain("Unnamed Project", "Build the platform for clinics") == "SYS"
+    assert derive_domain("Unnamed Project", "Build a Platform for clinics") == "SYS"
+    assert derive_domain("Đặt sân", "") == "DATSAN"
+
+
+def test_document_language_is_not_flipped_by_one_accented_word():
+    statements = ["The system shall list every café near the user."]
+    assert detect_document_language("", statements) == "en"
+    assert detect_document_language("", ["Hệ thống phải hiển thị mọi sân gần người dùng."]) == "vi"
+
+
+def test_export_errors_have_their_own_types():
+    assert issubclass(ExportNotReady, ExportError) and issubclass(ExportFormatError, ExportError)
 
 
 def test_curated_glossary_drops_person_names():

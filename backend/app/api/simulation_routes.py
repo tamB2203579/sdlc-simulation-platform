@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 from datetime import datetime, timezone
 import json
 import os
@@ -21,6 +22,7 @@ from app.services.persona_generator import generate_and_save_profiles
 from app.services.simulation_config_generator import generate_and_save_config
 from app.services.simulation_runner import SimulationRunError, SimulationRunner
 from app.utils.logger import get_logger
+from app.utils.request_body import json_object_body
 from app.utils.timestamps import utc_now_iso
 
 logger = get_logger(__name__)
@@ -49,7 +51,7 @@ def create_simulation():
     Body: {"project_id": "proj_...", "graph_id": "optional"}.
     Defaults graph_id to the project's graph_id when omitted.
     """
-    data = request.get_json(silent=True) or {}
+    data = json_object_body()
     project_id = str(data.get("project_id") or "").strip()
     if not project_id:
         return jsonify({"success": False, "error": "project_id is required"}), 400
@@ -68,7 +70,7 @@ def create_simulation():
 def list_simulations():
     """List persisted simulations, newest first."""
     for sim in SimulationManager.list_simulations():
-        if sim.status in (SimulationStatus.RUNNING, SimulationStatus.PAUSED):
+        if sim.status == SimulationStatus.RUNNING:
             SimulationRunner.reconcile(sim.simulation_id)
     sims = SimulationManager.list_simulations()
     return jsonify({"success": True, "data": [s.to_dict() for s in sims]})
@@ -83,7 +85,7 @@ def get_simulation(sim_id: str):
     state = SimulationManager.get_simulation(sim_id)
     if state is None:
         return jsonify({"success": False, "error": "Simulation not found"}), 404
-    if state.status in (SimulationStatus.RUNNING, SimulationStatus.PAUSED):
+    if state.status == SimulationStatus.RUNNING:
         SimulationRunner.reconcile(sim_id)
         state = SimulationManager.get_simulation(sim_id)
 
@@ -138,7 +140,7 @@ def prepare_simulation():
     one is active, or 'already_prepared' if the config is ready. Poll progress via
     POST /api/simulation/prepare/status.
     """
-    data = request.get_json(silent=True) or {}
+    data = json_object_body()
     sim_id = str(data.get("simulation_id") or "").strip()
     if not SimulationManager.is_valid_simulation_id(sim_id):
         return jsonify({"success": False, "error": "Invalid simulation ID"}), 400
@@ -220,7 +222,7 @@ def prepare_status():
     "failed", "interrupted" (preparing but the task is gone, e.g. after a restart)
     or "not_started".
     """
-    data = request.get_json(silent=True) or {}
+    data = json_object_body()
     simulation_id = str(data.get("simulation_id") or "").strip()
     task_id = str(data.get("task_id") or "").strip()
     if not simulation_id and not task_id:
@@ -397,7 +399,7 @@ def update_simulation_config(sim_id: str):
     if existing is None:
         return jsonify({"success": False, "error": "Simulation config not found"}), 404
 
-    body = request.get_json(silent=True) or {}
+    body = json_object_body()
     merged = dict(existing)
 
     if isinstance(body.get("round_config"), dict):
@@ -444,7 +446,7 @@ def update_simulation_config(sim_id: str):
 @simulation_bp.post("/start")
 def start_simulation():
     """Start the meeting in its own process; max_rounds overrides the estimate, enable_graph_memory_update defaults to on, force stops a previous run first."""
-    data = request.get_json(silent=True) or {}
+    data = json_object_body()
     sim_id = str(data.get("simulation_id") or "").strip()
     if not SimulationManager.is_valid_simulation_id(sim_id):
         return jsonify({"success": False, "error": "A valid simulation_id is required"}), 400
@@ -466,7 +468,7 @@ def start_simulation():
 @simulation_bp.post("/stop")
 def stop_simulation():
     """Ask a running meeting to stop after the current turn; it is killed if the grace period passes."""
-    data = request.get_json(silent=True) or {}
+    data = json_object_body()
     sim_id = str(data.get("simulation_id") or "").strip()
     if not SimulationManager.is_valid_simulation_id(sim_id):
         return jsonify({"success": False, "error": "Invalid simulation ID"}), 404
@@ -480,7 +482,7 @@ def stop_simulation():
 @simulation_bp.post("/env-status")
 def get_env_status():
     """Whether the OASIS environment of the simulation in the JSON body is still open for commands."""
-    data = request.get_json(silent=True) or {}
+    data = json_object_body()
     sim_id = str(data.get("simulation_id") or "").strip()
     if not SimulationManager.is_valid_simulation_id(sim_id):
         return jsonify({"success": False, "error": "Invalid simulation ID"}), 404
@@ -494,7 +496,7 @@ def get_env_status():
 @simulation_bp.post("/close-env")
 def close_simulation_env():
     """Close the OASIS environment a finished meeting kept open so its process exits; unlike stop it never ends a running meeting."""
-    data = request.get_json(silent=True) or {}
+    data = json_object_body()
     sim_id = str(data.get("simulation_id") or "").strip()
     if not SimulationManager.is_valid_simulation_id(sim_id):
         return jsonify({"success": False, "error": "Invalid simulation ID"}), 404
@@ -558,7 +560,7 @@ def get_simulation_requirements(sim_id: str):
 
 @simulation_bp.get("/<sim_id>/actions")
 def get_simulation_actions(sim_id: str):
-    """Query OASIS trace action history with optional filters for round, role, action."""
+    """Query OASIS trace action history with optional filters for role and action."""
     if not SimulationManager.is_valid_simulation_id(sim_id):
         return jsonify({"success": False, "error": "Invalid simulation ID"}), 404
     store = RunStore(SimulationManager.sim_dir(sim_id))
@@ -587,7 +589,7 @@ def get_simulation_actions(sim_id: str):
     query += " ORDER BY t.rowid ASC"
 
     actions = []
-    with sqlite3.connect(f"file:{store.db_path}?mode=ro", uri=True) as conn:
+    with closing(sqlite3.connect(f"file:{store.db_path}?mode=ro", uri=True)) as conn:
         rows = conn.execute(query, params).fetchall()
         for row in rows:
             rowid, user_id, name, user_name, action, info_text, created_at = row
@@ -630,7 +632,7 @@ def get_simulation_posts(sim_id: str):
     offset = max(request.args.get("offset", default=0, type=int), 0)
 
     posts = []
-    with sqlite3.connect(f"file:{store.db_path}?mode=ro", uri=True) as conn:
+    with closing(sqlite3.connect(f"file:{store.db_path}?mode=ro", uri=True)) as conn:
         rows = conn.execute(
             "SELECT post_id, user_id, content, created_at, num_likes, num_dislikes, num_shares FROM post ORDER BY post_id ASC"
         ).fetchall()
@@ -678,7 +680,7 @@ def get_simulation_comments(sim_id: str):
     query += " ORDER BY comment_id ASC"
 
     comments = []
-    with sqlite3.connect(f"file:{store.db_path}?mode=ro", uri=True) as conn:
+    with closing(sqlite3.connect(f"file:{store.db_path}?mode=ro", uri=True)) as conn:
         rows = conn.execute(query, params).fetchall()
         for r in rows:
             comments.append({

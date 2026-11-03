@@ -12,6 +12,9 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import { ApiError } from "@/api/client";
+import { API_BASE_URL } from "@/lib/constants";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
@@ -51,6 +54,9 @@ import type { Project } from "@/lib/types";
 import { useT } from "@/lib/i18n";
 
 const EMPTY_GRAPH: GraphData = { nodes: [], links: [] };
+
+/** Consecutive connection failures before the lost connection is shown. */
+const POLL_FAILURE_LIMIT = 3;
 
 /** Map a backend run phase onto a timeline phase; unknown values fall back to discovery. */
 function toMeetingPhase(raw: string | null | undefined): MeetingPhase {
@@ -256,7 +262,7 @@ export function Step3Workspace({
           setProjectId(simState.project_id);
         }
 
-        const isActive = simState.status === "running" || simState.status === "paused";
+        const isActive = simState.status === "running";
         const run = isActive ? await getRunStatus(simId).catch(() => null) : null;
         if (isActive && run?.process_alive) {
           const isRunningOrStarting =
@@ -264,7 +270,6 @@ export function Step3Workspace({
           setStats((prev) => ({
             ...prev,
             is_running: isRunningOrStarting,
-            is_paused: run.status === "paused",
             current_speaker: run.speaker,
             raw_phase: run.phase,
             is_starting: run.status === "starting",
@@ -284,17 +289,17 @@ export function Step3Workspace({
           } catch (startErr) {
             const startMsg = startErr instanceof Error ? startErr.message : String(startErr);
             setStats((prev) => ({ ...prev, is_running: false, is_starting: false }));
-            toast.error("Không thể khởi động phiên họp: " + startMsg);
+            toast.error(t("step3.toast.startFailed", { message: startMsg }));
             appendLog("warn", "Start simulation failed: " + startMsg);
           }
         } else if (simState.status === "completed") {
           appendLog("success", "Meeting deliberation completed. Ready for SRS synthesis.");
         } else if (simState.status === "preparing") {
-          appendLog("info", "Cấu hình mô phỏng đang được tạo từ Step 2, vui lòng đợi...");
+          appendLog("info", t("step3.logs.configPreparing"));
         }
       } catch (err) {
         const errorMsg = err instanceof Error ? err.message : String(err);
-        toast.error("Không thể kết nối Backend (http://localhost:5000). Vui lòng đảm bảo backend Flask đang chạy.");
+        toast.error(t("step3.toast.backendUnreachable", { url: API_BASE_URL }));
         appendLog("warn", "Backend connection failed: " + errorMsg);
       } finally {
         if (mountedRef.current) setPollActive(true);
@@ -308,9 +313,11 @@ export function Step3Workspace({
     if (!simId || !pollActive) return;
     let timer: NodeJS.Timeout;
     let finished = false;
+    let cancelled = false;
+    let failures = 0;
 
     const poll = async () => {
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || cancelled) return;
       try {
         // Poll status
         const run: RunState = await getRunStatus(simId);
@@ -318,7 +325,7 @@ export function Step3Workspace({
           const currentPhase = toMeetingPhase(run.phase);
 
           const currentConsensus = run.consensus_index ?? (
-            run.requirements > 0 ? Number((run.specified / run.requirements).toFixed(2)) : 0
+            run.requirements > 0 ? Number((run.confirmed / run.requirements).toFixed(2)) : 0
           );
 
           const isRunningOrStarting =
@@ -334,7 +341,6 @@ export function Step3Workspace({
             specifications_count: run.specified ?? prev.specifications_count,
             active_speakers_count: 3,
             is_running: isRunningOrStarting,
-            is_paused: run.status === "paused",
             consensus_index: currentConsensus,
             current_speaker: run.speaker,
             raw_phase: run.phase,
@@ -344,15 +350,13 @@ export function Step3Workspace({
           // Stream logs on key events
           if (run.status !== lastStatusRef.current) {
             lastStatusRef.current = run.status;
-            if (run.status === "paused") {
-              appendLog("warn", "Meeting paused by user.");
-            } else if (run.status === "completed") {
+            if (run.status === "completed") {
               appendLog("success", "All negotiation rounds completed. SRS specifications finalized.");
             } else if (run.status === "stopped") {
               appendLog("warn", "Meeting stopped.");
             } else if (run.status === "failed") {
               const reason = (run.error || "unknown error").slice(0, 300);
-              toast.error("Phiên họp thất bại: " + reason.slice(0, 160));
+              toast.error(t("step3.toast.meetingFailed", { reason: reason.slice(0, 160) }));
               appendLog("warn", "Meeting failed: " + reason);
             }
           }
@@ -377,7 +381,7 @@ export function Step3Workspace({
             lastConsensusRef.current = currentConsensus;
             appendLog(
               "info",
-              `Consensus Index updated: ${Math.round(currentConsensus * 100)}% (${run.specified}/${run.requirements} specs verified).`,
+              `Consensus Index updated: ${Math.round(currentConsensus * 100)}% (${run.confirmed}/${run.requirements} specs confirmed).`,
             );
           }
         }
@@ -415,10 +419,19 @@ export function Step3Workspace({
             `${latest.speaker} (${latest.role}): ${latest.action} on ${latest.post_id ? `#Req-${latest.post_id}` : "topic"}`,
           );
         }
-      } catch {
-        /* silent polling retry */
+        if (failures >= POLL_FAILURE_LIMIT) appendLog("success", t("step3.logs.reconnected"));
+        failures = 0;
+      } catch (err) {
+        // Only a lost connection counts: a 404 just means the run has not started yet.
+        if (err instanceof ApiError && (err.status === 0 || err.status >= 500)) {
+          failures += 1;
+          if (failures === POLL_FAILURE_LIMIT) {
+            appendLog("warn", t("step3.logs.connectionLost"));
+            toast.error(t("step3.toast.backendUnreachable", { url: API_BASE_URL }));
+          }
+        }
       } finally {
-        if (mountedRef.current && !finished) {
+        if (mountedRef.current && !finished && !cancelled) {
           timer = setTimeout(poll, 2500);
         }
       }
@@ -426,17 +439,19 @@ export function Step3Workspace({
 
     poll();
     return () => {
+      cancelled = true;
       clearTimeout(timer);
     };
-  }, [appendLog, pollActive, refreshGraph, simId]);
+  }, [appendLog, pollActive, refreshGraph, simId, t]);
 
-  const meetingActive = stats.is_running || stats.is_paused;
+  const meetingActive = stats.is_running;
   const refreshGraphRef = useRef(refreshGraph);
   useEffect(() => {
     refreshGraphRef.current = refreshGraph;
   }, [refreshGraph]);
   useEffect(() => {
     if (!meetingActive) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- a log line, not state the render depends on.
     appendLog("info", "Real-time graph refresh enabled (every 30s).");
     const graphTimer = setInterval(() => {
       if (mountedRef.current) refreshGraphRef.current();
@@ -504,7 +519,7 @@ export function Step3Workspace({
   // Strictly render real utterances - zero mock data fallback
   const displayUtterances = utterances;
   const currentStatusBadge: PhaseStepStatus =
-    stats.is_running || stats.is_paused
+    stats.is_running
       ? "in_progress"
       : stats.total_rounds > 0 && stats.current_round >= stats.total_rounds
         ? "completed"
@@ -516,7 +531,7 @@ export function Step3Workspace({
       legendTypes={entityTypes}
       colorForType={colorFn}
       onRefreshGraph={refreshGraph}
-      graphLiveHint={stats.is_running || stats.is_paused ? t("graphPanel.liveMeeting") : undefined}
+      graphLiveHint={stats.is_running ? t("graphPanel.liveMeeting") : undefined}
       graphLiveDoneHint={
         graphGap?.pending
           ? t("graphPanel.liveDone")

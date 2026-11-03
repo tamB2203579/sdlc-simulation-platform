@@ -255,17 +255,3 @@ class ProjectManager:
     def get_graph(cls, project_id: str) -> Optional[Dict[str, Any]]:
         """Return extracted graph data, or None."""
         return read_json(cls._get_project_graph_path(project_id))
-
-    @classmethod
-    def get_project_files(cls, project_id: str) -> List[str]:
-        """Return all file paths under a project's files directory."""
-        files_dir = cls._get_project_files_dir(project_id)
-
-        if not os.path.exists(files_dir):
-            return []
-
-        return [
-            os.path.join(files_dir, f)
-            for f in os.listdir(files_dir)
-            if os.path.isfile(os.path.join(files_dir, f))
-        ]

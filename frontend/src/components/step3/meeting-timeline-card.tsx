@@ -169,6 +169,7 @@ export function MeetingTimelineCard({
     if (added <= 0) return;
     if (firstLoad) {
       // A live meeting opens at its latest turn; a finished one opens at the start.
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- scrolling the feed resets its unseen counter.
       if (stats.is_running) scrollToLatest("auto");
     } else if (atBottomRef.current) {
       scrollToLatest("smooth");
@@ -197,7 +198,7 @@ export function MeetingTimelineCard({
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
             {/* Interactive Control Buttons; the run status lives in the phase badge. */}
-            {(stats.is_running || stats.is_paused) && onStop && (
+            {stats.is_running && onStop && (
               <Button
                 variant="outline"
                 size="sm"

@@ -11,7 +11,7 @@ from app.models.report_model import ReportManager, ReportStatus, VALID_STANDARDS
 from app.models.simulation_model import SimulationManager, SimulationStatus
 from app.models.task_model import task_manager, TaskStatus
 from app.services.report.diagrams import DIAGRAM_TYPES, generate_and_save_diagram
-from app.services.report.export import ExportError, ExportUnavailable, export_report
+from app.services.report.export import ExportError, ExportFormatError, ExportNotReady, ExportUnavailable, export_report
 from app.services.report.generator import generate_and_save_report
 from app.services.report.versions import (
     ReportNotEditable,
@@ -23,6 +23,7 @@ from app.services.report.versions import (
     save_edited_version,
 )
 from app.utils.logger import get_logger
+from app.utils.request_body import json_object_body
 from app.utils.timestamps import utc_now_iso
 
 logger = get_logger(__name__)
@@ -50,7 +51,7 @@ def _generate_task(report_id: str, task_id: str) -> None:
 @report_bp.post("/generate")
 def generate_report():
     """Start async SRS compilation; one report per standard, so recompiling a standard reuses its report."""
-    data = request.get_json(silent=True) or {}
+    data = json_object_body()
     sim_id = str(data.get("simulation_id") or "").strip()
     if not SimulationManager.is_valid_simulation_id(sim_id):
         return jsonify({"success": False, "error": "A valid simulation_id is required"}), 400
@@ -181,7 +182,7 @@ def generate_diagram_route(report_id: str):
     if state is None:
         return jsonify({"success": False, "error": "Report not found"}), 404
 
-    data = request.get_json(silent=True) or {}
+    data = json_object_body()
     diagram_type = str(data.get("type") or "").strip().lower()
     if diagram_type not in DIAGRAM_TYPES:
         return jsonify({"success": False, "error": f"type must be one of {list(DIAGRAM_TYPES)}"}), 400
@@ -198,7 +199,7 @@ def generate_diagram_route(report_id: str):
 @report_bp.post("/<report_id>/diagrams/generate/status")
 def diagram_generate_status(report_id: str):
     """Poll a diagram generation task."""
-    data = request.get_json(silent=True) or {}
+    data = json_object_body()
     task = task_manager.get(str(data.get("task_id") or ""))
     if task is None:
         return jsonify({"success": False, "error": "Task not found"}), 404
@@ -220,7 +221,7 @@ def update_diagram(report_id: str, diagram_id: str):
     """Save edits to a diagram (Draw.io XML + rendered svg/png, or an edited Mermaid source)."""
     if not ReportManager.is_valid_report_id(report_id):
         return jsonify({"success": False, "error": "Invalid report ID"}), 404
-    data = request.get_json(silent=True) or {}
+    data = json_object_body()
     diagrams = ReportManager.get_diagrams(report_id)
     target = next((d for d in diagrams if d.get("diagram_id") == diagram_id), None)
     if target is None:
@@ -248,10 +249,12 @@ def export_report_route(report_id: str):
         result = export_report(report_id, fmt, version=version, diagram_id=diagram_id)
     except ExportUnavailable as exc:
         return jsonify({"success": False, "error": str(exc)}), 501
+    except ExportNotReady as exc:
+        return jsonify({"success": False, "error": str(exc)}), 409
+    except ExportFormatError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
     except ExportError as exc:
-        msg = str(exc)
-        status = 409 if "compil" in msg else 400 if "Unsupported" in msg else 404
-        return jsonify({"success": False, "error": msg}), status
+        return jsonify({"success": False, "error": str(exc)}), 404
     return Response(
         result.data,
         mimetype=result.mimetype,
@@ -290,7 +293,7 @@ def save_report(report_id: str):
     """Save the editor's markdown as a new version; base_version must be the version that was edited."""
     if not ReportManager.is_valid_report_id(report_id):
         return jsonify({"success": False, "error": "Invalid report ID"}), 404
-    data = request.get_json(silent=True) or {}
+    data = json_object_body()
     base_version = data.get("base_version")
     if not isinstance(base_version, int) or isinstance(base_version, bool):
         return jsonify({"success": False, "error": "base_version must be an integer"}), 400

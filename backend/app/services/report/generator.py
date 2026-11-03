@@ -1,6 +1,6 @@
 """Compile a simulation's meeting result into a standard SRS document, chapter by chapter.
 
-Pipeline: normalize the meeting into the standard-neutral ``RequirementSet`` (Tam's
+Pipeline: normalize the meeting into the standard-neutral ``RequirementSet`` (via
 ``RequirementNormalizer``) → assign ``[SRS-<DOMAIN>-NNN]`` ids + RTM → render the chosen standard
 template section by section, saving ``report.json`` after every section so the Step 4 UI can stream the
 document in. The neutral set is also persisted for reuse.
@@ -19,6 +19,7 @@ from app.services.report.identifiers import assign_srs_ids, build_rtm, derive_do
 from app.services.report.templates import RenderContext, get_template
 from app.services.requirements import RequirementNormalizer
 from app.utils.json_store import write_json_atomic
+from app.utils.language import detect_document_language
 from app.utils.logger import get_logger
 from app.utils.timestamps import utc_now_iso
 
@@ -27,16 +28,6 @@ logger = get_logger(__name__)
 ProgressCallback = Callable[[str, int], None]
 
 _SUBHEADING = re.compile(r"^###\s+(.*)$", re.MULTILINE)
-# Characters that only occur in Vietnamese text, used to pick the document language.
-_VIETNAMESE = re.compile(r"[ăâđêôơưàáạảãằắặẳẵầấậẩẫèéẹẻẽềếệểễìíịỉĩòóọỏõồốộổỗờớợởỡùúụủũừứựửữỳýỵỷỹ]", re.I)
-
-
-def _detect_lang(requirements: List[dict], summary: str = "") -> str:
-    """Document language from the requirement statements (and summary): 'vi' if Vietnamese, else 'en'."""
-    sample = " ".join(str(r.get("statement") or "") for r in requirements[:25]) + " " + (summary or "")
-    return "vi" if _VIETNAMESE.search(sample) else "en"
-
-
 def _toc_entry(title: str, anchor: str, body: str) -> dict:
     """A top-level chapter plus its ### subsections, for the outline tree."""
     children = [
@@ -124,7 +115,7 @@ def generate_and_save_report(
         open_items = [oi.to_dict() for oi in req_set.open_items]
 
         template = get_template(state.standard)
-        lang = _detect_lang(requirements, req_set.project.summary)
+        lang = detect_document_language(req_set.project.summary, [str(r.get("statement") or "") for r in requirements])
         ctx = RenderContext(
             project_name=project_name,
             domain=domain,

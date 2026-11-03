@@ -24,7 +24,6 @@ export type SimulationStatus =
   | "preparing"
   | "ready"
   | "running"
-  | "paused"
   | "completed"
   | "stopped"
   | "failed";
@@ -165,7 +164,6 @@ export function updateConfig(
 export type RunStatus =
   | "starting"
   | "running"
-  | "paused"
   | "completed"
   | "stopped"
   | "failed";
@@ -181,6 +179,7 @@ export interface RunState {
   utterance_count: number;
   requirements: number;
   specified: number;
+  confirmed: number;
   end_reason: string | null;
   error: string | null;
   started_at: string | null;

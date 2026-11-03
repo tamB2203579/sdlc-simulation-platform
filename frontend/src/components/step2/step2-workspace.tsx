@@ -44,7 +44,7 @@ const errorMessage = (error: unknown, fallback: string) =>
 
 function statusToPhase(status: SimulationStatus): Phase {
   if (status === "failed") return "failed";
-  if (status === "ready" || status === "running" || status === "paused" || status === "completed" || status === "stopped")
+  if (status === "ready" || status === "running" || status === "completed" || status === "stopped")
     return "ready";
   return "preparing";
 }

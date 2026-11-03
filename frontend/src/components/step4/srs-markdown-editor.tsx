@@ -16,7 +16,7 @@
  * preview and the editor need them.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import {
   ArrowDown,
@@ -113,8 +113,10 @@ export function SrsMarkdownEditor({ sections, streamText, streaming }: SrsMarkdo
   const pendingScrollRef = useRef<PendingScroll | null>(null);
   const stuckRef = useRef(true);
 
-  draftRef.current = draft;
-  markdownRef.current = markdown;
+  useLayoutEffect(() => {
+    draftRef.current = draft;
+    markdownRef.current = markdown;
+  });
 
   const target = isLive ? streamText : draft;
   const dirty = editable && draft !== report.savedMarkdown;
@@ -133,9 +135,11 @@ export function SrsMarkdownEditor({ sections, streamText, streaming }: SrsMarkdo
   }, [markdown]);
 
   // Reading is the sensible default while the compiler owns the document.
-  useEffect(() => {
+  const [seenLive, setSeenLive] = useState(false);
+  if (isLive !== seenLive) {
+    setSeenLive(isLive);
     if (isLive) setViewMode("preview");
-  }, [isLive]);
+  }
 
   // Share typing with the other panes (agent, chat context); nothing is saved.
   useEffect(() => {
@@ -168,9 +172,11 @@ export function SrsMarkdownEditor({ sections, streamText, streaming }: SrsMarkdo
   }, [report.saveFailure, t]);
 
   // Taking the newer version ends the conflict without a save of ours.
-  useEffect(() => {
+  const [seenConflict, setSeenConflict] = useState(report.conflict);
+  if (report.conflict !== seenConflict) {
+    setSeenConflict(report.conflict);
     if (!report.conflict) setSaveStatus((current) => (current === "conflict" ? "idle" : current));
-  }, [report.conflict]);
+  }
 
   // Ctrl/Cmd+S is the keyboard form of the Save button.
   useEffect(() => {
@@ -210,6 +216,7 @@ export function SrsMarkdownEditor({ sections, streamText, streaming }: SrsMarkdo
       return () => cancelAnimationFrame(frame);
     }
     if (title) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- hands a one-shot outline click to CodeMirror.
       setJumpTo({ title, nonce: sectionRequest.nonce });
     }
     clearSectionRequest();
@@ -236,6 +243,7 @@ export function SrsMarkdownEditor({ sections, streamText, streaming }: SrsMarkdo
 
   useEffect(() => {
     if (!clauseRequest) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- a jump from the graph must show the preview before it scrolls.
     setViewMode("preview");
     pendingScrollRef.current = { type: "req", value: clauseRequest.reqId };
     // Re-run the scroll effect even when the view mode was already "preview".

@@ -9,7 +9,7 @@
  * users who prefer reduced motion always get the full text.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { nextRevealCut, revealBudget } from "@/lib/report/progressive-reveal";
 
@@ -41,8 +41,10 @@ export function useProgressiveText(target: string, live: boolean): ProgressiveTe
   const targetRef = useRef(target);
   const liveRef = useRef(live);
   const wasLiveRef = useRef(live);
-  targetRef.current = target;
-  liveRef.current = live;
+  useLayoutEffect(() => {
+    targetRef.current = target;
+    liveRef.current = live;
+  });
 
   useEffect(() => {
     const started = live && !wasLiveRef.current;

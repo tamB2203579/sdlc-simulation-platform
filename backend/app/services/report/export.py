@@ -27,7 +27,15 @@ _SLUG = re.compile(r"[^A-Za-z0-9]+")
 
 
 class ExportError(ValueError):
-    """A report/version cannot be exported (missing, or still compiling)."""
+    """A report, version or diagram to export does not exist."""
+
+
+class ExportNotReady(ExportError):
+    """The report is still compiling."""
+
+
+class ExportFormatError(ExportError):
+    """The requested export format is not supported."""
 
 
 class ExportUnavailable(RuntimeError):
@@ -51,7 +59,7 @@ def _load(report_id: str, version: Optional[int]) -> Tuple[Any, Dict[str, Any], 
     if state is None:
         raise ExportError("Report not found")
     if state.status == ReportStatus.GENERATING:
-        raise ExportError("The SRS is still being compiled")
+        raise ExportNotReady("The SRS is still being compiled")
 
     if version is not None and version != state.version:
         content = ReportManager.get_version_snapshot(report_id, version)
@@ -374,5 +382,5 @@ def export_report(
     if fmt == "drawio":
         return export_drawio(report_id, version, diagram_id)
     if fmt not in _EXPORTERS:
-        raise ExportError(f"Unsupported format: {fmt}")
+        raise ExportFormatError(f"Unsupported format: {fmt}")
     return _EXPORTERS[fmt](report_id, version)
