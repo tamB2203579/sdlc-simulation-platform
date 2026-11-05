@@ -82,6 +82,65 @@ def test_nasa_marks_requirements_as_shall_and_agile_as_stories():
     assert "**As**" in agile and "**I want**" in agile
 
 
+# ---- Section mapping (S4-01) ----
+
+def test_nasa_subsection_routes_by_kind_then_category():
+    from app.services.report.section_map import nasa_subsection
+    assert nasa_subsection({"kind": "functional"}) == "functional"
+    assert nasa_subsection({"kind": "interface"}) == "external_interface"
+    assert nasa_subsection({"kind": "data"}) == "data"
+    # Quality/constraint requirements are placed by their first recognised category.
+    assert nasa_subsection({"kind": "quality", "categories": ["security"]}) == "security"
+    assert nasa_subsection({"kind": "quality", "categories": ["privacy"]}) == "security"
+    assert nasa_subsection({"kind": "quality", "categories": ["performance"]}) == "quality"
+    assert nasa_subsection({"kind": "constraint", "categories": ["personnel"]}) == "personnel"
+    assert nasa_subsection({"kind": "constraint", "categories": ["compliance"]}) == "constraint"
+    # A forward-compatible category the model may gain later still lands in its subsection.
+    assert nasa_subsection({"kind": "constraint", "categories": ["training"]}) == "training"
+    # No category -> the generic quality / constraints subsection, never dropped.
+    assert nasa_subsection({"kind": "quality", "categories": []}) == "quality"
+    assert nasa_subsection({"kind": "constraint", "categories": ["mystery"]}) == "constraint"
+
+
+def test_ieee_subsection_routes():
+    from app.services.report.section_map import ieee_subsection
+    assert ieee_subsection({"kind": "functional"}) == "functional"
+    assert ieee_subsection({"kind": "interface"}) == "external_interface"
+    assert ieee_subsection({"kind": "quality", "categories": ["performance"]}) == "performance"
+    assert ieee_subsection({"kind": "quality", "categories": ["security"]}) == "attributes"
+    assert ieee_subsection({"kind": "constraint"}) == "constraint"
+
+
+def test_nasa_csci_has_all_18_numbered_subsections():
+    from app.services.report.section_map import NASA_CSCI
+    nasa = "\n".join(s.render(_ctx()) for s in get_template("nasa").sections())
+    assert len(NASA_CSCI) == 18
+    # Every §3.N subsection heading is present, in order.
+    for idx, (_key, en_title, _vi) in enumerate(NASA_CSCI, start=1):
+        assert f"### 3.{idx} {en_title}" in nasa
+
+
+def test_empty_subsection_is_marked_not_applicable():
+    # _ctx has only a functional and a category-less quality requirement, so Safety (§3.7) is empty.
+    nasa = "\n".join(s.render(_ctx()) for s in get_template("nasa").sections())
+    safety = nasa.split("### 3.7 Safety Requirements", 1)[1]
+    assert "Not applicable" in safety.split("###", 1)[0]
+
+
+def test_states_and_criticality_subsections_are_derived():
+    from app.services.report.templates.base import criticality_md, states_modes_md
+    rs = _req_set()
+    reqs = assign_srs_ids(rs, "COURTB")
+    reqs[0]["states_modes"] = ["Nominal", "Degraded"]
+    ctx = RenderContext(project_name="Court Booking", domain="COURTB", standard="nasa",
+                        project=rs.project.to_dict(), requirements=reqs, rtm=build_rtm(reqs),
+                        open_items=[], llm=None)
+    assert "Nominal" in states_modes_md(ctx) and "Degraded" in states_modes_md(ctx)
+    # Criticality groups the two requirements by their must/should priority.
+    crit = criticality_md(ctx)
+    assert "[SRS-COURTB-001]" in crit and "[SRS-COURTB-002]" in crit
+
+
 # ---- Generator (mocked normalizer, no LLM) ----
 
 class _FakeNormalizer:
