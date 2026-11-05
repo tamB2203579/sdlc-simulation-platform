@@ -46,7 +46,17 @@ import { useSrsSync } from "@/components/step4/srs-sync-context";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
-const DIAGRAM_TYPES: DiagramType[] = ["use_case", "architecture", "sequence"];
+const DIAGRAM_TYPES: DiagramType[] = [
+  "use_case",
+  "architecture",
+  "sequence",
+  "class",
+  "activity",
+  "state",
+  "component",
+  "deployment",
+  "er",
+];
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** A diagram's title, numbered when several diagrams share it. */

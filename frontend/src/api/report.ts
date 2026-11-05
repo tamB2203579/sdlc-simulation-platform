@@ -10,7 +10,16 @@ import { API_BASE_URL } from "@/lib/constants";
 
 export type ReportStandard = "nasa" | "ieee" | "agile";
 export type ReportStatus = "generating" | "completed" | "failed";
-export type DiagramType = "use_case" | "architecture" | "sequence";
+export type DiagramType =
+  | "use_case"
+  | "architecture"
+  | "sequence"
+  | "class"
+  | "activity"
+  | "state"
+  | "component"
+  | "deployment"
+  | "er";
 export type ExportFormat = "md" | "pdf" | "docx" | "drawio" | "zip";
 
 /** One entry of the SRS outline, derived from the document headings. */

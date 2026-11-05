@@ -545,7 +545,13 @@
    "type": {
     "use_case": "Use Case",
     "architecture": "Architecture",
-    "sequence": "Sequence"
+    "sequence": "Sequence",
+    "class": "Class",
+    "activity": "Activity",
+    "state": "State",
+    "component": "Component",
+    "deployment": "Deployment",
+    "er": "ER"
    },
    "mode": {
     "preview": "Preview",

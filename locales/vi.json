@@ -545,7 +545,13 @@
    "type": {
     "use_case": "Use Case",
     "architecture": "Kiến trúc",
-    "sequence": "Tuần tự"
+    "sequence": "Tuần tự",
+    "class": "Lớp",
+    "activity": "Hoạt động",
+    "state": "Trạng thái",
+    "component": "Thành phần",
+    "deployment": "Triển khai",
+    "er": "ER"
    },
    "mode": {
     "preview": "Xem",
