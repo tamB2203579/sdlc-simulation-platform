@@ -675,6 +675,37 @@ def test_generate_diagram_reports_an_llm_failure(report_dirs):
     assert ReportManager.get_diagrams(report_id) == []
 
 
+class _FakePlantumlLLM:
+    model = "fake-puml"
+
+    def chat_json(self, messages, json_schema=None, schema_name="", max_tokens=None):
+        return {"title": "Model", "mermaid": "@startuml\nclass A\n@enduml", "linked_req_ids": ["SRS-X-001"]}
+
+
+def test_every_diagram_type_has_a_spec():
+    from app.services.report.diagrams import DIAGRAM_TYPES, _SPEC
+    assert set(DIAGRAM_TYPES) == set(_SPEC)  # no type can be offered without authoring guidance
+
+
+@pytest.mark.parametrize("dtype", ["class", "activity", "state", "component", "deployment", "er"])
+def test_generate_software_design_diagram_types(report_dirs, dtype):
+    from app.services.report.diagrams import generate_diagram
+    rec = generate_diagram(_report_with_requirements(), dtype, llm_client=_FakePlantumlLLM())
+    assert rec["type"] == dtype and rec["format"] == "plantuml"
+    assert rec["mermaid"].startswith("@startuml")  # PlantUML source stored verbatim
+    assert rec["linked_req_ids"] == ["SRS-X-001"]
+
+
+def test_grounding_includes_data_for_structural_types():
+    from app.services.report.diagrams import _grounding
+    reqs = [{"req_id": "SRS-X-001", "kind": "data", "statement": "store bookings",
+             "data_entities": ["Booking", "Court"], "interfaces": [{"name": "PaymentAPI"}]}]
+    for dtype in ("class", "er", "component"):
+        grounding = _grounding(reqs, dtype)
+        assert "Booking" in grounding and "PaymentAPI" in grounding
+    assert "Booking" not in _grounding(reqs, "use_case")  # use-case view ignores structural data
+
+
 def _fake_gen_diagram(report_id, diagram_type, progress_callback=None, llm_client=None):
     rec = {"diagram_id": "diag_000000000000", "report_id": report_id, "type": diagram_type,
            "title": "T", "mermaid": "flowchart LR\n A-->B", "linked_req_ids": [],
