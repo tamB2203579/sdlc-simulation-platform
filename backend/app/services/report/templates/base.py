@@ -14,6 +14,7 @@ from dataclasses import dataclass
 import re
 from typing import Any, Callable, Dict, List
 
+from app.services.report.section_map import Subsection, distinct_states, group_by
 from app.utils.llm_client import LLMResponseError
 
 _SLUG_NON_WORD = re.compile(r"[^a-z0-9]+")
@@ -40,6 +41,10 @@ LABELS = {
         "verifCol": "Verification Method", "noneCat": "_No requirements in this category._",
         "noTrace": "_No requirements to trace._", "noVerify": "_No requirements to verify._",
         "noOpen": "_No open items._", "subject": "the system", "modal": "SHALL",
+        "notApplicable": "_Not applicable — no such requirement was raised (TBD)._",
+        "statesIntro": "The CSCI operates in the following states and modes:",
+        "noStates": "_No distinct states or modes were specified._",
+        "critIntro": "Requirement precedence and criticality, by level:",
         "groups": {
             "functional": "Functional Requirements", "interface": "Interface Requirements",
             "data": "Data Requirements", "quality": "Quality & Performance Requirements",
@@ -56,6 +61,10 @@ LABELS = {
         "verifCol": "Phương pháp kiểm chứng", "noneCat": "_Không có yêu cầu trong mục này._",
         "noTrace": "_Không có yêu cầu để truy vết._", "noVerify": "_Không có yêu cầu để kiểm chứng._",
         "noOpen": "_Không có hạng mục tồn đọng._", "subject": "hệ thống", "modal": "phải",
+        "notApplicable": "_Không áp dụng — không có yêu cầu thuộc mục này (TBD)._",
+        "statesIntro": "CSCI hoạt động trong các trạng thái và chế độ sau:",
+        "noStates": "_Không có trạng thái hay chế độ riêng biệt nào được xác định._",
+        "critIntro": "Thứ tự ưu tiên và mức quan trọng của yêu cầu, theo cấp:",
         "groups": {
             "functional": "Yêu cầu chức năng", "interface": "Yêu cầu giao diện",
             "data": "Yêu cầu dữ liệu", "quality": "Yêu cầu chất lượng & hiệu năng",
@@ -335,6 +344,64 @@ def render_requirement_group(
     if not requirements:
         return labels(lang)["noneCat"]
     return "\n\n".join(render_requirement(r, story=story, lang=lang) for r in requirements)
+
+
+def render_subsections(
+    ctx: RenderContext,
+    schema: List[Subsection],
+    classifier: Callable[[Dict[str, Any]], str],
+    *,
+    prefix: str = "",
+    story: bool = False,
+    special: Dict[str, Callable[["RenderContext"], str]] | None = None,
+) -> str:
+    """Render every subsection of a standard's schema in order, so mandated subsections always appear.
+
+    Each requirement bucket renders its requirements; a bucket with no requirements renders the
+    "not applicable" placeholder instead of being dropped. ``special`` supplies bodies for derived
+    subsections (states/modes, criticality) whose content is computed from the whole set rather than
+    bucketed. ``prefix`` numbers the subsections, e.g. prefix="3" gives "3.1 …", "3.2 …".
+    """
+    special = special or {}
+    buckets = group_by(ctx.requirements, classifier, schema)
+    lb = labels(ctx.lang)
+    out: List[str] = []
+    for idx, (key, en_title, vi_title) in enumerate(schema, start=1):
+        number = f"{prefix}.{idx} " if prefix else ""
+        title = vi_title if ctx.lang == "vi" else en_title
+        out.append(f"### {number}{title}")
+        if key in special:
+            out.append(special[key](ctx) or lb["notApplicable"])
+        else:
+            reqs = buckets.get(key) or []
+            out.append(render_requirement_group(reqs, story=story, lang=ctx.lang) if reqs else lb["notApplicable"])
+    return "\n\n".join(out)
+
+
+def states_modes_md(ctx: RenderContext) -> str:
+    """The distinct operational states and modes referenced by the requirements (NASA §3.1)."""
+    lb = labels(ctx.lang)
+    states = distinct_states(ctx.requirements)
+    if not states:
+        return lb["noStates"]
+    return lb["statesIntro"] + "\n" + "\n".join(f"- {s}" for s in states)
+
+
+def criticality_md(ctx: RenderContext) -> str:
+    """Requirement precedence and criticality grouped by level (NASA §3.18)."""
+    lb = labels(ctx.lang)
+    crit = _CRITICALITY.get(ctx.lang, _CRITICALITY["en"])
+    groups: Dict[str, List[str]] = {}
+    for r in ctx.requirements:
+        groups.setdefault(r.get("priority", "unknown"), []).append(r.get("req_id", "?"))
+    rows = [
+        f"- **{crit[level]}:** " + ", ".join(f"[{i}]" for i in groups[level])
+        for level in ("must", "should", "could", "unknown")
+        if groups.get(level)
+    ]
+    if not rows:
+        return lb["notApplicable"]
+    return lb["critIntro"] + "\n" + "\n".join(rows)
 
 
 def rtm_table(ctx: RenderContext) -> str:
