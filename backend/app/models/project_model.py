@@ -55,6 +55,10 @@ class Project:
     chunk_size: int = Config.DEFAULT_CHUNK_SIZE
     chunk_overlap: int = Config.DEFAULT_CHUNK_OVERLAP
 
+    # Pipeline run mode (S4-09): "auto" | "step" | "hybrid"; run_mode_log audits each manual continue.
+    run_mode: str = "step"
+    run_mode_log: List[Dict[str, Any]] = field(default_factory=list)
+
     error: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
@@ -78,6 +82,8 @@ class Project:
             "simulation_requirement": self.simulation_requirement,
             "chunk_size": self.chunk_size,
             "chunk_overlap": self.chunk_overlap,
+            "run_mode": self.run_mode,
+            "run_mode_log": self.run_mode_log,
             "error": self.error,
         }
 
@@ -107,6 +113,8 @@ class Project:
             simulation_requirement=data.get("simulation_requirement"),
             chunk_size=data.get("chunk_size", Config.DEFAULT_CHUNK_SIZE),
             chunk_overlap=data.get("chunk_overlap", Config.DEFAULT_CHUNK_OVERLAP),
+            run_mode=data.get("run_mode", "step"),
+            run_mode_log=data.get("run_mode_log", []),
             error=data.get("error"),
         )
 
