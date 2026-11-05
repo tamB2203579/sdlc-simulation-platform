@@ -22,6 +22,7 @@ import nh3
 from app.models.project_model import ProjectManager
 from app.models.report_model import ReportManager, ReportStatus
 from app.services.report.review import get_review_state
+from app.services.report.test_cases import test_cases_markdown
 from app.utils.logger import get_logger
 from app.utils.timestamps import utc_now_iso
 
@@ -49,6 +50,12 @@ def _signoff_banner(report_id: str, version: int) -> str:
 
 def _with_banner(banner: str, markdown: str) -> str:
     return f"{banner}\n\n{markdown}" if banner else markdown
+
+
+def _append_test_cases(report_id: str, markdown: str) -> str:
+    """Append the acceptance test-case table to a document body when a suite has been generated."""
+    table = test_cases_markdown(report_id)
+    return f"{markdown}\n\n{table}" if table else markdown
 
 
 class ExportError(ValueError):
@@ -121,7 +128,8 @@ def _full_markdown(content: Dict[str, Any], diagrams: List[Dict[str, Any]]) -> s
 def export_md(report_id: str, version: Optional[int] = None) -> ExportResult:
     state, content, diagrams, base = _load(report_id, version)
     banner = _signoff_banner(report_id, version or state.version)
-    data = _with_banner(banner, _full_markdown(content, diagrams)).encode("utf-8")
+    body = _append_test_cases(report_id, _full_markdown(content, diagrams))
+    data = _with_banner(banner, body).encode("utf-8")
     return ExportResult(data, f"{base}.md", "text/markdown; charset=utf-8")
 
 
@@ -211,6 +219,10 @@ def export_docx(report_id: str, version: Optional[int] = None) -> ExportResult:
     document.add_page_break()
 
     _markdown_to_docx(document, content.get("markdown_content", ""))
+
+    test_cases = test_cases_markdown(report_id)
+    if test_cases:
+        _markdown_to_docx(document, test_cases)
 
     # Diagrams: embed a PNG when one was saved, else note where to view it (DOCX has no SVG).
     if diagrams:
@@ -347,9 +359,8 @@ def _render_pdf(document: str) -> bytes:
 def export_pdf(report_id: str, version: Optional[int] = None) -> ExportResult:
     state, content, diagrams, base = _load(report_id, version)
     banner = _signoff_banner(report_id, version or state.version)
-    document = _markdown_to_html(
-        _with_banner(banner, content.get("markdown_content", "")), content.get("title", "SRS"), diagrams
-    )
+    body = _append_test_cases(report_id, content.get("markdown_content", ""))
+    document = _markdown_to_html(_with_banner(banner, body), content.get("title", "SRS"), diagrams)
     return ExportResult(_render_pdf(document), f"{base}.pdf", "application/pdf")
 
 
@@ -427,7 +438,7 @@ def export_zip(report_id: str, version: Optional[int] = None) -> ExportResult:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("srs.md", _with_banner(_signoff_banner(report_id, version or state.version),
-                                           _full_markdown(content, diagrams)))
+                                           _append_test_cases(report_id, _full_markdown(content, diagrams))))
         files.append("srs.md")
         zf.writestr("srs.docx", export_docx(report_id, version).data)
         files.append("srs.docx")
