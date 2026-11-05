@@ -221,6 +221,84 @@ def test_verify_endpoints(report_client):
     assert stored is not None and "metrics" in stored and "findings" in stored
 
 
+# ---- Review & sign-off (S4-03) ----
+
+def _clean_report() -> str:
+    """A completed one-requirement report with no verification errors, ready to approve."""
+    sim_id, project_id = _finished_simulation()
+    state = ReportManager.create_report(sim_id, project_id, None, "nasa")
+    state.status = ReportStatus.COMPLETED
+    ReportManager.save_state(state)
+    sections = "\n\n".join(f"## {i}. Chapter" for i in range(1, 9))
+    ReportManager.save_content(state.report_id, {
+        "report_id": state.report_id, "domain": "CLEAN", "standard": "nasa",
+        "markdown_content": sections + "\n\n#### [SRS-CLEAN-001] book\nThe system shall book a court.\n",
+        "requirements": [{"req_id": "SRS-CLEAN-001", "statement": "book a court", "thread_id": "T-1",
+                          "kind": "functional", "priority": "must", "verification_method": "test",
+                          "rationale": "players need it", "graph_node_ids": ["n1"], "source_rowids": [1],
+                          "acceptance_criteria": [{"given": "logged in", "when": "pick a slot", "then": "booked"}]}],
+        "rtm": [], "open_items": [], "generated_at": "2026-10-28T00:00:00Z",
+    })
+    return state.report_id
+
+
+def test_review_approval_gate(report_dirs):
+    import pytest as _pytest
+    from app.services.report.review import ReviewError, approve, get_review_state, set_requirement_review
+    from app.services.report.verify import run_verification
+    rid = _clean_report()
+    st = get_review_state(rid)
+    assert st["review_status"] == "draft" and st["total"] == 1 and st["counts"]["pending"] == 1
+
+    with _pytest.raises(ReviewError):  # no verification run yet
+        approve(rid, 1)
+    run_verification(rid, llm_client=None)
+    with _pytest.raises(ReviewError):  # requirement not approved yet
+        approve(rid, 1)
+
+    set_requirement_review(rid, "SRS-CLEAN-001", "approved", 1, comment="looks good")
+    out = approve(rid, 1)
+    assert out["review_status"] == "approved" and out["approved_version"] == 1
+
+
+def test_review_resets_when_statement_changes(report_dirs):
+    from app.services.report.review import approve, get_review_state, set_requirement_review
+    from app.services.report.verify import run_verification
+    rid = _clean_report()
+    run_verification(rid, llm_client=None)
+    set_requirement_review(rid, "SRS-CLEAN-001", "approved", 1)
+    assert approve(rid, 1)["review_status"] == "approved"
+
+    content = ReportManager.get_content(rid)
+    content["requirements"][0]["statement"] = "book two courts at once"
+    ReportManager.save_content(rid, content)
+
+    st = get_review_state(rid)
+    assert st["requirements"][0]["status"] == "pending"  # changed requirement goes back to pending
+    assert st["review_status"] != "approved"  # the sign-off no longer holds
+
+
+def test_export_shows_draft_then_approved_signoff(report_dirs):
+    from app.services.report.export import export_md
+    from app.services.report.review import approve, set_requirement_review
+    from app.services.report.verify import run_verification
+    rid = _clean_report()
+    assert "DRAFT" in export_md(rid).data.decode("utf-8")  # unapproved document is labelled a draft
+    run_verification(rid, llm_client=None)
+    set_requirement_review(rid, "SRS-CLEAN-001", "approved", 1)
+    approve(rid, 1)
+    text = export_md(rid).data.decode("utf-8")
+    assert "APPROVED SRS" in text and "signed off" in text
+
+
+def test_review_version_conflict(report_dirs):
+    from app.services.report.review import ReviewConflict, set_requirement_review
+    import pytest as _pytest
+    rid = _clean_report()
+    with _pytest.raises(ReviewConflict):
+        set_requirement_review(rid, "SRS-CLEAN-001", "approved", 99)
+
+
 # ---- Generator (mocked normalizer, no LLM) ----
 
 class _FakeNormalizer:
