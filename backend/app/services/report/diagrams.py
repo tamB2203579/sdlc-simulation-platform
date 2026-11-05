@@ -1,4 +1,5 @@
-"""Generate visual design models (Mermaid) from a compiled SRS: use-case, architecture, sequence.
+"""Generate visual design models from a compiled SRS: use-case, architecture, sequence, class, activity,
+state, component, deployment and ER diagrams.
 
 Each request adds a new diagram, since two requests may ask for different things, and is produced by the LLM, grounded strictly on the report's requirement records, and stored
 with the ``[SRS-...]`` ids it covers (``linked_req_ids``) so the report UI can cross-link diagrams and
@@ -19,11 +20,14 @@ from app.utils.timestamps import utc_now_iso
 
 logger = get_logger(__name__)
 
-DIAGRAM_TYPES = ("use_case", "architecture", "sequence")
+DIAGRAM_TYPES = (
+    "use_case", "architecture", "sequence",
+    "class", "activity", "state", "component", "deployment", "er",
+)
 
-# Mermaid dialect + authoring guidance per diagram type.
-# PlantUML renders proper UML use-case diagrams (stick-figure actors, ovals, system boundary);
-# Mermaid has no use-case diagram type, so the use_case view uses PlantUML and the others use Mermaid.
+# Authoring guidance per diagram type. use_case and the new UML views (class, activity, state, component,
+# deployment, ER) render as PlantUML; architecture and sequence stay Mermaid. The per-type `instruction`
+# strings are distilled from the PlantUML authoring guide at github.com/SpillwaveSolutions/plantuml (MIT).
 _SPEC: Dict[str, Dict[str, str]] = {
     "use_case": {
         "title": "Use Case Diagram",
@@ -75,6 +79,87 @@ _SPEC: Dict[str, Dict[str, str]] = {
             "key exception flows shown via 'alt'. Keep it to one coherent scenario."
         ),
     },
+    "class": {
+        "title": "Class Diagram",
+        "format": "plantuml",
+        "header": "@startuml",
+        "instruction": (
+            "Produce a UML class diagram in PlantUML of the main domain classes implied by the requirements.\n"
+            "- Declare classes with 'class Name { ... }'; list key attributes and methods with visibility "
+            "(+ public, - private, # protected, ~ package).\n"
+            "- Show relationships: inheritance 'A <|-- B', composition 'A *-- B', aggregation 'A o-- B', plain "
+            "association 'A -- B', dependency 'A ..> B'; add multiplicities (\"1\", \"*\") where the requirements "
+            "imply them.\n"
+            "- Derive classes from the data entities and functional requirements; do not invent fields not implied. "
+            "End with @enduml."
+        ),
+    },
+    "activity": {
+        "title": "Activity Diagram",
+        "format": "plantuml",
+        "header": "@startuml",
+        "instruction": (
+            "Produce a UML activity diagram in PlantUML for the main business workflow implied by the requirements.\n"
+            "- Use 'start' and 'stop'; actions as ':Do something;'.\n"
+            "- Decisions as 'if (condition?) then (yes) ... else (no) ... endif'; loops as 'repeat ... repeat while "
+            "(condition?)' or 'while (condition?) ... endwhile'.\n"
+            "- Model ONE coherent end-to-end flow (the primary functional requirement's main flow); keep it "
+            "readable. End with @enduml."
+        ),
+    },
+    "state": {
+        "title": "State Diagram",
+        "format": "plantuml",
+        "header": "@startuml",
+        "instruction": (
+            "Produce a UML state diagram in PlantUML for the lifecycle of the main stateful object implied by the "
+            "requirements.\n"
+            "- Use '[*]' for the start and end; transitions as 'StateA --> StateB : event()'.\n"
+            "- Optionally add entry/do/exit actions and composite states where the requirements imply them.\n"
+            "- Derive the states from the requirements' states/modes; model one object's lifecycle, kept readable. "
+            "End with @enduml."
+        ),
+    },
+    "component": {
+        "title": "Component Diagram",
+        "format": "plantuml",
+        "header": "@startuml",
+        "instruction": (
+            "Produce a UML component diagram in PlantUML of the system's major components and their dependencies.\n"
+            "- Components as '[Name]' or 'component \"Name\" as Alias'; interfaces as 'interface \"Name\" as X'; "
+            "group related components with 'package'.\n"
+            "- Connect with '-' for a wired interface and '..>' for a dependency, labelled with the interaction "
+            "(HTTP/REST, SQL, gRPC).\n"
+            "- Derive components from the requirements, their interfaces and data; include only what the "
+            "requirements imply. End with @enduml."
+        ),
+    },
+    "deployment": {
+        "title": "Deployment Diagram",
+        "format": "plantuml",
+        "header": "@startuml",
+        "instruction": (
+            "Produce a UML deployment diagram in PlantUML showing how the system is deployed onto nodes.\n"
+            "- Use 'node', 'database', 'cloud', and 'artifact'/'component' placed inside nodes.\n"
+            "- Connect nodes with '-->' labelled by protocol (HTTPS, JDBC, AMQP).\n"
+            "- Derive nodes and artifacts from the requirements' interfaces, external systems and data stores; do "
+            "not invent infrastructure the requirements do not imply. End with @enduml."
+        ),
+    },
+    "er": {
+        "title": "Entity-Relationship Diagram",
+        "format": "plantuml",
+        "header": "@startuml",
+        "instruction": (
+            "Produce an Entity-Relationship diagram in PlantUML for the data model implied by the requirements.\n"
+            "- Define entities with 'entity Name { *id : TYPE <<PK>> -- field : TYPE #other_id : TYPE <<FK>> }'; "
+            "mark primary keys with '*' and <<PK>>, foreign keys with '#' and <<FK>>, and put the '--' separator "
+            "between the keys and the other fields.\n"
+            "- Show relationships with crow's-foot cardinality, e.g. 'Customer ||--o{ Order' (one-to-many).\n"
+            "- Derive entities and attributes from the requirements' data entities; do not invent columns not "
+            "implied. End with @enduml."
+        ),
+    },
 }
 
 _MERMAID_RULES = (
@@ -93,12 +178,20 @@ _MERMAID_RULES = (
 _STARTUML_LINE = re.compile(r"^@startuml\b[^\n]*")
 _DIRECTION_LINE = re.compile(r"^[ \t]*(?:left to right|top to bottom) direction[ \t]*\n", re.MULTILINE)
 
-_PLANTUML_RULES = (
-    "Follow PlantUML syntax: the diagram starts with @startuml and ends with @enduml. Declare actors and "
-    "use cases with simple ASCII aliases (actor \"Patient\" as Patient; usecase \"Book Appointment\" as UC1). "
-    "Actors are declared OUTSIDE the rectangle; only use cases go inside it. Actor-to-use-case links use a "
-    "plain line '--' (no arrowhead); reserve '..>' for include/extend only. "
-    "Use only ASCII characters (plain hyphen '-'). Do not include skinparam or colors."
+# Baseline PlantUML rules shared by every PlantUML diagram type.
+_PLANTUML_BASE_RULES = (
+    "Follow PlantUML syntax: the diagram starts with @startuml and ends with @enduml. Use only ASCII "
+    "characters (plain hyphen '-'); do not include skinparam, colors or other styling. Give any name "
+    "containing spaces a simple ASCII alias (e.g. component \"Order Service\" as OrderSvc). Include only "
+    "elements the requirements imply."
+)
+
+# Extra, use-case-specific rules layered on top of the baseline.
+_PLANTUML_USECASE_RULES = (
+    _PLANTUML_BASE_RULES + "\n"
+    "Declare actors and use cases with simple ASCII aliases (actor \"Patient\" as Patient; usecase "
+    "\"Book Appointment\" as UC1). Actors are declared OUTSIDE the rectangle; only use cases go inside it. "
+    "Actor-to-use-case links use a plain line '--' (no arrowhead); reserve '..>' for include/extend only."
 )
 
 
@@ -131,6 +224,14 @@ def _diagram_schema(req_ids: List[str]) -> Dict[str, Any]:
     }
 
 
+# Structural views draw on interfaces + data entities; behavioural views draw on flow/states.
+_STRUCTURAL_TYPES = {"architecture", "sequence", "class", "component", "deployment", "er"}
+_FLOW_TYPES = {"sequence", "activity"}
+_STATE_TYPES = {"state", "activity"}
+# Views that depict the whole system, so their default coverage is every requirement.
+_SYSTEM_WIDE_TYPES = {"architecture", "class", "component", "deployment", "er"}
+
+
 def _grounding(requirements: List[Dict[str, Any]], diagram_type: str) -> str:
     """Compact, grounded description of the requirements for the LLM to draw from."""
     lines: List[str] = []
@@ -138,20 +239,22 @@ def _grounding(requirements: List[Dict[str, Any]], diagram_type: str) -> str:
         bits = [f"{r['req_id']} ({r.get('kind')}): {r.get('statement', '')}"]
         if r.get("actors"):
             bits.append(f"actors={', '.join(r['actors'])}")
-        if diagram_type != "use_case":
+        if diagram_type in _STRUCTURAL_TYPES:
             if r.get("interfaces"):
                 bits.append("interfaces=" + ", ".join(i.get("name", "") for i in r["interfaces"]))
             if r.get("data_entities"):
                 bits.append(f"data={', '.join(r['data_entities'])}")
-        if diagram_type == "sequence" and r.get("main_flow"):
+        if diagram_type in _STATE_TYPES and r.get("states_modes"):
+            bits.append("states=" + ", ".join(r["states_modes"]))
+        if diagram_type in _FLOW_TYPES and r.get("main_flow"):
             bits.append("flow=" + " -> ".join(r["main_flow"]))
         lines.append("- " + " | ".join(bits))
     return "\n".join(lines) or "No requirements available."
 
 
 def _fallback_linked_ids(requirements: List[Dict[str, Any]], diagram_type: str) -> List[str]:
-    """Default coverage when the model gives none: functional ids (use-case/sequence) else all."""
-    if diagram_type == "architecture":
+    """Default coverage when the model gives none: every requirement for system-wide views, else functional."""
+    if diagram_type in _SYSTEM_WIDE_TYPES:
         return [r["req_id"] for r in requirements]
     functional = [r["req_id"] for r in requirements if r.get("kind") == "functional"]
     return functional or [r["req_id"] for r in requirements]
@@ -199,7 +302,12 @@ def generate_diagram(
     fmt = spec["format"]
     llm = llm_client or LLMClient()
 
-    rules = _PLANTUML_RULES if fmt == "plantuml" else _MERMAID_RULES
+    if fmt != "plantuml":
+        rules = _MERMAID_RULES
+    elif diagram_type == "use_case":
+        rules = _PLANTUML_USECASE_RULES
+    else:
+        rules = _PLANTUML_BASE_RULES
     system = (
         f"You are a software design modeler. Output ONE valid {fmt.upper()} diagram grounded only in the given "
         "requirements; do not invent components, actors or systems not implied by them. "
