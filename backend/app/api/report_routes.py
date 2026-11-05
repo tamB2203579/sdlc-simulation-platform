@@ -13,6 +13,7 @@ from app.models.task_model import task_manager, TaskStatus
 from app.services.report.diagrams import DIAGRAM_TYPES, diagram_patch_error, generate_and_save_diagram
 from app.services.report.export import ExportError, ExportFormatError, ExportNotReady, ExportUnavailable, export_report
 from app.services.report.generator import generate_and_save_report
+from app.services.report.verify import load_verification, run_verification
 from app.services.report.versions import (
     ReportNotEditable,
     ReportNotFound,
@@ -260,6 +261,54 @@ def update_diagram(report_id: str, diagram_id: str):
         target["updated_at"] = utc_now_iso()
         ReportManager.save_diagrams(report_id, diagrams)
     return jsonify({"success": True, "data": target})
+
+
+def _verify_task(report_id: str, task_id: str) -> None:
+    """Background SRS verification; surfaces failures to the task."""
+    try:
+        task_manager.update(task_id, status=TaskStatus.PROCESSING, message="Verifying SRS...", progress=20)
+        result = run_verification(report_id)
+        task_manager.complete(task_id, result={"report_id": report_id, "version": result["version"]},
+                              message="Verification complete.")
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Verification task failed for %s", report_id)
+        task_manager.fail(task_id, error=str(exc), message=f"Verification failed: {exc}")
+
+
+@report_bp.post("/<report_id>/verify")
+def verify_report(report_id: str):
+    """Start async verification of the report's current version (quality checklist + metrics)."""
+    if not ReportManager.is_valid_report_id(report_id):
+        return jsonify({"success": False, "error": "Invalid report ID"}), 404
+    state = ReportManager.get_state(report_id)
+    if state is None:
+        return jsonify({"success": False, "error": "Report not found"}), 404
+    if state.status == ReportStatus.GENERATING:
+        return jsonify({"success": False, "error": "The SRS is still being compiled"}), 409
+
+    task = task_manager.create("report_verify")
+    threading.Thread(target=_verify_task, args=(report_id, task.task_id), daemon=True).start()
+    return jsonify({"success": True, "data": {"task_id": task.task_id, "version": state.version}}), 202
+
+
+@report_bp.post("/<report_id>/verify/status")
+def verify_status(report_id: str):
+    """Poll a verification task."""
+    data = json_object_body()
+    task = task_manager.get(str(data.get("task_id") or ""))
+    if task is None:
+        return jsonify({"success": False, "error": "Task not found"}), 404
+    return jsonify({"success": True, "data": task.to_dict()})
+
+
+@report_bp.get("/<report_id>/verify")
+def get_verification(report_id: str):
+    """The latest verification result for the current version (never runs the LLM); null if none yet."""
+    if not ReportManager.is_valid_report_id(report_id):
+        return jsonify({"success": False, "error": "Invalid report ID"}), 404
+    if ReportManager.get_state(report_id) is None:
+        return jsonify({"success": False, "error": "Report not found"}), 404
+    return jsonify({"success": True, "data": load_verification(report_id)})
 
 
 @report_bp.get("/<report_id>/export")
