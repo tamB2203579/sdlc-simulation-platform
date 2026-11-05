@@ -141,6 +141,86 @@ def test_states_and_criticality_subsections_are_derived():
     assert "[SRS-COURTB-001]" in crit and "[SRS-COURTB-002]" in crit
 
 
+# ---- Requirements sync + verify (S4-02) ----
+
+def test_sync_drops_deleted_keeps_attrs_and_adds_new():
+    from app.services.report.requirements_sync import sync_requirements
+    prior = [
+        {"req_id": "SRS-X-001", "statement": "old wording", "kind": "quality", "priority": "must",
+         "graph_node_ids": ["n1"]},
+        {"req_id": "SRS-X-002", "statement": "to be deleted", "kind": "functional"},
+    ]
+    md = (
+        "#### [SRS-X-001] title\nThe system **SHALL** do the new thing.\n"
+        "- **Priority:** Critical\n\n"
+        "#### a brand new requirement\nThe system must send a receipt by email.\n"
+    )
+    out = sync_requirements(md, prior, "X")
+    ids = [r["req_id"] for r in out]
+    assert "SRS-X-001" in ids and "SRS-X-002" not in ids  # kept vs deleted
+    kept = next(r for r in out if r["req_id"] == "SRS-X-001")
+    assert kept["kind"] == "quality" and kept["graph_node_ids"] == ["n1"]  # structured attrs carried over
+    assert kept["statement"] == "do the new thing."  # statement refreshed, lead-in + bold stripped
+    added = [r for r in out if r["req_id"] not in ("SRS-X-001", "SRS-X-002")]
+    assert len(added) == 1 and added[0]["req_id"] == "SRS-X-003"  # fresh next id, never reused
+
+
+def test_verify_checklist_flags_requirement_defects():
+    from app.services.report.verify import _duplicate_findings, _requirement_findings
+    reqs = [
+        {"req_id": "R1", "statement": "store the booking", "priority": "must",
+         "graph_node_ids": ["n1"], "rationale": "needed", "verification_method": "test",
+         "acceptance_criteria": [{"given": "g", "when": "w", "then": "it is stored"}]},
+        {"req_id": "R2", "statement": "the page shall be fast and user-friendly", "priority": "should",
+         "source_rowids": [1], "verification_method": "test",
+         "acceptance_criteria": [{"given": "g", "when": "w", "then": "ok"}]},
+        {"req_id": "R3", "statement": "log in; the system shall also export reports", "priority": "must",
+         "graph_node_ids": ["n2"], "rationale": "x", "verification_method": "test",
+         "acceptance_criteria": [{"given": "g", "when": "w", "then": "done"}]},
+        {"req_id": "R4", "statement": "do a thing", "priority": "must"},
+    ]
+    codes = {(f["req_id"], f["code"]) for f in _requirement_findings(reqs)}
+    assert ("R1", "missing_traceability") not in codes  # clean requirement has no findings
+    assert ("R2", "ambiguous") in codes
+    assert ("R3", "compound") in codes
+    assert ("R4", "missing_traceability") in codes and ("R4", "untestable") in codes
+    # Without embeddings, near-identical statements still surface as possible duplicates (no LLM).
+    dup = _duplicate_findings(
+        [{"req_id": "A", "statement": "the system shall store the booking record"},
+         {"req_id": "B", "statement": "the system shall store the booking record now"}],
+        llm=None,
+    )
+    assert any(f["code"] == "possible_duplicate" for f in dup)
+
+
+def test_run_and_load_verification_persists_per_version(report_dirs):
+    from app.services.report.verify import load_verification, run_verification
+    rid = _completed_report_with_content()  # one untraced, un-rationaled, untestable requirement
+    assert load_verification(rid) is None  # nothing stored before the first run
+    result = run_verification(rid, llm_client=None)
+    assert result["version"] == 1
+    assert result["metrics"]["requirements_total"] == 1
+    assert {f["code"] for f in result["findings"]} >= {"missing_traceability"}
+    assert load_verification(rid) == result  # persisted for the current version
+
+
+def test_verify_endpoints(report_client):
+    rid = _completed_report_with_content()
+    assert report_client.get(f"/api/report/{rid}/verify").get_json()["data"] is None  # not run yet
+    started = report_client.post(f"/api/report/{rid}/verify")
+    assert started.status_code == 202
+    task_id = started.get_json()["data"]["task_id"]
+    deadline = time.time() + 5.0
+    while time.time() < deadline:
+        task = report_client.post(f"/api/report/{rid}/verify/status", json={"task_id": task_id}).get_json()["data"]
+        if task["status"] in ("completed", "failed"):
+            break
+        time.sleep(0.05)
+    assert task["status"] == "completed"
+    stored = report_client.get(f"/api/report/{rid}/verify").get_json()["data"]
+    assert stored is not None and "metrics" in stored and "findings" in stored
+
+
 # ---- Generator (mocked normalizer, no LLM) ----
 
 class _FakeNormalizer:
