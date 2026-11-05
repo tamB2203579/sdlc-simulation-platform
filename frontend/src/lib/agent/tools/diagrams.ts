@@ -40,9 +40,23 @@ export function generateDiagramTool(context: AgentContext) {
       "Generate a design diagram from the compiled SRS requirements and save it to the Design Models panel, " +
       "keeping the existing diagrams. Types: use_case (PlantUML actors and use cases), " +
       "architecture (Mermaid components, external systems, data stores), sequence (Mermaid main functional " +
-      "flow). Only call it when the user asks for a diagram; it takes up to a minute.",
+      "flow), class (PlantUML domain classes), activity (PlantUML workflow), state (PlantUML object " +
+      "lifecycle), component (PlantUML components and dependencies), deployment (PlantUML nodes and " +
+      "artifacts), er (PlantUML data model). Only call it when the user asks for a diagram; it takes up to a minute.",
     inputSchema: z.object({
-      type: z.enum(["use_case", "architecture", "sequence"]).describe("Which diagram to generate."),
+      type: z
+        .enum([
+          "use_case",
+          "architecture",
+          "sequence",
+          "class",
+          "activity",
+          "state",
+          "component",
+          "deployment",
+          "er",
+        ])
+        .describe("Which diagram to generate."),
     }),
     execute: async ({ type }, options) => {
       const signal = options?.abortSignal;
