@@ -33,6 +33,8 @@ class Config:
     LLM_API_KEY = os.environ.get('LLM_API_KEY')
     LLM_BASE_URL = os.environ.get('LLM_BASE_URL', 'https://api.openai.com/v1')
     LLM_MODEL_NAME = os.environ.get('LLM_MODEL_NAME', 'gpt-4o-mini')
+    # Embedding model (same gateway/base URL as the chat model); used for requirement de-duplication.
+    LLM_EMBEDDING_MODEL = os.environ.get('LLM_EMBEDDING_MODEL', 'text-embedding-3-small')
 
     # Zep memory settings
     ZEP_API_KEY = os.environ.get('ZEP_API_KEY')
