@@ -13,6 +13,14 @@ from app.models.task_model import task_manager, TaskStatus
 from app.services.report.diagrams import DIAGRAM_TYPES, diagram_patch_error, generate_and_save_diagram
 from app.services.report.export import ExportError, ExportFormatError, ExportNotReady, ExportUnavailable, export_report
 from app.services.report.generator import generate_and_save_report
+from app.services.report.review import (
+    ReviewConflict,
+    ReviewError,
+    approve,
+    get_review_state,
+    set_requirement_review,
+    submit_for_review,
+)
 from app.services.report.verify import load_verification, run_verification
 from app.services.report.versions import (
     ReportNotEditable,
@@ -309,6 +317,72 @@ def get_verification(report_id: str):
     if ReportManager.get_state(report_id) is None:
         return jsonify({"success": False, "error": "Report not found"}), 404
     return jsonify({"success": True, "data": load_verification(report_id)})
+
+
+def _review_error(exc: Exception) -> Any:
+    """Map a review exception to its HTTP response."""
+    if isinstance(exc, ReviewConflict):
+        return jsonify({"success": False, "error": str(exc), "data": {"current_version": exc.current_version}}), 409
+    return jsonify({"success": False, "error": str(exc)}), 409
+
+
+@report_bp.get("/<report_id>/reviews")
+def report_reviews(report_id: str):
+    """Per-requirement review status + comments and the report's overall review status."""
+    if not ReportManager.is_valid_report_id(report_id):
+        return jsonify({"success": False, "error": "Invalid report ID"}), 404
+    if ReportManager.get_state(report_id) is None:
+        return jsonify({"success": False, "error": "Report not found"}), 404
+    return jsonify({"success": True, "data": get_review_state(report_id)})
+
+
+@report_bp.put("/<report_id>/requirements/<req_id>/review")
+def review_requirement(report_id: str, req_id: str):
+    """Set one requirement's review status (pending/approved/rejected/needs_change) and optional comment."""
+    if not ReportManager.is_valid_report_id(report_id):
+        return jsonify({"success": False, "error": "Invalid report ID"}), 404
+    data = json_object_body()
+    base_version = data.get("base_version")
+    if not isinstance(base_version, int) or isinstance(base_version, bool):
+        return jsonify({"success": False, "error": "base_version must be an integer"}), 400
+    try:
+        result = set_requirement_review(
+            report_id, req_id, str(data.get("status") or ""), base_version,
+            comment=data.get("comment"), author=data.get("author"),
+        )
+    except ReviewConflict as exc:
+        return _review_error(exc)
+    except ReviewError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    return jsonify({"success": True, "data": result})
+
+
+@report_bp.post("/<report_id>/submit-review")
+def submit_review(report_id: str):
+    """Move the report from draft into review."""
+    if not ReportManager.is_valid_report_id(report_id):
+        return jsonify({"success": False, "error": "Invalid report ID"}), 404
+    if ReportManager.get_state(report_id) is None:
+        return jsonify({"success": False, "error": "Report not found"}), 404
+    return jsonify({"success": True, "data": submit_for_review(report_id)})
+
+
+@report_bp.post("/<report_id>/approve")
+def approve_report(report_id: str):
+    """Sign the SRS off (requires every requirement approved and a clean verification of this version)."""
+    if not ReportManager.is_valid_report_id(report_id):
+        return jsonify({"success": False, "error": "Invalid report ID"}), 404
+    data = json_object_body()
+    base_version = data.get("base_version")
+    if not isinstance(base_version, int) or isinstance(base_version, bool):
+        return jsonify({"success": False, "error": "base_version must be an integer"}), 400
+    try:
+        result = approve(report_id, base_version, approver=data.get("approver"))
+    except ReviewConflict as exc:
+        return _review_error(exc)
+    except ReviewError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 409
+    return jsonify({"success": True, "data": result})
 
 
 @report_bp.get("/<report_id>/export")
