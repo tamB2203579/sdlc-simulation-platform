@@ -27,6 +27,9 @@ dependencies = [
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
+# Only collect the test suite, so application modules named like test_*.py (e.g. report test-case
+# generation) are never mistaken for tests.
+testpaths = ["tests"]
 filterwarnings = [
     "ignore::DeprecationWarning:zep_cloud.*",
     "ignore:invalid escape sequence.*:DeprecationWarning",
