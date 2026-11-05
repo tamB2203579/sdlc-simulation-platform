@@ -21,12 +21,34 @@ import nh3
 
 from app.models.project_model import ProjectManager
 from app.models.report_model import ReportManager, ReportStatus
+from app.services.report.review import get_review_state
 from app.utils.logger import get_logger
 from app.utils.timestamps import utc_now_iso
 
 logger = get_logger(__name__)
 
 _SLUG = re.compile(r"[^A-Za-z0-9]+")
+
+
+def _signoff_banner(report_id: str, version: int) -> str:
+    """A draft label, or an approval sign-off line when the exported version is the one signed off.
+
+    Export must never fail on review state, so any problem reading it yields no banner.
+    """
+    try:
+        review = get_review_state(report_id)
+    except Exception:  # noqa: BLE001 - review state is advisory for an export
+        return ""
+    if review.get("review_status") == "approved" and review.get("approved_version") == version:
+        return (
+            f"> **APPROVED SRS** — signed off by {review.get('approved_by') or 'reviewer'} "
+            f"on {(review.get('approved_at') or '')[:10]} (version {version})."
+        )
+    return "> **DRAFT** — this SRS has not been approved."
+
+
+def _with_banner(banner: str, markdown: str) -> str:
+    return f"{banner}\n\n{markdown}" if banner else markdown
 
 
 class ExportError(ValueError):
@@ -97,8 +119,9 @@ def _full_markdown(content: Dict[str, Any], diagrams: List[Dict[str, Any]]) -> s
 
 
 def export_md(report_id: str, version: Optional[int] = None) -> ExportResult:
-    _, content, diagrams, base = _load(report_id, version)
-    data = _full_markdown(content, diagrams).encode("utf-8")
+    state, content, diagrams, base = _load(report_id, version)
+    banner = _signoff_banner(report_id, version or state.version)
+    data = _with_banner(banner, _full_markdown(content, diagrams)).encode("utf-8")
     return ExportResult(data, f"{base}.md", "text/markdown; charset=utf-8")
 
 
@@ -180,6 +203,11 @@ def export_docx(report_id: str, version: Optional[int] = None) -> ExportResult:
         f"Standard: {state.standard.upper()}  ·  Version {version or state.version}  ·  {utc_now_iso()[:10]}"
     )
     run.font.size = Pt(11)
+    banner = _signoff_banner(report_id, version or state.version)
+    if banner:
+        status_p = document.add_paragraph()
+        status_p.alignment = 1
+        status_p.add_run(re.sub(r"[>*]", "", banner).strip()).font.size = Pt(11)
     document.add_page_break()
 
     _markdown_to_docx(document, content.get("markdown_content", ""))
@@ -317,8 +345,11 @@ def _render_pdf(document: str) -> bytes:
 
 
 def export_pdf(report_id: str, version: Optional[int] = None) -> ExportResult:
-    _, content, diagrams, base = _load(report_id, version)
-    document = _markdown_to_html(content.get("markdown_content", ""), content.get("title", "SRS"), diagrams)
+    state, content, diagrams, base = _load(report_id, version)
+    banner = _signoff_banner(report_id, version or state.version)
+    document = _markdown_to_html(
+        _with_banner(banner, content.get("markdown_content", "")), content.get("title", "SRS"), diagrams
+    )
     return ExportResult(_render_pdf(document), f"{base}.pdf", "application/pdf")
 
 
@@ -395,7 +426,8 @@ def export_zip(report_id: str, version: Optional[int] = None) -> ExportResult:
     files: List[str] = []
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("srs.md", _full_markdown(content, diagrams))
+        zf.writestr("srs.md", _with_banner(_signoff_banner(report_id, version or state.version),
+                                           _full_markdown(content, diagrams)))
         files.append("srs.md")
         zf.writestr("srs.docx", export_docx(report_id, version).data)
         files.append("srs.docx")
