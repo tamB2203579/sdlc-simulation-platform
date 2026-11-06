@@ -7,6 +7,7 @@ from flask_cors import CORS
 from werkzeug.exceptions import HTTPException
 
 from app.config import Config
+from app.swagger import init_swagger
 from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -25,6 +26,7 @@ def create_app(config_object: type[Config] = Config) -> Flask:
 
     _register_blueprints(app)
     _register_error_handlers(app)
+    init_swagger(app)
 
     @app.get("/api/health")
     def health():  # type: ignore[unused-ignore]
