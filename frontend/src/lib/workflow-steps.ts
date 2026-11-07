@@ -35,7 +35,7 @@ export const WORKFLOW_STEPS: readonly WorkflowStep[] = [
   },
   {
     order: "05",
-    title: "Interaction",
-    description: "Chat with simulated personas & converse with ReportAgent",
+    title: "Review & Baseline Sign-off",
+    description: "Review each requirement with its evidence, then baseline the SRS",
   },
 ];

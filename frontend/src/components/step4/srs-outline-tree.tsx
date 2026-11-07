@@ -20,6 +20,7 @@ export function SrsOutlineTree({
   activeAnchor,
   generating = false,
   onSelect,
+  renderBadge,
   className,
 }: SrsOutlineTreeProps) {
   const { t } = useT();
@@ -60,7 +61,9 @@ export function SrsOutlineTree({
                   <span className="min-w-0 flex-1 truncate">{section.title}</span>
                   {isWriting ? (
                     <Loader2 className="mt-0.5 size-3 shrink-0 animate-spin text-primary" aria-hidden />
-                  ) : null}
+                  ) : (
+                    renderBadge?.(section)
+                  )}
                 </button>
 
                 {section.children?.length ? (

@@ -5,7 +5,7 @@
  * then `getReportRealtime` is polled for progress and the document so far.
  */
 
-import { apiData } from "@/api/client";
+import { apiData, apiFetch } from "@/api/client";
 import { API_BASE_URL } from "@/lib/constants";
 
 export type ReportStandard = "nasa" | "ieee" | "agile";
@@ -261,4 +261,96 @@ export function exportUrl(
   if (opts.version) params.set("version", String(opts.version));
   if (opts.diagramId) params.set("diagram_id", opts.diagramId);
   return `${API_BASE_URL}/api/report/${reportId}/export?${params.toString()}`;
+}
+
+// --- Review & sign-off (step 5) -------------------------------------------
+
+export type RequirementReviewStatus = "pending" | "approved" | "rejected" | "needs_change";
+export type ReportReviewStatus = "draft" | "in_review" | "approved";
+
+export interface ReviewComment {
+  text: string;
+  author: string;
+  at: string;
+}
+
+export interface RequirementReview {
+  req_id: string;
+  statement?: string;
+  status: RequirementReviewStatus;
+  comments: ReviewComment[];
+}
+
+/** Review state reconciled against the current requirements. */
+export interface ReviewState {
+  review_status: ReportReviewStatus;
+  submitted_at: string | null;
+  approved_at: string | null;
+  approved_version: number | null;
+  approved_by: string | null;
+  total: number;
+  counts: Record<RequirementReviewStatus, number>;
+  requirements: RequirementReview[];
+}
+
+export interface VerificationFinding {
+  code: string;
+  severity: "error" | "warning" | string;
+  message: string;
+  req_id?: string | null;
+}
+
+export interface Verification {
+  version: number;
+  metrics: { error_count?: number; [key: string]: unknown };
+  findings: VerificationFinding[];
+  generated_at?: string;
+}
+
+export function getReviews(reportId: string): Promise<ReviewState> {
+  return apiData<ReviewState>(`/api/report/${reportId}/reviews`);
+}
+
+/** Set one requirement's status; `baseVersion` stale → 409 with `current_version`. */
+export function reviewRequirement(
+  reportId: string,
+  reqId: string,
+  status: RequirementReviewStatus,
+  baseVersion: number,
+  comment?: string,
+): Promise<ReviewState> {
+  return apiData<ReviewState>(`/api/report/${reportId}/requirements/${reqId}/review`, {
+    method: "PUT",
+    json: { status, base_version: baseVersion, ...(comment ? { comment } : {}) },
+  });
+}
+
+export function submitReview(reportId: string): Promise<ReviewState> {
+  return apiData<ReviewState>(`/api/report/${reportId}/submit-review`, { method: "POST" });
+}
+
+/** Baseline the SRS: every requirement approved and a clean verification of this version. */
+export function approveReport(reportId: string, baseVersion: number): Promise<ReviewState> {
+  return apiData<ReviewState>(`/api/report/${reportId}/approve`, {
+    method: "POST",
+    json: { base_version: baseVersion },
+  });
+}
+
+export function startVerification(reportId: string): Promise<{ task_id: string }> {
+  return apiData(`/api/report/${reportId}/verify`, { method: "POST" });
+}
+
+export function verificationStatus(reportId: string, taskId: string): Promise<DiagramTask> {
+  return apiData<DiagramTask>(`/api/report/${reportId}/verify/status`, {
+    method: "POST",
+    json: { task_id: taskId },
+  });
+}
+
+/** Stored verification of the current version, or null when never run. */
+export function getVerification(reportId: string): Promise<Verification | null> {
+  return apiFetch<{ data?: Verification | null }>(`/api/report/${reportId}/verify`).then(
+    (body) => body.data ?? null,
+  );
 }

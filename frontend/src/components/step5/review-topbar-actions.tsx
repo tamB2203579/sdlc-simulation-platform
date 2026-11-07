@@ -1,0 +1,261 @@
+"use client";
+
+/**
+ * Header controls of the review step: approval progress, verification of the
+ * current version, submit for review and Baseline & Lock. Baseline is only
+ * offered once the backend would accept it (every requirement approved and a
+ * clean verification of this version); the backend checks again on approve.
+ */
+
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { ChevronDown, Loader2, Lock, ShieldCheck, Send, TriangleAlert } from "lucide-react";
+import { toast } from "sonner";
+
+import {
+  approveReport,
+  getVerification,
+  startVerification,
+  submitReview,
+  verificationStatus,
+  type ReviewState,
+  type Verification,
+} from "@/api/report";
+import { Button } from "@/components/ui/button";
+import { Progress } from "@/components/ui/progress";
+import { useT } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
+
+const POLL_MS = 1500;
+
+interface ReviewTopbarActionsProps {
+  reportId: string;
+  version: number;
+  reviews: ReviewState;
+  verification: Verification | null;
+  locked: boolean;
+  onReviews: (state: ReviewState) => void;
+  onVerification: (result: Verification | null) => void;
+  /** Called with the backend error when an action failed (409s reload the document). */
+  onError: (error: unknown) => void;
+  /** Jump to a requirement from the verification error list. */
+  onOpenFinding: (reqId: string) => void;
+}
+
+export function ReviewTopbarActions({
+  reportId,
+  version,
+  reviews,
+  verification,
+  locked,
+  onReviews,
+  onVerification,
+  onError,
+  onOpenFinding,
+}: ReviewTopbarActionsProps) {
+  const { t } = useT();
+  const [verifying, setVerifying] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [errorsOpen, setErrorsOpen] = useState(false);
+  const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => {
+    if (pollRef.current) clearTimeout(pollRef.current);
+  }, []);
+
+  const approved = reviews.counts.approved ?? 0;
+  const verified = verification?.version === version;
+  const errorCount = verified ? Number(verification?.metrics.error_count ?? 0) : 0;
+  const canBaseline =
+    !locked && reviews.total > 0 && approved === reviews.total && verified && errorCount === 0;
+
+  const runVerification = async () => {
+    setVerifying(true);
+    try {
+      const { task_id } = await startVerification(reportId);
+      const poll = async () => {
+        try {
+          const task = await verificationStatus(reportId, task_id);
+          if (task.status === "completed") {
+            onVerification(await getVerification(reportId));
+            setVerifying(false);
+          } else if (task.status === "failed") {
+            toast.error(task.error || t("step5.verify.failed"));
+            setVerifying(false);
+          } else {
+            pollRef.current = setTimeout(poll, POLL_MS);
+          }
+        } catch (error) {
+          setVerifying(false);
+          onError(error);
+        }
+      };
+      void poll();
+    } catch (error) {
+      setVerifying(false);
+      onError(error);
+    }
+  };
+
+  const run = async (action: () => Promise<ReviewState>, success?: string) => {
+    setPending(true);
+    try {
+      onReviews(await action());
+      if (success) toast.success(success);
+      return true;
+    } catch (error) {
+      onError(error);
+      return false;
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const verifyLabel = !verification
+    ? t("step5.verify.none")
+    : !verified
+      ? t("step5.verify.stale", { version: verification.version })
+      : errorCount > 0
+        ? t("step5.verify.errors", { count: errorCount })
+        : t("step5.verify.clean");
+
+  return (
+    <div className="flex min-w-0 items-center gap-3">
+      <div className="hidden w-40 lg:block">
+        <p className="mb-1 font-mono text-[10px] text-muted-foreground">
+          {t("step5.progress", { approved, total: reviews.total })}
+        </p>
+        <Progress value={reviews.total ? (approved / reviews.total) * 100 : 0} aria-label={t("step5.progressAria")} />
+      </div>
+
+      {verified && errorCount > 0 ? (
+        <div className="relative hidden md:block">
+          <button
+            type="button"
+            aria-expanded={errorsOpen}
+            onClick={() => setErrorsOpen((open) => !open)}
+            className="inline-flex items-center gap-1 rounded-md border border-destructive/30 bg-destructive/5 px-2 py-1 font-mono text-[10px] font-medium text-destructive transition-colors hover:bg-destructive/10"
+          >
+            <TriangleAlert className="size-3" aria-hidden />
+            {verifyLabel}
+            <ChevronDown className={cn("size-3 transition-transform", errorsOpen && "rotate-180")} aria-hidden />
+          </button>
+          {errorsOpen ? (
+            <>
+              <div className="fixed inset-0 z-40" aria-hidden onClick={() => setErrorsOpen(false)} />
+              <div className="absolute right-0 top-full z-50 mt-2 w-96 overflow-hidden rounded-xl border border-border bg-card shadow-xl ring-1 ring-foreground/10">
+                <p className="border-b border-border/70 px-3 py-2 font-mono text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+                  {t("step5.verify.listTitle")}
+                </p>
+                <ul className="max-h-80 overflow-y-auto p-1">
+                  {verification!.findings
+                    .filter((f) => f.severity === "error")
+                    .map((finding, index) => (
+                      <li key={`${finding.req_id}-${finding.code}-${index}`}>
+                        <button
+                          type="button"
+                          disabled={!finding.req_id}
+                          onClick={() => {
+                            setErrorsOpen(false);
+                            if (finding.req_id) onOpenFinding(finding.req_id);
+                          }}
+                          className="flex w-full flex-col gap-0.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-muted/70 disabled:cursor-default"
+                        >
+                          <span className="flex items-center gap-2">
+                            <span className="font-mono text-[11px] font-semibold text-primary">
+                              {finding.req_id ?? t("step5.verify.document")}
+                            </span>
+                            <span className="rounded bg-destructive/10 px-1 font-mono text-[9px] uppercase text-destructive">
+                              {finding.code}
+                            </span>
+                          </span>
+                          <span className="text-xs text-foreground/80">{finding.message}</span>
+                        </button>
+                      </li>
+                    ))}
+                </ul>
+              </div>
+            </>
+          ) : null}
+        </div>
+      ) : (
+        <span
+          className={cn(
+            "hidden font-mono text-[10px] md:inline",
+            verified ? "text-chart-3" : "text-muted-foreground",
+          )}
+        >
+          {verifyLabel}
+        </span>
+      )}
+
+      {locked ? (
+        <span className="inline-flex items-center gap-1.5 rounded-md border border-chart-3/40 bg-chart-3/10 px-2 py-1 font-mono text-[11px] font-semibold text-chart-3">
+          <Lock className="size-3.5" aria-hidden />
+          BASELINE v{reviews.approved_version}
+        </span>
+      ) : (
+        <>
+          <Button size="sm" variant="outline" disabled={verifying} onClick={() => void runVerification()}>
+            {verifying ? <Loader2 className="animate-spin" aria-hidden /> : <ShieldCheck aria-hidden />}
+            <span className="hidden sm:inline">{t("step5.verify.run")}</span>
+          </Button>
+          {reviews.review_status === "draft" ? (
+            <Button size="sm" variant="outline" disabled={pending} onClick={() => void run(() => submitReview(reportId))}>
+              <Send aria-hidden />
+              <span className="hidden sm:inline">{t("step5.submit")}</span>
+            </Button>
+          ) : null}
+          <Button
+            size="sm"
+            disabled={!canBaseline || pending}
+            title={canBaseline ? undefined : t("step5.baseline.blocked")}
+            onClick={() => setConfirming(true)}
+          >
+            <Lock aria-hidden />
+            {t("step5.baseline.action")}
+          </Button>
+        </>
+      )}
+
+      {/* Portal: the header's backdrop-blur makes it the containing block for `fixed`, clipping the dialog. */}
+      {confirming ? createPortal(
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-background/60 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t("step5.baseline.title")}
+          onClick={() => setConfirming(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-xl border border-border bg-card p-5 shadow-xl ring-1 ring-foreground/10"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 className="font-heading text-base font-semibold">{t("step5.baseline.title")}</h2>
+            <p className="mt-2 text-sm text-muted-foreground">
+              {t("step5.baseline.body", { version, total: reviews.total })}
+            </p>
+            <div className="mt-4 flex justify-end gap-2">
+              <Button variant="ghost" onClick={() => setConfirming(false)}>
+                {t("step5.cancel")}
+              </Button>
+              <Button
+                disabled={pending}
+                onClick={async () => {
+                  if (await run(() => approveReport(reportId, version), t("step5.baseline.done", { version }))) {
+                    setConfirming(false);
+                  }
+                }}
+              >
+                {pending ? <Loader2 className="animate-spin" aria-hidden /> : <Lock aria-hidden />}
+                {t("step5.baseline.confirm")}
+              </Button>
+            </div>
+          </div>
+        </div>,
+        document.body,
+      ) : null}
+    </div>
+  );
+}

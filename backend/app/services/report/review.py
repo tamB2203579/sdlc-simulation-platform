@@ -93,6 +93,12 @@ def _reconcile(reviews: Dict[str, Any], requirements: List[Dict[str, Any]]) -> b
         if rid not in present:
             del items[rid]
             dirty = True
+    # Reports moved into review before submitted_at was stamped: use the first review decision.
+    if reviews["review_status"] != "draft" and not reviews.get("submitted_at"):
+        decided = [i.get("updated_at") for i in items.values() if i["status"] != "pending" and i.get("updated_at")]
+        if decided:
+            reviews["submitted_at"] = min(decided)
+            dirty = True
     # A document no longer fully approved cannot stay "approved".
     if reviews["review_status"] == "approved" and any(i["status"] != "approved" for i in items.values()):
         reviews.update(review_status="in_review", approved_at=None, approved_version=None, approved_by=None)
@@ -176,6 +182,7 @@ def set_requirement_review(
         # Any review activity moves a draft into review; a change undoes a prior approval.
         if reviews["review_status"] == "draft":
             reviews["review_status"] = "in_review"
+            reviews["submitted_at"] = utc_now_iso()
         if reviews["review_status"] == "approved" and status != "approved":
             reviews.update(review_status="in_review", approved_at=None, approved_version=None, approved_by=None)
         write_json_atomic(_reviews_path(report_id), reviews)

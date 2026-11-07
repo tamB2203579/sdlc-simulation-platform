@@ -109,9 +109,12 @@ const STATUS_DOT: Record<PhaseStepStatus, string> = {
 export function PhaseStatusBadge({
   status,
   plain = false,
+  label,
 }: {
   status: PhaseStepStatus;
   plain?: boolean;
+  /** Overrides the default status text, keeping the status colours. */
+  label?: string;
 }) {
   const { t } = useT();
   if (plain) {
@@ -123,7 +126,7 @@ export function PhaseStatusBadge({
         )}
       >
         <span className={cn("size-1.5 rounded-full", STATUS_DOT[status])} aria-hidden />
-        {t(`phase.status.${status}`)}
+        {label ?? t(`phase.status.${status}`)}
       </span>
     );
   }
@@ -134,7 +137,7 @@ export function PhaseStatusBadge({
         STATUS_STYLES[status],
       )}
     >
-      {t(`phase.status.${status}`)}
+      {label ?? t(`phase.status.${status}`)}
     </span>
   );
 }
