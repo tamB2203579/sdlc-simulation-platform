@@ -13,6 +13,8 @@ from app.models.task_model import task_manager, TaskStatus
 from app.services.report.diagrams import DIAGRAM_TYPES, diagram_patch_error, generate_and_save_diagram
 from app.services.report.export import ExportError, ExportFormatError, ExportNotReady, ExportUnavailable, export_report
 from app.services.report.generator import generate_and_save_report
+from app.services.report.graph_sync import sync_in_background
+from app.services.report.requirements_sync import current_requirements
 from app.services.report.review import (
     ReviewConflict,
     ReviewError,
@@ -38,6 +40,7 @@ from app.services.report.versions import (
     list_versions,
     save_edited_version,
     settle_interrupted,
+    traceability_drift,
 )
 from app.utils.locks import KeyedLocks
 from app.utils.logger import get_logger
@@ -485,8 +488,12 @@ def export_report_route(report_id: str):
 
 def _document_payload(state, content: Dict[str, Any], version: int) -> Dict[str, Any]:
     """A report document as the report UI reads it (current or a saved version)."""
+    markdown = content.get("markdown_content") or ""
+    synced = current_requirements(content, content.get("domain") or "")
     return {
         **content,
+        "requirements": synced,  # the records of the text as it reads, so every id links to its graph nodes
+        "traceability_drift": traceability_drift(markdown, synced) if content.get("source") == "edited" else None,
         "report_id": state.report_id,
         "status": state.status.value,
         "standard": state.standard,
@@ -528,6 +535,8 @@ def save_report(report_id: str):
         return jsonify({"success": False, "error": str(exc)}), 409
     except ValueError as exc:
         return jsonify({"success": False, "error": str(exc)}), 400
+    if content["version"] != base_version:  # a new version was saved: feed its changes to the graph
+        threading.Thread(target=sync_in_background, args=(report_id, content["version"]), daemon=True).start()
     state = ReportManager.get_state(report_id)
     return jsonify({"success": True, "data": _document_payload(state, content, content["version"])})
 
