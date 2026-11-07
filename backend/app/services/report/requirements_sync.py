@@ -54,8 +54,9 @@ _ACTORS_LINE = re.compile(_FIELD.format(_labels("actors")), re.IGNORECASE | re.M
 _KIND = re.compile(rf"\*\*(?:{_labels('kind')}):\*\*\s*([a-z]+)", re.IGNORECASE)
 _VERIFICATION_VALUE = re.compile(rf"\*\*(?:{_labels('verification')}):\*\*\s*([^·\n]+)", re.IGNORECASE)
 _THREAD = re.compile(rf"\*\*(?:{_labels('traceability')}):\*\*\s*(?:{_labels('thread')})\s+(T-\d+)", re.IGNORECASE)
+# The When part is optional: "*Khi* … *Thì* …" reads naturally and is still a testable criterion.
 _GWT = re.compile(
-    rf"^\s*-\s*\*(?:{_labels('given')})\*\s*(.*?)\s*\*(?:{_labels('when')})\*\s*(.*?)\s*\*(?:{_labels('then')})\*\s*(.+)$",
+    rf"^\s*-\s*\*(?:{_labels('given')})\*\s*(.*?)\s*(?:\*(?:{_labels('when')})\*\s*(.*?)\s*)?\*(?:{_labels('then')})\*\s*(.+)$",
     re.IGNORECASE | re.MULTILINE,
 )
 # A rationale the agent marked as not backed by the sources does not count as one.
@@ -87,6 +88,10 @@ def _iter_requirement_blocks(markdown: str) -> Iterator[Tuple[str, str, int]]:
             body.append(line)
     if heading is not None:
         yield heading, "\n".join(body), chapter
+
+
+def _criterion_key(ac: Dict[str, Any]) -> tuple:
+    return tuple(" ".join(str(ac.get(k) or "").split()).casefold() for k in ("given", "when", "then"))
 
 
 def _block_fields(body: str) -> Dict[str, Any]:
@@ -222,6 +227,12 @@ def sync_requirements(
             record = dict(prior_by_id[rid])
             if statement:
                 record["statement"] = statement
+            # Acceptance criteria written into the block replace the stored ones; a criterion left
+            # unchanged keeps its stored record (and its source rows).
+            written = _block_fields(body).get("acceptance_criteria")
+            if written:
+                stored = {_criterion_key(ac): ac for ac in record.get("acceptance_criteria") or []}
+                record["acceptance_criteria"] = [stored.get(_criterion_key(ac), ac) for ac in written]
             seen.add(rid)
             out.append(record)
             chapters.append(chapter)

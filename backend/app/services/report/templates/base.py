@@ -292,7 +292,9 @@ def _acceptance_md(req: Dict[str, Any], lang: str) -> str:
         return ""
     lb = labels(lang)
     rows = [
-        f"  - *{lb['given']}* {ac.get('given', '')} *{lb['when']}* {ac.get('when', '')} *{lb['then']}* {ac.get('then', '')}"
+        f"  - *{lb['given']}* {ac.get('given', '')}"
+        + (f" *{lb['when']}* {ac['when']}" if ac.get("when") else "")
+        + f" *{lb['then']}* {ac.get('then', '')}"
         for ac in acs
     ]
     return f"- **{lb['acceptance']}:**\n" + "\n".join(rows)

@@ -44,9 +44,10 @@ _AMBIGUOUS = [
     r"nhanh\b", r"thân thiện", r"dễ\s+dùng", r"linh hoạt", r"trực quan", r"mượt mà", r"càng.*càng tốt",
 ]
 _AMBIGUOUS_RE = re.compile("|".join(_AMBIGUOUS), re.IGNORECASE)
-# Strong signals that a statement bundles two obligations. A bare "and"/"và" is NOT one — it joins
-# atomic nouns, actors or a single action far too often, so flagging on it is overwhelmingly noise.
-_COMPOUND_RE = re.compile(r";|\band then\b|\bas well as\b|\bđồng thời\b|\bvà sau đó\b|\s+rồi\s+", re.IGNORECASE)
+# Words that state an obligation, in both document languages ("nên" is left out: it also means "so").
+_MODAL_RE = re.compile(r"\b(?:shall|must|should)\b|\bphải\b|\bcần\b|\bkhông được\b", re.IGNORECASE)
+# What may separate two obligations: a coordinating conjunction or a sentence break.
+_CLAUSE_BREAK_RE = re.compile(r"\b(?:and|và)\b|[.!?]\s", re.IGNORECASE)
 _WORD_RE = re.compile(r"[a-zA-ZÀ-ỹ0-9]+", re.UNICODE)
 # Quoted literals (exact UI text, messages) are one value, not extra clauses.
 _QUOTED_RE = re.compile(r'"[^"\n]*"|“[^”\n]*”|‘[^’\n]*’|«[^»\n]*»')
@@ -58,11 +59,19 @@ def _finding(code: str, severity: str, message: str, req_id: Optional[str] = Non
 
 
 def _is_compound(statement: str) -> bool:
-    """A statement that clearly bundles two obligations: a semicolon, or an explicit sequential/additive
-    connector ('and then', 'as well as', 'rồi', 'đồng thời'). A plain 'and'/'và' is not enough — it joins
-    atomic nouns, actors or a single action far too often. Quoted spans are masked first so a ';' inside a
-    quote does not trigger it."""
-    return bool(_COMPOUND_RE.search(_QUOTED_RE.sub('"…"', statement or "")))
+    """A statement bundling two obligations: a semicolon, or two obligation words ("must", "phải", ...)
+    with an 'and'/'và' or a sentence break between them, so each side states its own duty.
+
+    One obligation with several effects ("confirms the booking and sends an SMS") or a range
+    ("at least 1 hour and at most 4 hours") is one requirement, not a compound one.
+    """
+    text = _QUOTED_RE.sub('"…"', (statement or "").strip())
+    if ";" in text:
+        return True
+    modals = [match.start() for match in _MODAL_RE.finditer(text)]
+    if len(modals) < 2:
+        return False
+    return _CLAUSE_BREAK_RE.search(text, modals[0] + 1, modals[-1]) is not None
 
 
 def _acceptance_problem(req: Dict[str, Any]) -> Optional[str]:

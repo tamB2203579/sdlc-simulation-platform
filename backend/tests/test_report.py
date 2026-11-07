@@ -1201,6 +1201,18 @@ def test_quoted_text_is_not_split_into_clauses():
     assert _is_compound('show "Saved." and the system must email the receipt; it shall also log it')
 
 
+def test_compound_needs_two_obligations_not_just_an_and():
+    from app.services.report.verify import _is_compound
+    # One obligation with several effects, or a range, is one requirement.
+    assert not _is_compound("Slot phải là giờ nguyên, tối thiểu 1 giờ và tối đa 4 giờ")
+    assert not _is_compound("Khi thanh toán thành công, hệ thống xác nhận đặt, tạo QR code và gửi tin xác nhận qua SMS")
+    assert not _is_compound("The system must confirm the order and send a receipt to the buyer")
+    # Two obligations joined by and/và, or in two sentences, are two requirements.
+    assert _is_compound("Hệ thống phải lưu lịch sử giao dịch và phải gửi báo cáo hằng tuần cho quản trị viên")
+    assert _is_compound("The clinic must keep records for five years. Staff shall review them every month")
+    assert _is_compound("Users must verify their email and admins should approve every new account")
+
+
 def test_split_off_attribute_blocks_fold_back_into_their_requirement():
     from app.services.report.requirements_sync import fold_attribute_blocks, sync_requirements
     md = (
@@ -1250,3 +1262,75 @@ def test_genuine_requirements_that_start_with_an_attribute_word_stay():
         "#### [FR-002] Rationale for booking a court\nA block in another chapter is not folded.\n"
     )
     assert fold_attribute_blocks(md) == md
+
+
+def test_acceptance_criteria_without_a_when_part_are_read_and_rendered():
+    from app.services.report.requirements_sync import sync_requirements
+    from app.services.report.templates.base import _acceptance_md
+    md = (
+        "#### [FR-001] Giữ slot khi thanh toán\n"
+        "Hệ thống phải giữ slot trong 10 phút.\n"
+        "- **Tiêu chí chấp nhận:**\n"
+        "  - *Khi* người dùng chọn thanh toán *Thì* hệ thống giữ slot 10 phút\n"
+        "  - *Khi* đã chọn sân *Lúc* nhấn Tiếp *Thì* màn hình xác nhận hiện ra\n"
+    )
+    criteria = sync_requirements(md, [], "X")[0]["acceptance_criteria"]
+    assert criteria[0] == {"given": "người dùng chọn thanh toán", "when": "", "then": "hệ thống giữ slot 10 phút"}
+    assert criteria[1]["when"] == "nhấn Tiếp"
+    rendered = _acceptance_md({"acceptance_criteria": criteria}, "vi")
+    assert "*Khi* người dùng chọn thanh toán *Thì* hệ thống giữ slot 10 phút" in rendered
+    assert "*Lúc* nhấn Tiếp" in rendered
+
+
+def test_acceptance_criteria_added_to_an_existing_requirement_are_synced():
+    from app.services.report.requirements_sync import sync_requirements
+    stored = [{"req_id": "FR-001", "statement": "giữ slot", "kind": "functional",
+               "acceptance_criteria": [{"given": "a", "when": "b", "then": "c", "source_rowids": [7]}]}]
+    md = (
+        "#### [FR-001] Giữ slot\n"
+        "Hệ thống phải giữ slot.\n"
+        "- **Tiêu chí chấp nhận:**\n"
+        "  - *Khi* a *Lúc* b *Thì* c\n"
+        "  - *Khi* người dùng chọn thanh toán *Thì* hệ thống giữ slot 10 phút\n"
+    )
+    criteria = sync_requirements(md, stored, "X")[0]["acceptance_criteria"]
+    assert criteria[0]["source_rowids"] == [7]  # an unchanged criterion keeps its stored record
+    assert criteria[1]["then"] == "hệ thống giữ slot 10 phút"
+    # A block without criteria lines keeps the stored ones.
+    assert sync_requirements("#### [FR-001] Giữ slot\nHệ thống phải giữ slot.\n", stored, "X")[0]["acceptance_criteria"] == stored[0]["acceptance_criteria"]
+
+
+class _RelinkingNormalizer(_FakeNormalizer):
+    relinked = 0
+
+    def relink(self, req_set, graph_id):
+        type(self).relinked += 1
+        for item in req_set.items:
+            item.graph_node_ids = ["fresh-node"]
+        req_set.stats = {**req_set.stats, "graph_link_method": "llm-confirmed-v1"}
+        return req_set
+
+
+def test_compiling_relinks_a_set_saved_by_an_older_link_method_once(report_dirs, monkeypatch):
+    """A recompile refreshes only the graph links of the saved set; ids stay, and it happens once."""
+    from app.services.report import generator as gen
+    import app.utils.zep_client as zep_module
+
+    _RelinkingNormalizer.relinked = 0
+    monkeypatch.setattr(gen, "RequirementNormalizer", _RelinkingNormalizer)
+    monkeypatch.setattr(zep_module, "get_zep_client", lambda: object())
+    sim_id, project_id = _finished_simulation()
+    state = ReportManager.create_report(sim_id, project_id, "graph_1", "nasa")
+
+    first = gen.generate_and_save_report(state.report_id, llm_client=_NoProseLLM())  # normalizes and links
+    store = RunStore(SimulationManager.sim_dir(sim_id))
+    saved = store.load_requirements()
+    saved["stats"].pop("graph_link_method", None)  # as if linked before the LLM-confirmed method
+    store.save_requirements(saved)
+
+    again = gen.generate_and_save_report(state.report_id, llm_client=_NoProseLLM())
+    third = gen.generate_and_save_report(state.report_id, llm_client=_NoProseLLM())
+
+    assert _RelinkingNormalizer.relinked == 1
+    assert [r["req_id"] for r in again["requirements"]] == [r["req_id"] for r in first["requirements"]]
+    assert all(r["graph_node_ids"] == ["fresh-node"] for r in again["requirements"])
