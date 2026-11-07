@@ -40,8 +40,8 @@
     "description": "Interactive AI markdown editor synthesizing SRS artifacts and models."
    },
    "05": {
-    "title": "Interaction",
-    "description": "Chat with simulated personas & converse with ReportAgent"
+    "title": "Review & Baseline Sign-off",
+    "description": "Review each requirement with its evidence, then baseline the SRS"
    }
   }
  },
@@ -472,9 +472,9 @@
     "keepMine": "Keep mine",
     "save": "Save",
     "saveHint": "Save as a new version (Ctrl+S)",
-    "driftTitle": "This text no longer matches its requirement records, which this edit did not change.",
+    "driftTitle": "Some requirement IDs in this text do not match any requirement in the document.",
     "driftMissing": "Removed from the text: {ids}",
-    "driftUnknown": "In the text but not in the records: {ids}"
+    "driftUnknown": "Cited but not defined by any requirement: {ids}"
    },
    "versions": {
     "title": "Version history",
@@ -568,7 +568,8 @@
    "diagramsFailed": "{n} diagram(s) could not be converted and were left out.",
    "noDrawio": "No diagram could be converted to Draw.io.",
    "prepareFailed": "Could not read the diagrams."
-  }
+  },
+  "toReview": "Review & sign-off"
  },
  "agent": {
   "placeholder": "Ask about the meeting…",
@@ -639,6 +640,143 @@
   "error": {
    "stream": "The agent stopped unexpectedly.",
    "tool": "A tool call failed."
+  }
+ },
+ "step5": {
+  "phaseLabel": "PHASE 05 OF 05",
+  "title": "Review & Baseline Sign-off",
+  "loading": "Loading the review…",
+  "compiling": "The SRS is still being compiled…",
+  "loadFailed": "Could not load the review state",
+  "actionFailed": "The action failed",
+  "noReport": "There is no compiled SRS for this meeting yet.",
+  "backToReport": "Back to the report",
+  "conflict": "The SRS was saved as v{version} in the meantime — reloaded it",
+  "staleBaseline": "Baseline v{approved} — the document changed after the baseline (now v{version}). Review again and baseline the new version.",
+  "progress": "{approved}/{total} requirements approved",
+  "progressAria": "Approval progress",
+  "requirementsHeading": "Requirements in this chapter ({count})",
+  "noRequirements": "This chapter has no requirements to review.",
+  "submit": "Submit for review",
+  "cancel": "Cancel",
+  "status": {
+   "pending": "Pending",
+   "in_review": "In review",
+   "approved": "Approved",
+   "rejected": "Rejected",
+   "needs_change": "Change requested"
+  },
+  "bulk": {
+   "selectAll": "Select all in chapter",
+   "selectOne": "Select {id}",
+   "selected": "{count} selected",
+   "approve": "Approve ({count})",
+   "reject": "Reject ({count})"
+  },
+  "card": {
+   "approve": "Approve",
+   "requestChange": "Request change",
+   "reject": "Reject",
+   "changeReason": "What should change?",
+   "rejectReason": "Why is it rejected?",
+   "confirmChange": "Request change",
+   "confirmReject": "Reject",
+   "comments": "{count} comment(s)",
+   "ask": "Ask agents",
+   "refine": "Refine",
+   "fixWithAgent": "Fix with Agent"
+  },
+  "verify": {
+   "run": "Verify",
+   "none": "Not verified",
+   "stale": "Verified v{version} (outdated)",
+   "errors": "{count} verification error(s)",
+   "clean": "Verification clean",
+   "failed": "Verification failed",
+   "listTitle": "Verification errors",
+   "document": "Document"
+  },
+  "baseline": {
+   "action": "Baseline & Lock",
+   "title": "Baseline this SRS?",
+   "body": "Version {version} with {total} approved requirements becomes the official baseline. Later edits create a new version that needs a new review.",
+   "confirm": "Baseline",
+   "done": "v{version} is now the baseline",
+   "blocked": "Approve every requirement and run a clean verification of this version first"
+  },
+  "panel": {
+   "aria": "Requirement details",
+   "evidence": "Evidence",
+   "comments": "Comments",
+   "history": "History",
+   "hide": "Hide the details panel",
+   "show": "Show the details panel"
+  },
+  "evidence": {
+   "meeting": "Meeting statements",
+   "pick": "Select a requirement to see its evidence.",
+   "noThread": "This requirement has no meeting thread.",
+   "failed": "Could not load the meeting transcript.",
+   "empty": "No statements on this thread.",
+   "verified": "Evidence found in the source",
+   "unverified": "Evidence not found in the source",
+   "pinned": "Pinned agent explanations"
+  },
+  "comments": {
+   "empty": "No comments yet.",
+   "placeholder": "Add a comment…",
+   "add": "Comment"
+  },
+  "history": {
+   "review": "Review",
+   "submitted": "Submitted for review",
+   "approved": "Baselined",
+   "versions": "Versions",
+   "source": {
+    "compiled": "compiled",
+    "edited": "edited"
+   }
+  },
+  "dock": {
+   "aria": "Agents",
+   "report": "Report Agent",
+   "ask": "Ask Agents",
+   "askHint": "Answers come from each stakeholder's meeting memory",
+   "close": "Close",
+   "launcher": "Agents"
+  },
+  "agent": {
+   "refineSection": "Refine with Report Agent",
+   "sectionPrompt": "Refine the section \"{title}\": make each requirement clear, atomic and testable, keeping every requirement id.",
+   "refinePrompt": "Refine {id}: make it clearer and testable, keeping its id and structure.",
+   "fixPrompt": "Fix the verification errors of {id}.",
+   "fixInstruction": "Resolve these verification errors: {errors}. For a compound statement, split it into atomic requirements: keep the original id on the first one and number the others from {next} upward (those ids are unused; never reuse an existing id)."
+  },
+  "draft": {
+   "title": "Unsaved AI edits",
+   "body": "Review decisions wait until you save these edits as a new version or discard them.",
+   "save": "Save as v{version}",
+   "discard": "Discard",
+   "saved": "Saved. Edited requirements are back to pending — run Verify again.",
+   "saveFailed": "Could not save the edits"
+  },
+  "ask": {
+   "pick": "Choose a stakeholder",
+   "about": "Asking about",
+   "clearFocus": "Ask about the whole meeting",
+   "loadFailed": "Could not load the stakeholders",
+   "placeholder": "Ask {name} why…",
+   "recalling": "{name} is recalling the meeting…",
+   "memoryNote": "Answers are grounded in the meeting transcript and the knowledge graph.",
+   "pin": "Pin to evidence of {id}",
+   "pinned": "Pinned",
+   "pinnedToast": "Pinned to {id}"
+  },
+  "refine": {
+   "placeholder": "What should change?",
+   "errorsIncluded": "The {count} verification error(s) will be included in the request.",
+   "send": "Send to agent",
+   "auto": "Let the agent decide"
   }
  }
 }

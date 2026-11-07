@@ -40,8 +40,8 @@
     "description": "Tổng hợp tài liệu SRS và các artifact đi kèm"
    },
    "05": {
-    "title": "Tương tác Trực Diện",
-    "description": "Trò chuyện với agent mô phỏng và ReportAgent"
+    "title": "Duyệt & Chốt Baseline",
+    "description": "Duyệt từng requirement kèm bằng chứng, rồi chốt baseline SRS"
    }
   }
  },
@@ -472,9 +472,9 @@
     "keepMine": "Giữ bản của tôi",
     "save": "Lưu",
     "saveHint": "Lưu thành phiên bản mới (Ctrl+S)",
-    "driftTitle": "Nội dung này không còn khớp với bản ghi yêu cầu; lần sửa này không thay đổi các bản ghi đó.",
+    "driftTitle": "Một số mã yêu cầu trong nội dung không khớp với yêu cầu nào trong tài liệu.",
     "driftMissing": "Đã bị xoá khỏi nội dung: {ids}",
-    "driftUnknown": "Có trong nội dung nhưng không có bản ghi: {ids}"
+    "driftUnknown": "Được nhắc đến nhưng không có yêu cầu nào định nghĩa: {ids}"
    },
    "versions": {
     "title": "Lịch sử phiên bản",
@@ -568,7 +568,8 @@
    "diagramsFailed": "{n} sơ đồ không chuyển đổi được nên bị bỏ qua.",
    "noDrawio": "Không chuyển đổi được sơ đồ nào sang Draw.io.",
    "prepareFailed": "Không đọc được danh sách sơ đồ."
-  }
+  },
+  "toReview": "Duyệt & chốt"
  },
  "agent": {
   "placeholder": "Hỏi về buổi họp…",
@@ -639,6 +640,143 @@
   "error": {
    "stream": "Agent dừng đột ngột.",
    "tool": "Một lời gọi tool thất bại."
+  }
+ },
+ "step5": {
+  "phaseLabel": "GIAI ĐOẠN 05 / 05",
+  "title": "Duyệt & Chốt Baseline",
+  "loading": "Đang tải trạng thái duyệt…",
+  "compiling": "SRS vẫn đang được biên soạn…",
+  "loadFailed": "Không tải được trạng thái duyệt",
+  "actionFailed": "Thao tác thất bại",
+  "noReport": "Cuộc họp này chưa có SRS đã biên soạn.",
+  "backToReport": "Quay lại báo cáo",
+  "conflict": "SRS vừa được lưu thành v{version} — đã tải lại",
+  "staleBaseline": "Baseline v{approved} — tài liệu đã thay đổi sau baseline (hiện là v{version}). Hãy duyệt lại và chốt baseline cho version mới.",
+  "progress": "{approved}/{total} requirement đã duyệt",
+  "progressAria": "Tiến độ duyệt",
+  "requirementsHeading": "Requirement trong chương này ({count})",
+  "noRequirements": "Chương này không có requirement cần duyệt.",
+  "submit": "Gửi duyệt",
+  "cancel": "Hủy",
+  "status": {
+   "pending": "Chờ duyệt",
+   "in_review": "Đang duyệt",
+   "approved": "Đã duyệt",
+   "rejected": "Từ chối",
+   "needs_change": "Yêu cầu sửa"
+  },
+  "bulk": {
+   "selectAll": "Chọn tất cả trong chương",
+   "selectOne": "Chọn {id}",
+   "selected": "Đã chọn {count}",
+   "approve": "Duyệt ({count})",
+   "reject": "Từ chối ({count})"
+  },
+  "card": {
+   "approve": "Duyệt",
+   "requestChange": "Yêu cầu sửa",
+   "reject": "Từ chối",
+   "changeReason": "Cần sửa gì?",
+   "rejectReason": "Lý do từ chối?",
+   "confirmChange": "Gửi yêu cầu sửa",
+   "confirmReject": "Từ chối",
+   "comments": "{count} bình luận",
+   "ask": "Hỏi agent",
+   "refine": "Tinh chỉnh",
+   "fixWithAgent": "Sửa với Agent"
+  },
+  "verify": {
+   "run": "Kiểm tra",
+   "none": "Chưa kiểm tra",
+   "stale": "Đã kiểm tra v{version} (cũ)",
+   "errors": "{count} lỗi kiểm tra",
+   "clean": "Kiểm tra không có lỗi",
+   "failed": "Kiểm tra thất bại",
+   "listTitle": "Lỗi verification",
+   "document": "Tài liệu"
+  },
+  "baseline": {
+   "action": "Chốt Baseline",
+   "title": "Chốt baseline cho SRS này?",
+   "body": "Version {version} với {total} requirement đã duyệt sẽ thành baseline chính thức. Mọi chỉnh sửa sau đó tạo version mới và cần duyệt lại.",
+   "confirm": "Chốt baseline",
+   "done": "v{version} đã là baseline",
+   "blocked": "Cần duyệt hết requirement và chạy kiểm tra không lỗi cho version này trước"
+  },
+  "panel": {
+   "aria": "Chi tiết requirement",
+   "evidence": "Bằng chứng",
+   "comments": "Bình luận",
+   "history": "Lịch sử",
+   "hide": "Ẩn panel chi tiết",
+   "show": "Hiện panel chi tiết"
+  },
+  "evidence": {
+   "meeting": "Phát biểu trong cuộc họp",
+   "pick": "Chọn một requirement để xem bằng chứng.",
+   "noThread": "Requirement này không có thread cuộc họp.",
+   "failed": "Không tải được biên bản cuộc họp.",
+   "empty": "Thread này chưa có phát biểu nào.",
+   "verified": "Bằng chứng có trong nguồn",
+   "unverified": "Không tìm thấy bằng chứng trong nguồn",
+   "pinned": "Giải thích của agent đã ghim"
+  },
+  "comments": {
+   "empty": "Chưa có bình luận.",
+   "placeholder": "Thêm bình luận…",
+   "add": "Bình luận"
+  },
+  "history": {
+   "review": "Duyệt",
+   "submitted": "Đã gửi duyệt",
+   "approved": "Đã chốt baseline",
+   "versions": "Các version",
+   "source": {
+    "compiled": "biên soạn",
+    "edited": "chỉnh sửa"
+   }
+  },
+  "dock": {
+   "aria": "Agent",
+   "report": "Report Agent",
+   "ask": "Hỏi Agent",
+   "askHint": "Câu trả lời dựa trên ký ức cuộc họp của từng stakeholder",
+   "close": "Đóng",
+   "launcher": "Agent"
+  },
+  "agent": {
+   "refineSection": "Tinh chỉnh với Report Agent",
+   "sectionPrompt": "Tinh chỉnh mục \"{title}\": làm mỗi requirement rõ ràng, đơn nhất và kiểm thử được, giữ nguyên mọi mã requirement.",
+   "refinePrompt": "Tinh chỉnh {id}: rõ ràng và kiểm thử được hơn, giữ nguyên mã và cấu trúc.",
+   "fixPrompt": "Sửa các lỗi verification của {id}.",
+   "fixInstruction": "Khắc phục các lỗi verification sau: {errors}. Với câu gộp nhiều yêu cầu, tách thành các requirement đơn: giữ mã gốc cho cái đầu, các cái còn lại đánh số từ {next} trở lên (các mã này chưa dùng; không bao giờ dùng lại mã đã có)."
+  },
+  "draft": {
+   "title": "Có chỉnh sửa AI chưa lưu",
+   "body": "Các quyết định duyệt sẽ chờ tới khi bạn lưu thành version mới hoặc huỷ chỉnh sửa.",
+   "save": "Lưu thành v{version}",
+   "discard": "Huỷ",
+   "saved": "Đã lưu. Requirement bị sửa quay về chờ duyệt — hãy chạy Verify lại.",
+   "saveFailed": "Không lưu được chỉnh sửa"
+  },
+  "ask": {
+   "pick": "Chọn stakeholder",
+   "about": "Đang hỏi về",
+   "clearFocus": "Hỏi về toàn bộ cuộc họp",
+   "loadFailed": "Không tải được danh sách stakeholder",
+   "placeholder": "Hỏi {name} tại sao…",
+   "recalling": "{name} đang nhớ lại cuộc họp…",
+   "memoryNote": "Câu trả lời dựa trên transcript cuộc họp và knowledge graph.",
+   "pin": "Ghim vào bằng chứng của {id}",
+   "pinned": "Đã ghim",
+   "pinnedToast": "Đã ghim vào {id}"
+  },
+  "refine": {
+   "placeholder": "Bạn muốn sửa gì?",
+   "errorsIncluded": "{count} lỗi verification sẽ được gửi kèm yêu cầu.",
+   "send": "Gửi cho agent",
+   "auto": "Để agent tự quyết"
   }
  }
 }
