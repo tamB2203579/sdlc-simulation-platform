@@ -44,8 +44,9 @@ _AMBIGUOUS = [
     r"nhanh\b", r"thân thiện", r"dễ\s+dùng", r"linh hoạt", r"trực quan", r"mượt mà", r"càng.*càng tốt",
 ]
 _AMBIGUOUS_RE = re.compile("|".join(_AMBIGUOUS), re.IGNORECASE)
-# A coordinating conjunction that may join two obligations in one statement.
-_COORD_RE = re.compile(r"\b(?:and|và)\b", re.IGNORECASE)
+# Strong signals that a statement bundles two obligations. A bare "and"/"và" is NOT one — it joins
+# atomic nouns, actors or a single action far too often, so flagging on it is overwhelmingly noise.
+_COMPOUND_RE = re.compile(r";|\band then\b|\bas well as\b|\bđồng thời\b|\bvà sau đó\b|\s+rồi\s+", re.IGNORECASE)
 _WORD_RE = re.compile(r"[a-zA-ZÀ-ỹ0-9]+", re.UNICODE)
 # Quoted literals (exact UI text, messages) are one value, not extra clauses.
 _QUOTED_RE = re.compile(r'"[^"\n]*"|“[^”\n]*”|‘[^’\n]*’|«[^»\n]*»')
@@ -57,19 +58,11 @@ def _finding(code: str, severity: str, message: str, req_id: Optional[str] = Non
 
 
 def _is_compound(statement: str) -> bool:
-    """A statement bundling two obligations: a semicolon, or an 'and'/'và' joining two substantial clauses.
-
-    Deliberately conservative — a short 'and' phrase (e.g. "book and cancel") is not treated as compound.
-    """
-    text = _QUOTED_RE.sub('"…"', (statement or "").strip())
-    if ";" in text:
-        return True
-    match = _COORD_RE.search(text)
-    if match:
-        left, right = text[: match.start()].split(), text[match.end():].split()
-        if len(left) >= 3 and len(right) >= 3:
-            return True
-    return False
+    """A statement that clearly bundles two obligations: a semicolon, or an explicit sequential/additive
+    connector ('and then', 'as well as', 'rồi', 'đồng thời'). A plain 'and'/'và' is not enough — it joins
+    atomic nouns, actors or a single action far too often. Quoted spans are masked first so a ';' inside a
+    quote does not trigger it."""
+    return bool(_COMPOUND_RE.search(_QUOTED_RE.sub('"…"', statement or "")))
 
 
 def _acceptance_problem(req: Dict[str, Any]) -> Optional[str]:
