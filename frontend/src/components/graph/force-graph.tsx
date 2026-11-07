@@ -40,6 +40,34 @@ import {
 import type { GraphColorFn, GraphLink, GraphNode } from "@/components/graph/types";
 
 const NODE_RADIUS = 13;
+const MAX_ZOOM = 3.5;
+
+/** The pan/zoom that fits `nodes` (with a margin) in a width × height viewport; null when none is placed. */
+function fitTransform(nodes: GraphNode[], width: number, height: number) {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const n of nodes) {
+    if (n.x == null || n.y == null) continue;
+    if (n.x < minX) minX = n.x;
+    if (n.x > maxX) maxX = n.x;
+    if (n.y < minY) minY = n.y;
+    if (n.y > maxY) maxY = n.y;
+  }
+  if (!Number.isFinite(minX)) return null;
+
+  const graphW = Math.max(maxX - minX, 1);
+  const graphH = Math.max(maxY - minY, 1);
+  // A narrow pane must be able to show the whole graph, so the fit may zoom
+  // out past the scale a pinch gesture would allow.
+  // The margin shrinks with the viewport: a fixed one took half of a short pane and left the graph tiny.
+  const pad = Math.min(NODE_RADIUS + 60, NODE_RADIUS + Math.min(width, height) * 0.05);
+  const k = Math.max(0.05, Math.min(MAX_ZOOM, (width - pad * 2) / graphW, (height - pad * 2) / graphH));
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+  return { k, x: width / 2 - k * cx, y: height / 2 - k * cy };
+}
 
 interface ProcessedLink extends GraphLink {
   isSelfLoop: boolean;
@@ -158,6 +186,7 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
     const observer = new ResizeObserver((entries) => {
       const rect = entries[0].contentRect;
       sizeRef.current = { width: rect.width, height: rect.height };
+      limitZoomOutRef.current();
     });
     observer.observe(svg);
     return () => observer.disconnect();
@@ -184,7 +213,12 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
       // Central gravity pulls disconnected node clusters into a cohesive layout
       .force("x", forceX(width / 2).strength(0.055))
       .force("y", forceY(height / 2).strength(0.055))
-      .on("tick", () => forceTick((t) => t + 1));
+      .stop();
+    // Settle the layout before the first paint: animating it repainted every node on each of
+    // ~300 ticks, which kept the page busy for half a minute on a few hundred nodes.
+    sim.tick(Math.ceil(Math.log(sim.alphaMin()) / Math.log(1 - sim.alphaDecay())));
+    sim.on("tick", () => forceTick((t) => t + 1));
+    forceTick((t) => t + 1);
     simRef.current = sim;
     return () => {
       sim.stop();
@@ -197,7 +231,7 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
     const svg = svgRef.current;
     if (!svg) return;
     const behavior = zoom<SVGSVGElement, unknown>()
-      .scaleExtent([0.05, 3.5])
+      .scaleExtent([0.05, MAX_ZOOM])
       .filter((event) => !(event.target as Element).closest("[data-node]"))
       .on("zoom", (event) => {
         transformRef.current = event.transform;
@@ -233,37 +267,7 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
     const width = rect.width;
     const height = rect.height;
 
-    const targetNow = () => {
-      let minX = Infinity;
-      let maxX = -Infinity;
-      let minY = Infinity;
-      let maxY = -Infinity;
-      for (const n of subset) {
-        if (n.x == null || n.y == null) continue;
-        if (n.x < minX) minX = n.x;
-        if (n.x > maxX) maxX = n.x;
-        if (n.y < minY) minY = n.y;
-        if (n.y > maxY) maxY = n.y;
-      }
-      if (!Number.isFinite(minX)) return null;
-
-      const graphW = Math.max(maxX - minX, 1);
-      const graphH = Math.max(maxY - minY, 1);
-      // A narrow pane must be able to show the whole graph, so the fit may zoom
-      // out past the scale a pinch gesture would allow.
-      const pad = NODE_RADIUS + 60;
-      const k = Math.max(
-        0.05,
-        Math.min(
-          3.5,
-          (width - pad * 2) / graphW,
-          (height - pad * 2) / graphH,
-        ),
-      );
-      const cx = (minX + maxX) / 2;
-      const cy = (minY + maxY) / 2;
-      return { k, x: width / 2 - k * cx, y: height / 2 - k * cy };
-    };
+    const targetNow = () => fitTransform(subset, width, height);
 
     if (!targetNow()) return;
 
@@ -292,6 +296,20 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
   }, []);
 
   const fitView = useCallback(() => fitNodes(data.nodes), [fitNodes, data.nodes]);
+
+  // Zooming out stops once the whole graph is in view: past that point there is only empty canvas.
+  const limitZoomOut = useCallback(() => {
+    const rect = svgRef.current?.getBoundingClientRect();
+    const behavior = zoomRef.current;
+    if (!behavior || !rect?.width || !rect.height) return;
+    const fit = fitTransform(data.nodes, rect.width, rect.height);
+    if (fit) behavior.scaleExtent([Math.min(fit.k, MAX_ZOOM), MAX_ZOOM]);
+  }, [data.nodes]);
+  const limitZoomOutRef = useRef(limitZoomOut);
+  useEffect(() => {
+    limitZoomOutRef.current = limitZoomOut;
+    limitZoomOut();
+  }, [limitZoomOut]);
 
   // Highlight the focused nodes and zoom them into view. Clearing the focus (an
   // empty id list) leaves the current viewport alone — only the dimming lifts.
