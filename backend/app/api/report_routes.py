@@ -23,13 +23,6 @@ from app.services.report.review import (
     set_requirement_review,
     submit_for_review,
 )
-from app.services.report.test_cases import (
-    TestCaseConflict,
-    TestCaseError,
-    generate_test_cases,
-    load_test_cases,
-    update_test_case,
-)
 from app.services.report.verify import load_verification, run_verification
 from app.services.report.versions import (
     ReportNotEditable,
@@ -392,71 +385,6 @@ def approve_report(report_id: str):
         return _review_error(exc)
     except ReviewError as exc:
         return jsonify({"success": False, "error": str(exc)}), 409
-    return jsonify({"success": True, "data": result})
-
-
-def _test_cases_task(report_id: str, task_id: str) -> None:
-    """Background acceptance test-case generation."""
-    try:
-        task_manager.update(task_id, status=TaskStatus.PROCESSING, message="Generating test cases...", progress=30)
-        result = generate_test_cases(report_id)
-        task_manager.complete(task_id, result={"report_id": report_id, "total": result["total"]},
-                              message="Test cases generated.")
-    except Exception as exc:  # noqa: BLE001
-        logger.exception("Test-case task failed for %s", report_id)
-        task_manager.fail(task_id, error=str(exc), message=f"Test-case generation failed: {exc}")
-
-
-@report_bp.post("/<report_id>/test-cases/generate")
-def generate_test_cases_route(report_id: str):
-    """Start async acceptance test-case generation for the current version."""
-    if not ReportManager.is_valid_report_id(report_id):
-        return jsonify({"success": False, "error": "Invalid report ID"}), 404
-    state = ReportManager.get_state(report_id)
-    if state is None:
-        return jsonify({"success": False, "error": "Report not found"}), 404
-    if state.status == ReportStatus.GENERATING:
-        return jsonify({"success": False, "error": "The SRS is still being compiled"}), 409
-    task = task_manager.create("report_test_cases")
-    threading.Thread(target=_test_cases_task, args=(report_id, task.task_id), daemon=True).start()
-    return jsonify({"success": True, "data": {"task_id": task.task_id, "version": state.version}}), 202
-
-
-@report_bp.post("/<report_id>/test-cases/generate/status")
-def test_cases_status(report_id: str):
-    """Poll a test-case generation task."""
-    data = json_object_body()
-    task = task_manager.get(str(data.get("task_id") or ""))
-    if task is None:
-        return jsonify({"success": False, "error": "Task not found"}), 404
-    return jsonify({"success": True, "data": task.to_dict()})
-
-
-@report_bp.get("/<report_id>/test-cases")
-def get_test_cases(report_id: str):
-    """The stored acceptance test suite for the current version (null if not generated yet)."""
-    if not ReportManager.is_valid_report_id(report_id):
-        return jsonify({"success": False, "error": "Invalid report ID"}), 404
-    if ReportManager.get_state(report_id) is None:
-        return jsonify({"success": False, "error": "Report not found"}), 404
-    return jsonify({"success": True, "data": load_test_cases(report_id)})
-
-
-@report_bp.put("/<report_id>/test-cases/<case_id>")
-def update_test_case_route(report_id: str, case_id: str):
-    """Edit one generated test case (base_version guards against overwriting a newer version)."""
-    if not ReportManager.is_valid_report_id(report_id):
-        return jsonify({"success": False, "error": "Invalid report ID"}), 404
-    data = json_object_body()
-    base_version = data.get("base_version")
-    if not isinstance(base_version, int) or isinstance(base_version, bool):
-        return jsonify({"success": False, "error": "base_version must be an integer"}), 400
-    try:
-        result = update_test_case(report_id, case_id, data, base_version)
-    except TestCaseConflict as exc:
-        return jsonify({"success": False, "error": str(exc), "data": {"current_version": exc.current_version}}), 409
-    except TestCaseError as exc:
-        return jsonify({"success": False, "error": str(exc)}), 404
     return jsonify({"success": True, "data": result})
 
 

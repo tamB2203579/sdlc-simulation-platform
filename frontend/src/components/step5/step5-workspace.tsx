@@ -537,8 +537,6 @@ function Step5WorkspaceBody({ simulationId }: { simulationId: string }) {
           </button>
           <ReviewSidePanel
             simulationId={simulationId}
-            reportId={reportId}
-            version={version}
             requirement={selectedReqId ? requirementById.get(selectedReqId) : undefined}
             review={selectedReview}
             reviews={reviews}

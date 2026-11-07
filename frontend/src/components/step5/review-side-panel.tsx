@@ -9,11 +9,10 @@
  *   History   saved SRS versions and the review milestones.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCircle2, CircleAlert, FlaskConical, History, Loader2, MessageSquare, Pin, Quote } from "lucide-react";
+import { useEffect, useState } from "react";
+import { CheckCircle2, CircleAlert, History, Loader2, MessageSquare, Pin, Quote } from "lucide-react";
 
 import type { ReportRequirement, RequirementReview, ReviewState } from "@/api/report";
-import { generateTestCases, getTestCases, testCaseStatus, type TestCase, type TestSuite } from "@/api/report";
 import { lookupTranscript, type TranscriptUtterance } from "@/api/simulation";
 import type { GraphData } from "@/components/graph";
 import { ACTION_CONFIG, ACTION_LABEL_KEY, roleStyle, type SrsActionType } from "@/components/step3/types";
@@ -26,19 +25,16 @@ import { useT } from "@/lib/i18n";
 import type { Project } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-type Tab = "evidence" | "comments" | "tests" | "history";
+type Tab = "evidence" | "comments" | "history";
 
 const TABS: { id: Tab; Icon: typeof Quote }[] = [
   { id: "evidence", Icon: Quote },
   { id: "comments", Icon: MessageSquare },
-  { id: "tests", Icon: FlaskConical },
   { id: "history", Icon: History },
 ];
 
 interface ReviewSidePanelProps {
   simulationId: string;
-  reportId: string | null;
-  version: number;
   requirement: ReportRequirement | undefined;
   review: RequirementReview | undefined;
   reviews: ReviewState | null;
@@ -58,8 +54,6 @@ function formatTime(value: string | null | undefined): string {
 
 export function ReviewSidePanel({
   simulationId,
-  reportId,
-  version,
   requirement,
   review,
   reviews,
@@ -112,125 +106,11 @@ export function ReviewSidePanel({
           />
         ) : tab === "comments" ? (
           <CommentsTab review={review} locked={locked} busy={busy} onComment={onComment} />
-        ) : tab === "tests" ? (
-          <TestsTab reportId={reportId} version={version} reqId={review?.req_id ?? requirement?.req_id} />
         ) : (
           <HistoryTab reviews={reviews} />
         )}
       </div>
     </aside>
-  );
-}
-
-/** Acceptance test cases of the selected requirement, with a button to generate the whole suite. */
-function TestsTab({
-  reportId,
-  version,
-  reqId,
-}: {
-  reportId: string | null;
-  version: number;
-  reqId: string | undefined;
-}) {
-  const { t } = useT();
-  const [suite, setSuite] = useState<TestSuite | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [generating, setGenerating] = useState(false);
-
-  useEffect(() => {
-    if (!reportId) return;
-    let active = true;
-    setLoading(true);
-    getTestCases(reportId)
-      .then((s) => {
-        if (active) setSuite(s);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [reportId, version]);
-
-  const generate = useCallback(async () => {
-    if (!reportId) return;
-    setGenerating(true);
-    try {
-      const { task_id } = await generateTestCases(reportId);
-      for (;;) {
-        await new Promise((r) => setTimeout(r, 900));
-        const task = await testCaseStatus(reportId, task_id);
-        if (task.status === "completed" || task.status === "failed") break;
-      }
-      setSuite(await getTestCases(reportId));
-    } catch {
-      /* the empty state stays, letting the user retry */
-    } finally {
-      setGenerating(false);
-    }
-  }, [reportId]);
-
-  const cases = useMemo(
-    () => (suite && reqId ? suite.cases.filter((c) => c.req_id === reqId) : []),
-    [suite, reqId],
-  );
-
-  if (!reqId) {
-    return <p className="p-2 text-xs text-muted-foreground">{t("step5.tests.selectReq")}</p>;
-  }
-
-  return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs text-muted-foreground">
-          {suite ? t("step5.tests.count", { n: cases.length }) : t("step5.tests.none")}
-        </span>
-        <Button size="sm" variant="outline" onClick={generate} disabled={generating || loading}>
-          {generating ? (
-            <Loader2 className="size-3.5 animate-spin" aria-hidden />
-          ) : (
-            <FlaskConical className="size-3.5" aria-hidden />
-          )}
-          {suite ? t("step5.tests.regenerate") : t("step5.tests.generate")}
-        </Button>
-      </div>
-
-      {loading ? (
-        <p className="p-2 text-xs text-muted-foreground">{t("step5.tests.loading")}</p>
-      ) : suite && cases.length === 0 ? (
-        <p className="p-2 text-xs text-muted-foreground">{t("step5.tests.noneForReq")}</p>
-      ) : (
-        cases.map((c) => <TestCaseRow key={c.case_id} tc={c} />)
-      )}
-    </div>
-  );
-}
-
-function TestCaseRow({ tc }: { tc: TestCase }) {
-  const { t } = useT();
-  const rows: [string, string][] = [
-    [t("step5.tests.preconditions"), tc.preconditions],
-    [t("step5.tests.steps"), tc.steps],
-    [t("step5.tests.expected"), tc.expected_result],
-  ];
-  if (tc.test_data && tc.test_data !== "TBD") rows.push([t("step5.tests.data"), tc.test_data]);
-  return (
-    <div className="space-y-1 rounded-lg border border-border/70 bg-muted/30 p-2.5">
-      <div className="flex items-center justify-between gap-2">
-        <span className="font-mono text-[11px] font-semibold">{tc.case_id}</span>
-        <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
-          {t(`step5.tests.method.${tc.method}`)}
-        </span>
-      </div>
-      {rows.map(([label, value]) => (
-        <p key={label} className="text-xs leading-snug">
-          <span className="font-medium text-muted-foreground">{label}: </span>
-          {value || "—"}
-        </p>
-      ))}
-    </div>
   );
 }
 

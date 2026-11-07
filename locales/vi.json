@@ -708,29 +708,9 @@
    "aria": "Chi tiết requirement",
    "evidence": "Bằng chứng",
    "comments": "Bình luận",
-   "tests": "Kiểm thử",
    "history": "Lịch sử",
    "hide": "Ẩn panel chi tiết",
    "show": "Hiện panel chi tiết"
-  },
-  "tests": {
-   "selectReq": "Chọn một yêu cầu để xem test case.",
-   "none": "Chưa sinh test case.",
-   "noneForReq": "Yêu cầu này chưa có test case.",
-   "loading": "Đang tải test case…",
-   "count": "{n} test case",
-   "generate": "Sinh test case",
-   "regenerate": "Sinh lại",
-   "preconditions": "Tiền điều kiện",
-   "steps": "Các bước",
-   "expected": "Kết quả mong đợi",
-   "data": "Dữ liệu thử",
-   "method": {
-    "test": "Kiểm thử",
-    "demonstration": "Trình diễn",
-    "inspection": "Rà soát",
-    "analysis": "Phân tích"
-   }
   },
   "evidence": {
    "meeting": "Phát biểu trong cuộc họp",

@@ -417,47 +417,6 @@ def test_review_version_conflict(report_dirs):
         set_requirement_review(rid, "SRS-CLEAN-001", "approved", 99)
 
 
-# ---- Acceptance test cases (S4-04) ----
-
-def test_generate_test_cases_from_acceptance_criteria(report_dirs):
-    from app.services.report.test_cases import generate_test_cases, load_test_cases
-    rid = _clean_report()
-    assert load_test_cases(rid) is None  # not generated yet
-    suite = generate_test_cases(rid)
-    assert suite["total"] == 1
-    case = suite["cases"][0]
-    assert case["case_id"] == "TC-SRS-CLEAN-001-1" and case["method"] == "test"
-    assert case["preconditions"] == "logged in" and case["steps"] == "pick a slot"
-    assert case["expected_result"] == "booked" and case["test_data"] == "TBD"  # nothing fabricated
-    assert load_test_cases(rid)["by_requirement"]["SRS-CLEAN-001"] == ["TC-SRS-CLEAN-001-1"]
-
-
-def test_test_case_without_criteria_is_tbd(report_dirs):
-    from app.services.report.test_cases import generate_test_cases
-    rid = _completed_report_with_content()  # its requirement has no acceptance criteria
-    suite = generate_test_cases(rid)
-    assert suite["total"] == 1 and suite["cases"][0]["expected_result"] == "TBD"
-
-
-def test_edit_test_case_survives_regenerate(report_dirs):
-    from app.services.report.test_cases import generate_test_cases, update_test_case
-    rid = _clean_report()
-    generate_test_cases(rid)
-    update_test_case(rid, "TC-SRS-CLEAN-001-1", {"test_data": "user A, slot 9am"}, 1)
-    again = generate_test_cases(rid)  # statement unchanged -> the hand-edited case is kept
-    case = again["cases"][0]
-    assert case["test_data"] == "user A, slot 9am" and case["source"] == "edited"
-
-
-def test_export_includes_generated_test_cases(report_dirs):
-    from app.services.report.export import export_md
-    from app.services.report.test_cases import generate_test_cases
-    rid = _clean_report()
-    assert "Acceptance Test Cases" not in export_md(rid).data.decode("utf-8")
-    generate_test_cases(rid)
-    assert "Acceptance Test Cases" in export_md(rid).data.decode("utf-8")
-
-
 # ---- Generator (mocked normalizer, no LLM) ----
 
 class _FakeNormalizer:
