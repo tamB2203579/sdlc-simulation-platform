@@ -708,9 +708,29 @@
    "aria": "Requirement details",
    "evidence": "Evidence",
    "comments": "Comments",
+   "tests": "Tests",
    "history": "History",
    "hide": "Hide the details panel",
    "show": "Show the details panel"
+  },
+  "tests": {
+   "selectReq": "Select a requirement to see its test cases.",
+   "none": "No test cases generated yet.",
+   "noneForReq": "No test cases for this requirement.",
+   "loading": "Loading test cases…",
+   "count": "{n} test case(s)",
+   "generate": "Generate test cases",
+   "regenerate": "Regenerate",
+   "preconditions": "Preconditions",
+   "steps": "Steps",
+   "expected": "Expected result",
+   "data": "Test data",
+   "method": {
+    "test": "Test",
+    "demonstration": "Demonstration",
+    "inspection": "Inspection",
+    "analysis": "Analysis"
+   }
   },
   "evidence": {
    "meeting": "Meeting statements",
