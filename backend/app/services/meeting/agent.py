@@ -21,7 +21,7 @@ from oasis.social_platform.typing import ActionType
 from app.config import Config
 from app.services.meeting.platform import MeetingAction
 from app.services.meeting.roles import MEETING_SYSTEM_TEMPLATE, participant_name, participant_role_group, system_profile
-from app.services.meeting.srs import ACTION_GUIDE, EVIDENCE_ACTIONS, Phase, SrsAction
+from app.services.meeting.srs import ACTION_GUIDE, EVIDENCE_ACTIONS, ROUND_PHASES, Phase, SrsAction
 from app.services.meeting.transcript import RequirementThread, Utterance, build_threads, fetch_utterances, render_meeting_state
 from app.services.simulation_config_generator import agent_role
 
@@ -30,6 +30,7 @@ agent_log = logging.getLogger("social.agent")
 
 AGENT_TEMPERATURE = 0.4
 TARGETED_ACTIONS = frozenset(action for action in SrsAction if action is not SrsAction.PROPOSE_REQUIREMENT)
+PASS_GUIDE = "pass this turn when you have nothing new to add to the meeting"
 MIN_EVIDENCE_CHARS = 12
 _QUOTE_CHARS = "\"'“”‘’«»`*"
 _DASH_CHARS = "\u2010\u2011\u2012\u2013\u2014\u2212"
@@ -196,6 +197,24 @@ def action_targets(
     return [thread.post_id for thread in threads]
 
 
+def action_usage_hint(agent_id: int, utterances: Sequence[Utterance], available: Sequence[SrsAction]) -> str:
+    """The speaker's tool usage so far and a nudge toward this turn's actions it has never used; empty when none."""
+    counts: Dict[str, int] = {}
+    for utterance in utterances:
+        if utterance.agent_id == agent_id:
+            counts[utterance.action] = counts.get(utterance.action, 0) + 1
+    unused = [action.value for action in available if action.value not in counts]
+    # A turn with one action leaves nothing to choose, so a nudge would only add noise.
+    if len(available) < 2 or not unused:
+        return ""
+    used = ", ".join(f"{name} x{count}" for name, count in counts.items()) or "none yet"
+    return (
+        f"## Your actions so far\nUsed: {used}.\n"
+        f"Not tried yet: {', '.join(unused)}. Try one of these this turn if it fits the meeting; "
+        "do not force it when another action is clearly needed."
+    )
+
+
 def tool_schema(
     action: SrsAction,
     post_ids: Optional[List[int]],
@@ -251,6 +270,18 @@ def tool_schema(
     }
 
 
+def pass_tool_schema() -> Dict[str, Any]:
+    """OpenAI tool schema of the do_nothing action, which takes no arguments."""
+    return {
+        "type": "function",
+        "function": {
+            "name": ActionType.DO_NOTHING.value,
+            "description": PASS_GUIDE,
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    }
+
+
 class MeetingEnvironment(SocialEnvironment):
     """What a participant observes on its turn: the meeting goal, the meeting so far, the uncovered agenda,
     graph context and the actions it may take."""
@@ -260,20 +291,24 @@ class MeetingEnvironment(SocialEnvironment):
         turn: Turn,
         utterances: Sequence[Utterance],
         targets: Dict[SrsAction, Optional[List[int]]],
+        allow_pass: bool = False,
     ) -> str:
         options = []
         for action, post_ids in targets.items():
             where = f" (on {', '.join(f'#{i}' for i in post_ids)})" if post_ids else ""
             options.append(f"- {action.value}: {ACTION_GUIDE[action]}{where}")
+        if allow_pass:
+            options.append(f"- {ActionType.DO_NOTHING.value}: {PASS_GUIDE}")
         sections = []
         if turn.goal:
             sections.append(f"## Meeting goal\n{turn.goal}")
         sections.append(f"## Meeting so far\n{render_meeting_state(utterances)}")
         if turn.phase is Phase.CUSTOMER:
+            # The questions themselves, not the thread's last reply, which is often the Domain Expert's.
             pending_questions = [
-                f"- #{thread.post_id}: {thread.replies[-1].content}"
+                f"- #{thread.post_id}: {question.content}"
                 for thread in build_threads(utterances)
-                if thread.needs_customer_reply() and thread.replies
+                for question in thread.pending_questions()
             ]
             if pending_questions:
                 sections.append("## Questions awaiting your answer\n" + "\n".join(pending_questions))
@@ -291,6 +326,9 @@ class MeetingEnvironment(SocialEnvironment):
                     f"Write one specification for requirement #{thread.post_id} only. "
                     "Do not cover or combine other requirements."
                 )
+        usage = action_usage_hint(self.action.agent_id, utterances, list(targets))
+        if usage:
+            sections.append(usage)
         outside_rule = (
             " Challenge or ask the Customer to confirm any [outside agenda] requirement before specifying it."
             if turn.phase is Phase.BA
@@ -369,6 +407,14 @@ class MeetingAgent(SocialAgent):
         """Record a rejected tool call so the turn retries with the reason instead of skipping silently."""
         self.rejections.append({"action": action.value, "reason": reason, "error": error, **details})
         return {"success": False, "error": error}
+
+    async def _pass(self) -> Dict[str, Any]:
+        """Skip the turn; recorded as do_nothing in the trace, so it is not an utterance."""
+        if self._acted:
+            return {"success": False, "error": "Only one action per turn."}
+        self._acted = True
+        self.skip_reason = ActionType.DO_NOTHING.value
+        return await self.env.action.do_nothing()
 
     def _guarded(
         self,
@@ -477,8 +523,14 @@ class MeetingAgent(SocialAgent):
             )
             for action, post_ids in targets.items()
         ])
+        # Discussion turns may pass; a Customer with unanswered questions and the closing turns may not.
+        allow_pass = turn.phase in ROUND_PHASES and not (
+            turn.phase is Phase.CUSTOMER and any(thread.needs_customer_reply() for thread in self._threads)
+        )
+        if allow_pass:
+            self.add_tools([FunctionTool(self._pass, openai_tool_schema=pass_tool_schema())])
         self._acted = False
-        prompt = await self.env.to_text_prompt(turn, utterances, targets)
+        prompt = await self.env.to_text_prompt(turn, utterances, targets, allow_pass)
         # Only the Customer may verify evidence from its own self-description.
         self._observation = self._build_observation(prompt)
         agent_log.info(f"Agent {self.social_agent_id} observing environment: {prompt}")

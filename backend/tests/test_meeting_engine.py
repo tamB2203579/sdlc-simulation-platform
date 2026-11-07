@@ -619,6 +619,55 @@ def test_customer_prioritizes_unanswered_questions_and_ba_skips_already_asked_th
     assert ba.turn_targets(ba_turn, threads)[SrsAction.CLARIFY_QUESTION] == [1]
 
 
+def test_customer_is_shown_the_ba_question_not_the_last_reply(tmp_path, model):
+    """A Domain Expert reply after the BA's question must not replace the question shown to the Customer."""
+    utterances = [
+        _u(1, 0, SrsAction.PROPOSE_REQUIREMENT, 1, "Refund policy"),
+        _u(2, 1, SrsAction.CLARIFY_QUESTION, 1, "Do providers support partial refunds?"),
+        _u(3, 2, SrsAction.ASSERT_CONSTRAINT, 1, "Refunds go back within 7 days."),
+    ]
+    customer = MeetingAgent(0, {"role": "Customer"}, str(tmp_path / "meeting.db"), model)
+    turn = Turn(2, Phase.CUSTOMER, allowed_actions(Phase.CUSTOMER))
+    targets = customer.turn_targets(turn, build_threads(utterances))
+    prompt = asyncio.run(customer.env.to_text_prompt(turn, utterances, targets))
+    assert "## Questions awaiting your answer\n- #1: Do providers support partial refunds?\n" in prompt
+    assert "- #1: Refunds go back within 7 days." not in prompt
+
+
+def test_discussion_turns_may_pass_but_a_customer_with_open_questions_may_not(tmp_path, model, monkeypatch):
+    """do_nothing is offered in round phases, records no utterance and sets the skip reason; it is withheld from a Customer owing an answer."""
+    db_path = str(tmp_path / "meeting.db")
+    offered = {}
+
+    async def fake_astep(self, user_msg):
+        offered[self.role] = (set(self.tool_dict), user_msg.content)
+        if "do_nothing" in self.tool_dict:
+            await self.tool_dict["do_nothing"].async_call()
+        return SimpleNamespace(info={"tool_calls": []})
+
+    monkeypatch.setattr(MeetingAgent, "astep", fake_astep)
+    ba = MeetingAgent(1, {"role": "BA"}, db_path, model)
+    customer = MeetingAgent(0, {"role": "Customer"}, db_path, model)
+    for agent in (ba, customer):
+        agent.env.action.do_nothing = MagicMock(side_effect=lambda: asyncio.sleep(0, {"success": True}))
+    pending = [
+        _u(1, 0, SrsAction.PROPOSE_REQUIREMENT, 1, "Refund policy"),
+        _u(2, 1, SrsAction.CLARIFY_QUESTION, 1, "Partial refunds?"),
+    ]
+    monkeypatch.setattr("app.services.meeting.agent.fetch_utterances", lambda *_a, **_k: pending)
+
+    ba.turn = Turn(2, Phase.BA, allowed_actions(Phase.BA), agenda=("Loyalty",))
+    asyncio.run(ba.perform_action_by_llm())
+    assert "do_nothing" in offered["BA"][0] and "- do_nothing:" in offered["BA"][1]
+    assert ba.skip_reason == "do_nothing"
+    ba.env.action.do_nothing.assert_called_once()
+
+    customer.turn = Turn(2, Phase.CUSTOMER, allowed_actions(Phase.CUSTOMER))
+    asyncio.run(customer.perform_action_by_llm())
+    assert "do_nothing" not in offered["Customer"][0]
+    customer.env.action.do_nothing.assert_not_called()
+
+
 def test_meeting_stops_when_requested(simulation, model):
     """A stop request ends the meeting as stopped after the seed round."""
     run = MeetingRun(simulation, 3, model=model)
@@ -1521,3 +1570,22 @@ def test_seed_round_records_priority_from_initial_posts(simulation, model, monke
     seed_u = utterances[0]
     assert seed_u.action == "propose_requirement"
     assert seed_u.priority == "must"
+
+
+def test_action_usage_hint_nudges_toward_unused_actions():
+    from app.services.meeting.agent import action_usage_hint
+    from app.services.meeting.transcript import Utterance
+
+    utterances = [
+        Utterance(1, 1, "Bob", "BA", "clarify_question", "?", post_id=1),
+        Utterance(2, 1, "Bob", "BA", "clarify_question", "?", post_id=1),
+        Utterance(3, 0, "Lan", "Customer", "challenge_assumption", "!", post_id=1),
+    ]
+    available = [SrsAction.CLARIFY_QUESTION, SrsAction.CHALLENGE_ASSUMPTION, SrsAction.SYNTHESIZE_SPEC]
+    hint = action_usage_hint(1, utterances, available)
+    assert "Used: clarify_question x2." in hint
+    # Another speaker's challenge does not count as this BA's.
+    assert "Not tried yet: challenge_assumption, synthesize_spec." in hint
+    assert action_usage_hint(1, utterances, [SrsAction.SYNTHESIZE_SPEC]) == ""
+    assert action_usage_hint(1, utterances, [SrsAction.CLARIFY_QUESTION, SrsAction.PROPOSE_REQUIREMENT]).count("propose_requirement") == 1
+    assert action_usage_hint(1, utterances[:2], [SrsAction.CLARIFY_QUESTION]) == ""

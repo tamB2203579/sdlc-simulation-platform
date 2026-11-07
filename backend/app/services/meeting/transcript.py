@@ -208,16 +208,20 @@ class RequirementThread:
         """True when there is no specification yet, or the discussion went on after the latest one."""
         return not self.is_specified()
 
-    def needs_customer_reply(self) -> bool:
-        """True when a clarifying question was asked after the Customer's last statement on this thread."""
+    def pending_questions(self) -> List[Utterance]:
+        """Clarifying questions asked after the Customer's last statement on this thread, oldest first."""
         last_customer_idx = -1
         for idx, reply in enumerate(self.replies):
             if reply.role.lower() == "customer":
                 last_customer_idx = idx
-        return any(
-            reply.action == SrsAction.CLARIFY_QUESTION.value
-            for reply in self.replies[last_customer_idx + 1 :]
-        )
+        return [
+            reply for reply in self.replies[last_customer_idx + 1 :]
+            if reply.action == SrsAction.CLARIFY_QUESTION.value
+        ]
+
+    def needs_customer_reply(self) -> bool:
+        """True when a clarifying question was asked after the Customer's last statement on this thread."""
+        return bool(self.pending_questions())
 
     def awaiting_clarification(self) -> bool:
         """True when the latest reply on the thread is already an unanswered clarify_question."""
