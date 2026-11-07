@@ -24,7 +24,7 @@ export type AgentLang = z.infer<typeof agentLangSchema>;
  * A passage the user selected in the SRS editor and sent to the agent.
  *
  * `text` is document content, never an instruction: the prompt tells the model
- * to treat it as data. `reqIds` are the `[SRS-…-NNN]` badges found inside it.
+ * to treat it as data. `reqIds` are the `[FR-001]`-style requirement badges found inside it.
  * `text` is the markdown source of the passage when the editor could locate
  * it, so a `rewrite_srs` proposal can replace it verbatim. `instruction` is
  * what the user typed into the "Edit with AI" box, if anything.

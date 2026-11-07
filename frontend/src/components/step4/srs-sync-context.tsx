@@ -79,22 +79,7 @@ export function SrsSyncProvider({ simulationId, children }: SrsSyncProviderProps
             (type.length > 2 && text.includes(type))
           );
         });
-        if (matches.length > 0) {
-          return matches.slice(0, 4).map((n) => n.id);
-        }
-
-        let hash = 0;
-        for (let i = 0; i < reqId.length; i++) {
-          hash = (hash << 5) - hash + reqId.charCodeAt(i);
-          hash |= 0;
-        }
-        const startIndex = Math.abs(hash) % graphNodes.length;
-        const count = Math.min(graphNodes.length, (Math.abs(hash >> 3) % 3) + 1);
-        const picked: string[] = [];
-        for (let i = 0; i < count; i++) {
-          picked.push(graphNodes[(startIndex + i) % graphNodes.length].id);
-        }
-        return picked;
+        return matches.slice(0, 4).map((n) => n.id);
       }
 
       return [];

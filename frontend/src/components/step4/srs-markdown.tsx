@@ -5,7 +5,7 @@
  *
  * Two things differ from the agent's `MarkdownText`: headings carry the anchor
  * ids from the outline so the tree can scroll to them, and requirement ids like
- * `[SRS-COURTB-001]` become clickable badges that drive the graph focus.
+ * `[FR-001]` (or legacy `[SRS-COURTB-001]`) become clickable badges that drive the graph focus.
  *
  * A tiny remark transformer splits text nodes around those ids; no raw HTML is
  * allowed, so document content still cannot inject markup.
@@ -17,9 +17,9 @@ import remarkGfm from "remark-gfm";
 
 import type { ReportSection } from "@/api/report";
 import type { MdNode, SrsMarkdownProps } from "@/components/step4/types";
+import { REQ_ID_PATTERN } from "@/lib/report/review";
 import { cn } from "@/lib/utils";
 
-const BADGE_ID = /\[(SRS-[A-Z0-9]+-\d{3})\]/g;
 
 function badgeNode(id: string): MdNode {
   return {
@@ -34,7 +34,7 @@ function badgeNode(id: string): MdNode {
 
 function splitText(value: string): MdNode[] {
   const parts: MdNode[] = [];
-  const pattern = new RegExp(BADGE_ID.source, "g");
+  const pattern = new RegExp(REQ_ID_PATTERN.source, "g");
   let last = 0;
   let match: RegExpExecArray | null;
 
@@ -53,7 +53,7 @@ function walk(node: MdNode): void {
   if (!node.children) return;
   const next: MdNode[] = [];
   for (const child of node.children) {
-    if (child.type === "text" && typeof child.value === "string" && child.value.includes("[SRS-")) {
+    if (child.type === "text" && typeof child.value === "string" && new RegExp(REQ_ID_PATTERN.source).test(child.value)) {
       next.push(...splitText(child.value));
     } else {
       walk(child);
@@ -63,7 +63,7 @@ function walk(node: MdNode): void {
   node.children = next;
 }
 
-/** Remark plugin: turn `[SRS-…-NNN]` into a `span[data-req-id]`. */
+/** Remark plugin: turn a `[FR-001]`-style id into a `span[data-req-id]`. */
 function remarkReqBadges(): (tree: unknown) => void {
   return (tree) => walk(tree as MdNode);
 }

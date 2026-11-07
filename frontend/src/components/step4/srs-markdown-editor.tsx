@@ -45,6 +45,7 @@ import type {
 } from "@/components/step4/types";
 import { useT } from "@/lib/i18n";
 import { locatePassage } from "@/lib/report/locate-passage";
+import { REQ_ID_PATTERN } from "@/lib/report/review";
 import { splitBySections } from "@/lib/report/split-markdown";
 import { cn } from "@/lib/utils";
 
@@ -63,7 +64,6 @@ const CodeMirrorEditor = dynamic(
 /** Delay before typing is shared with the other panes (local only, no request). */
 const SYNC_MS = 300;
 const STICKY_THRESHOLD_PX = 48;
-const BADGE_IDS = /\[(SRS-[A-Z0-9]+-\d{3})\]/g;
 /** Matches the agent's selection limit (`agentSelectionSchema.text`). */
 const SELECTION_SOURCE_MAX = 8000;
 
@@ -281,7 +281,7 @@ export function SrsMarkdownEditor({ sections, streamText, streaming }: SrsMarkdo
       const source = range ? markdownRef.current.slice(range.start, range.end) : text;
       const passage = source.length <= SELECTION_SOURCE_MAX ? source : text;
 
-      const reqIds = Array.from(passage.matchAll(BADGE_IDS), (match) => match[1]);
+      const reqIds = Array.from(passage.matchAll(new RegExp(REQ_ID_PATTERN.source, "g")), (match) => match[1]);
       const quoted = passage
         .trim()
         .split("\n")

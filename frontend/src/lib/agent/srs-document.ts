@@ -13,6 +13,7 @@ import type { Diagram, DiagramTask, ReportDocument, ReportSummary } from "@/api/
 import { BackendError, callBackend } from "./backend";
 import { REPORT_ID_PATTERN } from "./config";
 import type { AgentContext } from "./context";
+import { REQ_ID_SOURCE } from "@/lib/report/review";
 
 export type { Diagram, DiagramTask, ReportDocument };
 
@@ -112,9 +113,7 @@ export function findSection(markdown: string, query: string): SrsSection | null 
   return { heading, body: raw.trim() };
 }
 
-const REQ_ID = /SRS-[A-Z0-9]+-\d{3}/g;
-
-/** Requirement ids (`SRS-…-NNN`) mentioned in a passage, deduplicated. */
+/** Requirement ids (`FR-001`, `NFR-002`, legacy `SRS-…-NNN`) mentioned in a passage, deduplicated. */
 export function requirementIdsIn(text: string): string[] {
-  return Array.from(new Set(text.match(REQ_ID) ?? []));
+  return Array.from(new Set(text.match(new RegExp(REQ_ID_SOURCE, "g")) ?? []));
 }

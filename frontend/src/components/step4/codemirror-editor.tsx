@@ -8,7 +8,7 @@
  * position and caret stable (a controlled `value` prop would replace the whole
  * document on every poll).
  *
- * `[SRS-…-NNN]` tokens are decorated so they look like the preview badges and
+ * `[FR-001]`-style requirement tokens are decorated so they look like the preview badges and
  * stay clickable, which is the Edit-side half of the graph sync.
  */
 
@@ -25,8 +25,9 @@ import {
 import { RangeSetBuilder } from "@codemirror/state";
 
 import type { CodeMirrorEditorProps } from "@/components/step4/types";
+import { REQ_ID_PATTERN } from "@/lib/report/review";
 
-const BADGE_SOURCE = "\\[SRS-[A-Z0-9]+-\\d{3}\\]";
+const BADGE_SOURCE = REQ_ID_PATTERN.source;
 
 function buildDecorations(view: EditorView): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>();

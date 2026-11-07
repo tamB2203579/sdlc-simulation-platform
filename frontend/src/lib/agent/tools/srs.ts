@@ -23,7 +23,7 @@ export function readSrsTool(context: AgentContext) {
   return tool({
     description:
       "Read the SRS document as it currently reads in the editor. Without `section` it returns the outline (every heading with its level) " +
-      "plus document metadata. With `section` (a heading title, or a requirement id such as SRS-BOOK-003) it " +
+      "plus document metadata. With `section` (a heading title, or a requirement id such as FR-003 or NFR-001) it " +
       "returns that section's current markdown body verbatim. Call it before rewrite_srs when no passage is " +
       "selected, and copy passages from its output exactly.",
     inputSchema: z.object({

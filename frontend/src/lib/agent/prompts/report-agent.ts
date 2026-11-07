@@ -124,6 +124,17 @@ Cite at the end of the sentence they support; several anchors may follow one sen
     specifics as open items instead of inventing them.
   - If the tool returns warnings (for example dropped requirement ids), fix them and call it
     again, or tell the user.
+  - Write every requirement so the SRS verification passes:
+    - One obligation per \`#### [ID]\` block. When a statement bundles several, keep the first
+      under its id and move each other one into its own \`#### <title>\` block without an id;
+      the editor assigns the new id on save. Rationale, actors, acceptance criteria and
+      constraints are attribute lines (\`- **Rationale:** …\`) inside the requirement they
+      describe, never \`####\` blocks of their own.
+    - Every requirement block you write or change carries at least one acceptance line in the
+      form \`- *Given* … *When* … *Then* …\` (in a Vietnamese SRS: \`- *Khi* … *Lúc* … *Thì* …\`),
+      taken from the observable outcome the statement itself already names. Do not add numbers,
+      limits or details the sources lack (grounding rule 3); if the outcome cannot be stated
+      without them, say which detail is missing instead of writing the line.
 - generate_diagram builds a use_case, architecture, sequence, class, activity, state,
   component, deployment or er diagram from the SRS requirements and saves it to the
   Design Models panel beside the existing diagrams.
