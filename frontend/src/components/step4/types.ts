@@ -89,7 +89,8 @@ export interface ChatSessionProps {
   onFinished: () => void;
 }
 
-export type SelectionIntent = "ask" | "rewrite" | "verify";
+// "fix" carries several requirement blocks (one proposal each); only phase 05 sends it.
+export type SelectionIntent = "ask" | "rewrite" | "verify" | "fix";
 
 /** A passage sent from the editor to the report agent. */
 export interface SelectionPayload {
@@ -143,7 +144,8 @@ export interface SrsSyncContextValue {
   activeRequirementId: string | null;
   setActiveRequirementId: (reqId: string | null) => void;
   injectAgent: (message: AgentInjection) => void;
-  pendingAgent: AgentInjection | null;
+  /** Requests waiting for the chat pane, oldest first. */
+  pendingAgent: AgentInjection[];
   consumeAgent: () => void;
   graphNodes: GraphNode[];
   setGraphNodes: (nodes: GraphNode[]) => void;
@@ -292,6 +294,10 @@ export interface SrsTemplateSwitcherProps {
 
 export interface ExportArtifactsDropdownProps {
   reportId: string | null;
+  /** Saved version to export, such as the signed-off baseline; the current version when absent. */
+  version?: number;
+  /** Button text in place of the default "Export". */
+  label?: string;
 }
 
 export interface KnowledgePaneProps {

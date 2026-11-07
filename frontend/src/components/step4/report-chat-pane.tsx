@@ -18,6 +18,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useChat } from "@ai-sdk/react";
+import { toast } from "sonner";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import {
   ArrowRight,
@@ -33,6 +34,12 @@ import {
   X,
 } from "lucide-react";
 
+import {
+  applyAllProposals,
+  asRewriteProposal,
+  readyProposalCount,
+  type RewriteProposal,
+} from "@/components/step4/agent-tool-results";
 import { ChatMessage } from "@/components/step4/chat-message";
 import { useSrsSync } from "@/components/step4/srs-sync-context";
 import type {
@@ -606,26 +613,34 @@ function ChatSession({
     onBusyChange(isBusy);
   }, [isBusy, onBusyChange]);
 
-  // Selections from the SRS editor arrive as a finished prompt. If the agent is
-  // mid-answer, hold the request until it goes idle instead of dropping it.
-  const [queued, setQueued] = useState<{
-    prompt: string;
-    selection: AgentSelection;
-  } | null>(null);
+  // Selections from the SRS editor arrive as finished prompts. While the agent is
+  // answering, they wait here and are sent one at a time, oldest first.
+  const [queued, setQueued] = useState<{ prompt: string; selection: AgentSelection }[]>([]);
+  // Set between sending a request and the agent turning busy, so the next one waits for it.
+  const sendingRef = useRef(false);
+  // Requests already taken, so an effect that runs twice (StrictMode) cannot queue one again.
+  const takenRef = useRef(new Set<string>());
 
   useEffect(() => {
-    if (!pendingAgent) return;
+    if (!pendingAgent.length) return;
     consumeAgent();
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- moves a one-shot request from another pane into this queue.
-    setQueued({ prompt: pendingAgent.prompt, selection: pendingAgent.selection });
+    const fresh = pendingAgent.filter(({ id }) => !takenRef.current.has(id));
+    fresh.forEach(({ id }) => takenRef.current.add(id));
+    if (!fresh.length) return;
+    setQueued((current) => [...current, ...fresh.map(({ prompt, selection }) => ({ prompt, selection }))]);
   }, [consumeAgent, pendingAgent]);
 
   useEffect(() => {
-    if (!queued || isBusy) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- the queued prompt is sent exactly once, right here.
-    setQueued(null);
-    selectionRef.current = queued.selection;
-    void sendMessage({ text: queued.prompt });
+    if (isBusy) sendingRef.current = false;
+  }, [isBusy]);
+
+  useEffect(() => {
+    if (!queued.length || isBusy || sendingRef.current) return;
+    const [next, ...rest] = queued;
+    sendingRef.current = true;
+    setQueued(rest);
+    selectionRef.current = next.selection;
+    void sendMessage({ text: next.prompt });
   }, [isBusy, queued, sendMessage]);
 
   // Starter questions are generated from the run overview, so they follow the
@@ -663,6 +678,32 @@ function ChatSession({
     node.style.height = "auto";
     node.style.height = `${Math.min(node.scrollHeight, 168)}px`;
   }, [input]);
+
+  // Every rewrite proposal in the conversation, oldest first, for "Apply all".
+  const proposals = useMemo(
+    () =>
+      messages.flatMap((message) =>
+        message.parts.flatMap((part) => {
+          const done = part.type === "tool-rewrite_srs" && "state" in part && part.state === "output-available";
+          const proposal = done && "output" in part ? asRewriteProposal(part.output) : null;
+          return proposal ? [proposal as RewriteProposal] : [];
+        }),
+      ),
+    [messages],
+  );
+  // Not while the agent streams: every token changes `messages`, and the bar is hidden then anyway.
+  const readyCount = useMemo(
+    () => (isBusy || !proposals.length ? 0 : readyProposalCount(report.markdown, proposals)),
+    [isBusy, proposals, report.markdown],
+  );
+
+  // Applying edits the working copy only; the user keeps it with Save.
+  const applyAll = () => {
+    const result = applyAllProposals(report.markdown, proposals);
+    if (!result.applied) return;
+    report.edit(result.markdown);
+    toast.success(t("agent.rewrite.appliedAllToast", { count: result.applied }));
+  };
 
   const submit = (text: string) => {
     const trimmed = text.trim();
@@ -766,6 +807,20 @@ function ChatSession({
             className="shrink-0"
           >
             <X className="size-3.5" aria-hidden />
+          </button>
+        </div>
+      ) : null}
+
+      {readyCount > 0 && !isBusy ? (
+        <div className="mx-3 mt-2 flex shrink-0 items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs">
+          <span className="text-foreground/80">{t("agent.rewrite.readyCount", { count: readyCount })}</span>
+          <button
+            type="button"
+            onClick={applyAll}
+            className="inline-flex shrink-0 items-center gap-1 rounded-md bg-primary px-2.5 py-1 font-medium text-primary-foreground transition-opacity hover:opacity-90"
+          >
+            <Check className="size-3.5" aria-hidden />
+            {t("agent.rewrite.applyAll")}
           </button>
         </div>
       ) : null}

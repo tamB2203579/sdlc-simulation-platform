@@ -17,20 +17,24 @@ const LINE_PREFIX = /^[ \t]*(?:#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+|\d+[.)][ \t]+)*/
 /** Inline markup that never shows up in rendered text. */
 const INLINE_MARKUP = /[*_`|]/;
 
-export function locatePassage(markdown: string, passage: string): PassageRange | null {
-  if (!passage.trim()) return null;
+/**
+ * The markdown with its markup stripped, and where every kept character came from. Built in one
+ * linear pass and kept for the last document seen, since every proposal card asks about the same one.
+ */
+let projected: { markdown: string; plain: string; origin: number[] } | null = null;
 
-  const exact = markdown.indexOf(passage);
-  if (exact >= 0) return { start: exact, end: exact + passage.length };
-
-  // Strip the markdown, remembering where every kept character came from.
-  let plain = "";
+function project(markdown: string) {
+  if (projected?.markdown === markdown) return projected;
+  const chars: string[] = [];
   const origin: number[] = [];
   let lineStart = true;
+  // Tracked instead of asking the growing string, which made the pass quadratic.
+  let lastSpace = true;
   const pushSpace = (at: number) => {
-    if (plain && !plain.endsWith(" ")) {
-      plain += " ";
+    if (!lastSpace) {
+      chars.push(" ");
       origin.push(at);
+      lastSpace = true;
     }
   };
 
@@ -54,10 +58,21 @@ export function locatePassage(markdown: string, passage: string): PassageRange |
       pushSpace(i);
       continue;
     }
-    plain += ch;
+    chars.push(ch);
     origin.push(i);
+    lastSpace = false;
   }
+  projected = { markdown, plain: chars.join(""), origin };
+  return projected;
+}
 
+export function locatePassage(markdown: string, passage: string): PassageRange | null {
+  if (!passage.trim()) return null;
+
+  const exact = markdown.indexOf(passage);
+  if (exact >= 0) return { start: exact, end: exact + passage.length };
+
+  const { plain, origin } = project(markdown);
   const needle = passage.replace(/[*_`|]/g, "").replace(/\s+/g, " ").trim();
   const at = needle ? plain.indexOf(needle) : -1;
   if (at < 0) return null;

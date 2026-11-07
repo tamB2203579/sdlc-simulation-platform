@@ -45,7 +45,7 @@ export function SrsSyncProvider({ simulationId, children }: SrsSyncProviderProps
   const [sectionRequest, setSectionRequest] = useState<SectionRequest | null>(null);
   const [activeRequirementId, setActiveRequirementId] = useState<string | null>(null);
   const [graphNodes, setGraphNodes] = useState<GraphNode[]>([]);
-  const [pendingAgent, setPendingAgent] = useState<AgentInjection | null>(null);
+  const [pendingAgent, setPendingAgent] = useState<AgentInjection[]>([]);
   const [diagramsRefresh, setDiagramsRefresh] = useState<DiagramsRefresh>({
     nonce: 0,
     diagramId: null,
@@ -127,10 +127,11 @@ export function SrsSyncProvider({ simulationId, children }: SrsSyncProviderProps
 
   const injectAgent = useCallback((message: AgentInjection) => {
     injectionRef.current += 1;
-    setPendingAgent({ ...message, id: `${message.id}-${injectionRef.current}` });
+    const id = `${message.id}-${injectionRef.current}`;
+    setPendingAgent((pending) => [...pending, { ...message, id }]);
   }, []);
 
-  const consumeAgent = useCallback(() => setPendingAgent(null), []);
+  const consumeAgent = useCallback(() => setPendingAgent([]), []);
 
   const value = useMemo<SrsSyncContextValue>(
     () => ({

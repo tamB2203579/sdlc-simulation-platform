@@ -46,6 +46,50 @@ export function asRewriteProposal(output: unknown): RewriteProposal | null {
 }
 
 type ApplyState = "ready" | "applied" | "missing";
+
+/** Whether a proposal is applied, ready to apply (and where), or its original is gone from `markdown`. */
+export function proposalState(markdown: string, proposal: RewriteProposal) {
+  const { original, rewritten } = proposal;
+  const range = original ? locatePassage(markdown, original) : null;
+  // A rewrite that keeps the original inside it would still be "found" after
+  // applying, so in that case the rewritten text being present means applied.
+  const hasRewrite = markdown.includes(rewritten);
+  const state: ApplyState =
+    hasRewrite && (!range || rewritten.includes(original)) ? "applied" : range ? "ready" : "missing";
+  return { state, range };
+}
+
+/** How many distinct passages "Apply all" would rewrite now, without building the result. */
+export function readyProposalCount(markdown: string, proposals: RewriteProposal[]) {
+  const seen = new Set<string>();
+  let count = 0;
+  for (const proposal of proposals) {
+    if (proposal.missing_req_ids?.length || seen.has(proposal.original)) continue;
+    seen.add(proposal.original);
+    if (proposalState(markdown, proposal).state === "ready") count += 1;
+  }
+  return count;
+}
+
+/**
+ * Apply every ready proposal, newest first, each original passage at most once: an older proposal
+ * for a passage already rewritten no longer matches and is skipped. Proposals that drop requirement
+ * ids are left for the user to apply one by one.
+ */
+export function applyAllProposals(markdown: string, proposals: RewriteProposal[]) {
+  let next = markdown;
+  let applied = 0;
+  const done = new Set<string>();
+  for (const proposal of [...proposals].reverse()) {
+    if (done.has(proposal.original) || proposal.missing_req_ids?.length) continue;
+    const { state, range } = proposalState(next, proposal);
+    if (state !== "ready" || !range) continue;
+    next = next.slice(0, range.start) + proposal.rewritten + next.slice(range.end);
+    done.add(proposal.original);
+    applied += 1;
+  }
+  return { markdown: next, applied };
+}
 type ProposalView = "diff" | "before" | "after";
 
 const VIEWS: ProposalView[] = ["diff", "before", "after"];
@@ -57,21 +101,8 @@ export function RewriteProposalCard({ proposal }: { proposal: RewriteProposal })
   const { original, rewritten } = proposal;
   const missingIds = proposal.missing_req_ids ?? [];
 
-  const range = useMemo(
-    () => (original ? locatePassage(report.markdown, original) : null),
-    [original, report.markdown],
-  );
+  const { state, range } = useMemo(() => proposalState(report.markdown, proposal), [proposal, report.markdown]);
   const ops = useMemo(() => diffWords(original, rewritten), [original, rewritten]);
-
-  // A rewrite that keeps the original inside it would still be "found" after
-  // applying, so in that case the rewritten text being present means applied.
-  const hasRewrite = report.markdown.includes(rewritten);
-  const state: ApplyState =
-    hasRewrite && (!range || rewritten.includes(original))
-      ? "applied"
-      : range
-        ? "ready"
-        : "missing";
 
   const scopeLabel =
     proposal.scope === "section" && proposal.section

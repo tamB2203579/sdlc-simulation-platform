@@ -17,6 +17,11 @@ const INTENT_TASK: Record<AgentSelection["intent"], string> = {
   ask: "explain or answer a question about it",
   rewrite:
     "propose a rewrite of it: call rewrite_srs WITHOUT `section` or `original` so the proposal targets this passage, then say in one or two sentences what changed and why",
+  fix:
+    "fix the verification errors of each requirement in it. The passage holds several requirement blocks separated by lines of `---`: " +
+    "for EACH block call rewrite_srs once, with `original` set to that block copied verbatim (never a separator, never two blocks in one call). " +
+    "Give a split-off requirement the next id of the series the instruction names (FR-090, FR-091, ...), never a suffix such as FR-048-1. " +
+    "Then say in one or two sentences what changed",
   verify:
     "verify it against the meeting record and the knowledge graph (state what is supported, what is unsupported, and what is missing)",
 };
@@ -114,8 +119,9 @@ Cite at the end of the sentence they support; several anchors may follow one sen
   outline without arguments, one section's markdown with \`section\`. Use it whenever you need
   the document's current wording; never rely on an older read_srs result after an edit.
 - rewrite_srs proposes new wording; it does not change the document. The user sees the
-  original next to your text and applies it with a button. Never say an edit was saved or
-  applied — say it is ready to review.
+  original next to your text and applies it with the Apply button on that proposal, or every
+  ready proposal at once with the Apply all button above the message box. Never mention any
+  other button, and never say an edit was saved or applied — say it is ready to review.
   - With a selected passage: call it without \`section\` or \`original\`.
   - Without a selection: call read_srs first, then pass \`section\` (replaces that heading's
     body) or \`original\` (an exact passage copied from read_srs).
