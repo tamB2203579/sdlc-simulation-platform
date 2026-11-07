@@ -154,6 +154,7 @@ export function ReportChatPane({
   graphId,
   className,
   inert,
+  suggestions = true,
 }: ReportChatPaneProps) {
   const { t, lang } = useT();
 
@@ -516,6 +517,7 @@ export function ReportChatPane({
           projectId={projectId}
           graphId={graphId}
           initialMessages={initialMessages}
+          suggestions={suggestions}
           onBusyChange={setBusy}
           onFinished={refreshHistory}
         />
@@ -530,6 +532,7 @@ function ChatSession({
   projectId,
   graphId,
   initialMessages,
+  suggestions: showSuggestions,
   onBusyChange,
   onFinished,
 }: ChatSessionProps) {
@@ -628,7 +631,7 @@ function ChatSession({
   // Starter questions are generated from the run overview, so they follow the
   // simulation and the interface language, never the conversation.
   useEffect(() => {
-    if (!isEmpty) return;
+    if (!isEmpty || !showSuggestions) return;
     const controller = new AbortController();
     // eslint-disable-next-line react-hooks/set-state-in-effect -- clears the old suggestions while new ones load.
     setSuggestions(null);
@@ -645,7 +648,7 @@ function ChatSession({
       });
 
     return () => controller.abort();
-  }, [isEmpty, lang, simulationId]);
+  }, [isEmpty, lang, showSuggestions, simulationId]);
 
   // Keep the newest message in view.
   useEffect(() => {
@@ -690,7 +693,7 @@ function ChatSession({
               </p>
             </div>
 
-            {starterSuggestions === null ? (
+            {!showSuggestions ? null : starterSuggestions === null ? (
               <div
                 aria-hidden
                 className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border/70"

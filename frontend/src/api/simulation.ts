@@ -364,3 +364,26 @@ export function getSimulationComments(
   const qs = query.toString();
   return apiData(`/api/simulation/${simId}/comments${qs ? `?${qs}` : ""}`);
 }
+
+/** One verbatim meeting statement, as `lookup_meeting_transcript` returns it. */
+export interface TranscriptUtterance {
+  rowid: number;
+  agent_id: number;
+  speaker: string;
+  role: string;
+  role_group?: string | null;
+  action: string;
+  content: string;
+  post_id?: number | null;
+  evidence?: string;
+  evidence_verified?: boolean | null;
+  agenda_topic?: string;
+}
+
+/** Statements on one requirement thread (the meeting's post id). */
+export function lookupTranscript(simId: string, postId: number): Promise<TranscriptUtterance[]> {
+  return apiData<{ utterances: TranscriptUtterance[] }>("/api/agent/tools/lookup_meeting_transcript", {
+    method: "POST",
+    json: { simulation_id: simId, post_id: postId, limit: 50 },
+  }).then((data) => data.utterances);
+}

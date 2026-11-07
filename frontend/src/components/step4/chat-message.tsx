@@ -26,7 +26,7 @@ function partsOf(message: UIMessage): LoosePart[] {
   return message.parts as unknown as LoosePart[];
 }
 
-export function ChatMessage({ message }: ChatMessageProps) {
+export function ChatMessage({ message, avatar }: ChatMessageProps) {
   const isUser = message.role === "user";
   const parts = partsOf(message);
 
@@ -37,7 +37,9 @@ export function ChatMessage({ message }: ChatMessageProps) {
         isUser ? "justify-end" : "justify-start",
       )}
     >
-      {isUser ? null : (
+      {isUser ? null : avatar ? (
+        avatar
+      ) : (
         <span
           aria-hidden
           className="mt-0.5 inline-flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-background p-0.5"

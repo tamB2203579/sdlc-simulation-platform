@@ -38,6 +38,8 @@ export interface LoosePart {
 
 export interface ChatMessageProps {
   message: UIMessage;
+  /** Replaces the Agora mark on assistant turns (a stakeholder's avatar). */
+  avatar?: ReactNode;
 }
 
 export type ToolState =
@@ -64,6 +66,8 @@ export interface ReportChatPaneProps {
   className?: string;
   /** True while the pane is collapsed to zero width by a sibling view. */
   inert?: boolean;
+  /** Show generated starter questions in an empty chat (default true). */
+  suggestions?: boolean;
 }
 
 export interface SuggestionContext {
@@ -79,6 +83,7 @@ export interface ChatSessionProps {
   projectId?: string;
   graphId?: string;
   initialMessages: UIMessage[];
+  suggestions: boolean;
   onBusyChange: (busy: boolean) => void;
   /** Called once the assistant answer has finished streaming. */
   onFinished: () => void;
@@ -220,6 +225,8 @@ export interface SrsOutlineTreeProps {
   activeAnchor?: string | null;
   generating?: boolean;
   onSelect: (anchor: string) => void;
+  /** Trailing marker for a chapter row (e.g. its review status). */
+  renderBadge?: (section: ReportSection) => ReactNode;
   className?: string;
 }
 
@@ -295,6 +302,7 @@ export interface KnowledgePaneProps {
   className?: string;
   /** True while the pane is collapsed to zero width by a sibling view. */
   inert?: boolean;
+  hideLegend?: boolean;
 }
 
 export type Step4View = "split" | "graph" | "chat" | "report";
