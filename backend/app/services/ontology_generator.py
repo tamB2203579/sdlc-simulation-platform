@@ -123,7 +123,7 @@ Please output JSON format containing the following structure:
         }
     ],
     "analysis_summary": "Brief analytical summary of the requirements and ontology design",
-    "project_name": "Name of the product or project being specified, 3-4 words in Title Case, in the documents' language (e.g. \"Badminton Court Booking\")"
+    "project_name": "Name of the product or project being specified, 3-4 words in Title Case, in the documents' language (e.g. \"Clinic Appointment Portal\" or \"Warehouse Stock Tracker\")"
 }
 ```
 

@@ -223,7 +223,7 @@ def thread_normalizer_schema() -> Dict[str, Any]:
                         "title": {
                             "type": "string",
                             "description": (
-                                "3-6 word noun phrase naming the capability (e.g. 'Nearby court search'), "
+                                "3-6 word noun phrase naming the capability (e.g. 'Appointment rescheduling' or 'Low-stock alert'), "
                                 "in the thread language, no 'shall/phải', no id, no trailing punctuation."
                             ),
                         },

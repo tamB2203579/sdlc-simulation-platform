@@ -37,7 +37,7 @@ GENERIC_TOKENS = frozenset(
     """
     requirement requirements req yeu cau system systems he thong application app ung dung platform
     nen tang shall must should phai allow allows cho phep provide provides support ho tro user users
-    nguoi dung player players khach hang customer customers feature tinh nang process quy trinh
+    nguoi dung khach hang customer customers feature tinh nang process quy trinh
     service dich vu data du lieu new moi general chung main chinh
     """.split()
 )

@@ -36,11 +36,11 @@ _SPEC: Dict[str, Dict[str, str]] = {
         "instruction": (
             "Produce a CLEAN, readable UML use-case diagram in PlantUML — not an exhaustive dump.\n"
             "Scope rules:\n"
-            "- Actors are ONLY entities OUTSIDE the system: human user roles (Patient, Doctor, Receptionist, "
-            "Pharmacist, Administrator) and genuine third-party products the team does not build (a payment "
-            "provider, an email/SMS gateway, an external identity provider).\n"
+            "- Actors are ONLY entities OUTSIDE the system: human user roles named in the requirements (e.g. Member, Staff, "
+            "Administrator) and genuine third-party products the team does not build (an external "
+            "service provider, an email/SMS gateway, an external identity provider).\n"
             "- If a name describes a function THE SYSTEM ITSELF performs — notifying, reminding, validating tokens, "
-            "authenticating, scheduling, booking, checking, logging/audit, a UI, or anything ending in 'Service' "
+            "authenticating, scheduling, checking, logging/audit, a UI, or anything ending in 'Service' "
             "that is built as part of this product — it is an INTERNAL component, NOT an actor. OMIT it entirely "
             "(do not draw it). When unsure, leave it out.\n"
             "- Show only the PRIMARY, user-goal-level use cases (aim for about 8-15). Fold low-level steps, "
@@ -48,12 +48,12 @@ _SPEC: Dict[str, Dict[str, str]] = {
             "create a use case per requirement.\n"
             "Syntax order:\n"
             "1. Put 'left to right direction' on its own line directly below @startuml, never on the same line.\n"
-            "2. Declare every actor FIRST, OUTSIDE any rectangle: actor \"Patient\" as Patient.\n"
-            "3. Open the boundary and put ONLY use cases inside: rectangle \"System Name\" { usecase \"Book "
-            "Appointment\" as UC1 ... }.\n"
+            "2. Declare every actor FIRST, OUTSIDE any rectangle: actor \"Member\" as Member.\n"
+            "3. Open the boundary and put ONLY use cases inside: rectangle \"System Name\" { usecase \"Submit "
+            "Request\" as UC1 ... }.\n"
             "4. Associate actor to use case with a PLAIN line, NO arrowhead. The order sets the side of the "
-            "diagram: write a human actor first so it stays on the left (Patient -- UC1), and write a third-party "
-            "system last so it goes on the right (UC1 -- PaymentGateway).\n"
+            "diagram: write a human actor first so it stays on the left (Member -- UC1), and write a third-party "
+            "system last so it goes on the right (UC1 -- ExternalProvider).\n"
             "5. include: base ..> included : <<include>>. extend: extension ..> base : <<extend>>. "
             "Use include/extend sparingly for the few that matter. Do not also link an actor to a use case it "
             "reaches through <<include>>. End with @enduml."
@@ -164,7 +164,7 @@ _SPEC: Dict[str, Dict[str, str]] = {
 
 _MERMAID_RULES = (
     "Follow these Mermaid syntax rules EXACTLY, or the diagram will not render:\n"
-    "1. Node ids are short, alphanumeric/underscore only (UC001, SvcAuth, Patient). No spaces or "
+    "1. Node ids are short, alphanumeric/underscore only (UC001, SvcAuth, Member). No spaces or "
     "punctuation in an id.\n"
     '2. Put every display label in double quotes inside the shape: ID["Label (any text)"]. '
     "Parentheses, colons and spaces are allowed ONLY inside the quotes.\n"
@@ -189,8 +189,8 @@ _PLANTUML_BASE_RULES = (
 # Extra, use-case-specific rules layered on top of the baseline.
 _PLANTUML_USECASE_RULES = (
     _PLANTUML_BASE_RULES + "\n"
-    "Declare actors and use cases with simple ASCII aliases (actor \"Patient\" as Patient; usecase "
-    "\"Book Appointment\" as UC1). Actors are declared OUTSIDE the rectangle; only use cases go inside it. "
+    "Declare actors and use cases with simple ASCII aliases (actor \"Member\" as Member; usecase "
+    "\"Submit Request\" as UC1). Actors are declared OUTSIDE the rectangle; only use cases go inside it. "
     "Actor-to-use-case links use a plain line '--' (no arrowhead); reserve '..>' for include/extend only."
 )
 
