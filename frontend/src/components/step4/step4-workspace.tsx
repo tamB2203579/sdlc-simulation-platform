@@ -31,6 +31,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import { Badge } from "@/components/ui/badge";
 import { getGraphData } from "@/api/graph";
 import { getProject } from "@/api/projects";
 import { getSimulation } from "@/api/simulation";
@@ -325,13 +326,10 @@ function Step4WorkspaceBody({ simulationId, initialProjectId }: Step4WorkspacePr
         </div>
 
         <div className="flex min-w-0 flex-1 items-center justify-end gap-3">
-          <Link
-            href={`/simulation/${simulationId}/review`}
-            className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-muted"
-          >
+          <Badge render={<Link href={`/simulation/${simulationId}/review`} />} className="h-6 px-2.5">
             <span className="hidden lg:inline">{t("step4.toReview")}</span>
-            <ArrowRight className="size-3.5" aria-hidden />
-          </Link>
+            <ArrowRight aria-hidden />
+          </Badge>
           <LanguageToggle />
         </div>
       </header>

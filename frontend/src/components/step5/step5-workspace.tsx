@@ -38,6 +38,7 @@ import { ExportArtifactsDropdown } from "@/components/step4/export-artifacts-dro
 import { AgentDock, type DockMode } from "@/components/step5/agent-dock";
 import { RequirementReviewCard } from "@/components/step5/requirement-review-card";
 import type { AskFocus } from "@/components/step5/stakeholder-chat";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ReviewBulkBar } from "@/components/step5/review-bulk-bar";
 import { ReviewSidePanel } from "@/components/step5/review-side-panel";
@@ -450,13 +451,13 @@ function Step5WorkspaceBody({ simulationId }: { simulationId: string }) {
               }
             />
           ) : null}
-          <Link
-            href={`/simulation/${simulationId}/report`}
-            className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+          <Badge
+            render={<Link href={`/simulation/${simulationId}/report`} />}
+            className="h-6 bg-primary/10 px-2.5 text-primary [a]:hover:bg-primary/20"
           >
-            <ArrowLeft className="size-3.5" aria-hidden />
+            <ArrowLeft aria-hidden />
             <span className="hidden lg:inline">{t("step5.backToReport")}</span>
-          </Link>
+          </Badge>
           <LanguageToggle />
         </div>
       </header>
