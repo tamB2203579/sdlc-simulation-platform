@@ -144,3 +144,71 @@ def test_entities_the_statement_does_not_mention_are_not_linked():
 
     assert result.items[0].graph_node_ids == []
     assert result.project.glossary == []
+
+
+class _LinkingLLM:
+    """Extracts the given statements, then answers graph-link confirmations with ``links``."""
+
+    model = "test-model"
+
+    def __init__(self, statements, links):
+        self.statements = statements
+        self.links = links
+        self.link_prompts = []
+
+    def chat_json_with_retry(self, messages, json_schema=None, schema_name="", **kwargs):
+        if schema_name == "requirement_graph_links":
+            self.link_prompts.append(messages[-1]["content"])
+            return {"links": self.links}
+        return {"items": [{"kind": "functional", "statement": s, "source_rowids": [1]} for s in self.statements]}
+
+
+def _normalize_with(llm, search):
+    normalizer = RequirementNormalizer(llm_client=llm, zep_client=MagicMock(), graph_id="agora_graph")
+    target = "app.services.requirements.normalizer"
+    with patch(f"{target}.SimulationManager.get_simulation", return_value=MagicMock(project_id="p1", graph_id="agora_graph")), \
+         patch(f"{target}.ProjectManager.get_project", return_value=MagicMock(files=[], simulation_requirement="Req", analysis_summary="Summary")), \
+         patch(f"{target}.SimulationManager.get_agents", return_value=[]), \
+         patch(f"{target}.fetch_utterances", return_value=[_proposal()]), \
+         patch(f"{target}.build_threads", return_value=[_thread()]), \
+         patch(f"{target}.hybrid_search", side_effect=search):
+        return normalizer.normalize("sim_1234567890ab")
+
+
+def _entities(*names):
+    return MagicMock(entities=[{"uuid": f"uuid-{n}", "name": n, "summary": ""} for n in names])
+
+
+def test_the_llm_links_entities_named_in_another_language():
+    """'court' and 'no-shows' share no word with the Vietnamese statement, yet the LLM confirms them."""
+    llm = _LinkingLLM(["Hệ thống giải phóng sân khi người chơi không check-in"], [{"requirement": 0, "entities": [1, 0]}])
+    result = _normalize_with(llm, lambda *a, **k: _entities("court", "no-shows", "spaceship"))
+
+    assert result.items[0].graph_node_ids == ["uuid-no-shows", "uuid-court"]
+    assert "1. no-shows" in llm.link_prompts[0]
+    assert result.stats["graph_link_fallbacks"] == 0
+
+
+def test_link_answers_are_bounded_to_listed_candidates_and_the_cap():
+    names = [f"e{i}" for i in range(8)]
+    llm = _LinkingLLM(["Customers book a court"], [{"requirement": 0, "entities": [7, 7, 9, -1, 0, 1, 2, 3, 4]}])
+    result = _normalize_with(llm, lambda *a, **k: _entities(*names))
+
+    assert result.items[0].graph_node_ids == ["uuid-e7", "uuid-e0", "uuid-e1", "uuid-e2", "uuid-e3"]
+
+
+def test_a_failed_confirmation_falls_back_to_the_name_check():
+    llm = _LinkingLLM(["Customers book a tennis court"], "not a list")
+    result = _normalize_with(llm, lambda *a, **k: _entities("tennis", "spaceship"))
+
+    assert result.items[0].graph_node_ids == ["uuid-tennis"]
+    assert result.stats["graph_link_fallbacks"] == 1
+
+
+def test_reference_nodes_are_never_link_candidates():
+    """Nodes that only name a requirement or a meeting post say nothing about the requirement's domain."""
+    llm = _LinkingLLM(["Customers book a court"], [{"requirement": 0, "entities": [0, 1]}])
+    result = _normalize_with(llm, lambda *a, **k: _entities("FR-004", "Yêu cầu #5", "court", "Requirement 12"))
+
+    assert result.items[0].graph_node_ids == ["uuid-court"]
+    assert "FR-004" not in llm.link_prompts[0] and "Yêu cầu #5" not in llm.link_prompts[0]

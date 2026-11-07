@@ -457,7 +457,7 @@ def test_normalizer_graph_links_through_real_hybrid_search():
 
     assert req_set.items[0].graph_node_ids == ["node-uuid-1"]
     assert req_set.project.glossary[0]["name"] == "TennisCourt"
-    assert zep.graph.scopes == [("nodes", 3)]
+    assert zep.graph.scopes == [("nodes", 8)]
 
 
 def test_normalizer_without_zep_leaves_graph_links_empty():
@@ -648,33 +648,6 @@ def test_dedup_lexical_merges_restatements_and_unions_evidence():
     assert survivors[0].source_rowids == [10, 20]
     assert survivors[0].related_thread_ids == ["T-2"]
     assert stats["dedup_lexical_merged"] == 1
-
-
-def test_dedup_merges_same_regulation_restatements_including_unicode_hyphen():
-    """Two threads restating one PCI-DSS rule merge even when the statement wording differs."""
-    from app.services.requirements.normalizer import _standards
-
-    assert _standards("tuân thủ PCI‑DSS và mã hoá AES‑256") == frozenset({"pci-dss", "aes-256"})
-
-    normalizer = RequirementNormalizer(dedup_llm=False)
-    items = [
-        _dedup_item(
-            "REQ-3.9", "T-3",
-            "tất cả các tích hợp cổng thanh toán phải tuân chuẩn PCI‑DSS và không lưu trữ dữ liệu thẻ trên server",
-            source_rowids=[1],
-        ),
-        _dedup_item(
-            "REQ-4.13", "T-4",
-            "tất cả giao dịch thanh toán phải tuân thủ chuẩn PCI‑DSS; dữ liệu thẻ không được lưu trên server "
-            "và phải mã hoá khi truyền",
-            source_rowids=[2],
-        ),
-    ]
-
-    survivors, remap, stats = normalizer._dedup(items, "vi")
-
-    assert len(survivors) == 1 and stats["dedup_lexical_merged"] == 1
-    assert survivors[0].source_rowids == [1, 2] and survivors[0].related_thread_ids == ["T-4"]
 
 
 def test_dedup_keeps_scope_divergent_encryption_requirements():

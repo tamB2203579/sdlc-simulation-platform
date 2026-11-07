@@ -46,6 +46,15 @@ THREAD_NORMALIZER_MAX_TOKENS = 8192
 
 # Graph links are one Zep search per item; a few at a time keeps long meetings quick without flooding Zep.
 GRAPH_LINK_WORKERS = 4
+# Zep candidates per requirement, and how many an LLM may confirm as what the requirement is about.
+GRAPH_LINK_CANDIDATES = 8
+MAX_GRAPH_LINKS = 5
+# Requirements per confirmation call: enough to save calls, few enough to keep the answer short.
+GRAPH_LINK_BATCH = 12
+# Reasoning models think before the short answer; 2048 tokens truncated it in practice.
+GRAPH_LINK_MAX_TOKENS = 8192
+# Recorded in the set's stats; a saved set linked another way is relinked when an SRS is compiled.
+GRAPH_LINK_METHOD = "llm-confirmed-v1"
 
 # Only these kinds are deduplicated across threads; functional items keep their own thread even when similar.
 DEDUP_KINDS = frozenset({"constraint", "quality"})
@@ -53,25 +62,6 @@ DEDUP_MAX_CANDIDATES = 40
 # Reasoning models spend part of the budget before the (tiny) group list, so a 1024 cap truncates the JSON.
 DEDUP_MAX_TOKENS = 4096
 
-_STANDARD_PATTERNS = (
-    ("pci-dss", re.compile(r"pci[\s-]*dss", re.IGNORECASE)),
-    ("aes-256", re.compile(r"aes[\s-]*256", re.IGNORECASE)),
-    ("gdpr", re.compile(r"\bgdpr\b", re.IGNORECASE)),
-    ("iso-27001", re.compile(r"iso[\s/]*27001", re.IGNORECASE)),
-    ("decree-13", re.compile(r"(nghị\s*định|nghi\s*dinh|decree)\s*13", re.IGNORECASE)),
-)
-# Explicit phrases: splitting a whitespace string turns "at rest" into the meaningless tokens
-# "at" and "rest", which then match every statement and defeat scope comparison.
-_SCOPE_TERMS = frozenset(
-    {
-        "offline", "ngoai tuyen", "at rest", "luu tru", "refund", "hoan tien", "owner",
-        "chu san", "staff", "nhan vien", "mobile", "di dong", "web", "desktop", "local",
-        "device", "thiet bi",
-    }
-)
-_SCOPE_PHRASES = tuple(term for term in _SCOPE_TERMS if " " in term)
-_SCOPE_WORDS = _SCOPE_TERMS - set(_SCOPE_PHRASES)
-_NEGATION = re.compile(r"\b(?:khong|not|never|no)\b")
 _NUMBERS = re.compile(r"\d+(?:[.,]\d+)?%?")
 _LEADING_SUBJECT = re.compile(
     r"^(?:the\s+(?:system|application|app|platform)|hệ\s+thống|he\s+thong|ứng\s+dụng|ung\s+dung|"
@@ -113,32 +103,6 @@ def _numbers(text: str) -> Tuple[str, ...]:
     return tuple(sorted(_NUMBERS.findall(text or "")))
 
 
-def _standards(text: str) -> frozenset:
-    # Regulations are often typed with a non-breaking hyphen (PCI‑DSS, AES‑256), so fold dashes first.
-    folded = re.sub(r"[\u2010-\u2015\u2212]", "-", text or "")
-    return frozenset(name for name, pattern in _STANDARD_PATTERNS if pattern.search(folded))
-
-
-def _scope_terms(text: str) -> frozenset:
-    """Restrictive scope markers ("offline", "at rest", "ngoài tuyến") a statement is limited to.
-
-    Multi-word terms are matched against the normalized text: token-level comparison alone would drop
-    "at rest" (two stopwords) and let a scoped requirement merge with a general one. A negated marker
-    ("does not store", "không lưu trữ") says nothing about scope, so it is ignored.
-    """
-    normalized = normalize_text(text)
-    tokens = set(normalized.split())
-    terms = {word for word in _SCOPE_WORDS if word in tokens}
-    for phrase in _SCOPE_PHRASES:
-        start = normalized.find(phrase)
-        while start != -1:
-            if not _NEGATION.search(normalized[max(0, start - 20):start]):
-                terms.add(phrase)
-                break
-            start = normalized.find(phrase, start + 1)
-    return frozenset(terms)
-
-
 def _norm_statement(text: str) -> str:
     """Statement form for lexical comparison: no subject/modal, deaccented, punctuation removed."""
     cleaned = _LEADING_SUBJECT.sub("", " ".join((text or "").split()))
@@ -157,6 +121,18 @@ def _lexical_similarity(left: str, right: str) -> Tuple[float, float]:
         if longer and shorter / longer > 0.6:
             ratio = SequenceMatcher(None, left_norm, right_norm).ratio()
     return jaccard, ratio
+
+
+# Graph nodes that only name a requirement, thread or post ("FR-004", "Requirement #5", "Yêu cầu #5"):
+# the meeting and the SRS sync create them, and linking a requirement to them says nothing about its domain.
+_REFERENCE_ENTITY = re.compile(
+    r"^\s*(?:[A-Z]{2,5}(?:-[A-Z]+)?-\d+|(?:requirement|req|yêu\s*cầu|thread|post)\s*#?\s*\d+|#\d+|T-\d+)\s*$",
+    re.IGNORECASE,
+)
+
+
+def _is_reference_entity(entity: Dict[str, Any]) -> bool:
+    return bool(_REFERENCE_ENTITY.match(str(entity.get("name") or "")))
 
 
 def _entity_matches_statement(entity: Dict[str, Any], statement: str) -> bool:
@@ -253,17 +229,44 @@ def _valid_llm_group(indices: List[int], items: List[CanonicalItem]) -> bool:
     for left, right in combinations(members, 2):
         if _numbers(left.statement) != _numbers(right.statement):
             return False
-        if _scope_terms(left.statement) != _scope_terms(right.statement):
-            return False
-        left_standards, right_standards = _standards(left.statement), _standards(right.statement)
-        if left_standards and left_standards == right_standards:
+        # Translations share no tokens, so only same-language pairs must overlap lexically.
+        if detect_language(left.statement) != detect_language(right.statement):
             continue
         jaccard, _ = _lexical_similarity(left.statement, right.statement)
-        if jaccard >= 0.45:
-            continue
-        return False
+        if jaccard < 0.45:
+            return False
     return True
 
+
+_LINK_SCHEMA: Dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["links"],
+    "properties": {
+        "links": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["requirement", "entities"],
+                "properties": {
+                    "requirement": {"type": "integer"},
+                    "entities": {"type": "array", "items": {"type": "integer"}},
+                },
+            },
+        }
+    },
+}
+
+_LINK_SYSTEM_PROMPT = (
+    "You link software requirements to entities of the project's knowledge graph.\n"
+    "For each requirement, choose the candidate entities the requirement is actually about: the actors, "
+    "data, rules, systems, places or features it names or directly concerns. Names and requirements may be "
+    "in different languages; a translation or synonym counts as a match.\n"
+    "Do not choose an entity only because it belongs to the same domain or appears near the topic.\n"
+    f"Choose at most {MAX_GRAPH_LINKS} per requirement, most relevant first, using only the listed numbers; "
+    "give an empty list when no candidate fits."
+)
 
 _DEDUP_SCHEMA: Dict[str, Any] = {
     "type": "object",
@@ -418,35 +421,8 @@ class RequirementNormalizer:
             for summary in all_threads:
                 summary.item_ids = _remap_ids(summary.item_ids, remap)
 
-        # Graph node links and glossary, limited to entities the statement actually mentions.
-        glossary_map: Dict[str, Dict[str, Any]] = {}
-        if self.zep_client is not None and graph_id:
-            with ThreadPoolExecutor(max_workers=GRAPH_LINK_WORKERS) as executor:
-                futures = [
-                    executor.submit(hybrid_search, self.zep_client, graph_id, item.statement, edge_limit=0, node_limit=3, parallel=False)
-                    for item in all_items
-                ]
-            link_failures = 0
-            # Read in item order so the glossary does not depend on which search finished first.
-            for item, future in zip(all_items, futures):
-                try:
-                    result = future.result()
-                except Exception as exc:
-                    link_failures += 1
-                    logger.warning("Graph search failed for item %s: %s", item.id, exc)
-                    continue
-                matched = [e for e in result.entities if _entity_matches_statement(e, item.statement)][:3]
-                item.graph_node_ids = [e["uuid"] for e in matched if e.get("uuid")]
-                for e in matched:
-                    uid = e.get("uuid")
-                    if uid and uid not in glossary_map:
-                        glossary_map[uid] = {
-                            "uuid": uid,
-                            "name": e.get("name", ""),
-                            "summary": e.get("summary", ""),
-                        }
-            totals["graph_link_failures"] = link_failures
-
+        # Graph node links and glossary, limited to entities the statement is actually about.
+        glossary_map = self._link_to_graph(all_items, graph_id, totals)
         req_set.project.glossary = list(glossary_map.values())
         req_set.threads = all_threads
         req_set.items = all_items
@@ -470,6 +446,125 @@ class RequirementNormalizer:
             **totals,
         }
         return req_set
+
+    def relink(self, req_set: RequirementSet, graph_id: Optional[str]) -> RequirementSet:
+        """Redo only the graph links and glossary of a saved set: ids, statements and threads stay as they are."""
+        totals: Dict[str, Any] = {}
+        req_set.project.glossary = list(self._link_to_graph(req_set.items, graph_id, totals).values())
+        req_set.stats = {**req_set.stats, **totals}
+        return req_set
+
+    def _link_to_graph(
+        self, items: List[CanonicalItem], graph_id: Optional[str], totals: Dict[str, Any]
+    ) -> Dict[str, Dict[str, Any]]:
+        """Fill each item's graph_node_ids and return the glossary of the entities linked, in item order."""
+        glossary_map: Dict[str, Dict[str, Any]] = {}
+        if self.zep_client is None or not graph_id:
+            return glossary_map
+        with ThreadPoolExecutor(max_workers=GRAPH_LINK_WORKERS) as executor:
+            futures = [
+                executor.submit(
+                    hybrid_search, self.zep_client, graph_id, item.statement,
+                    edge_limit=0, node_limit=GRAPH_LINK_CANDIDATES, parallel=False,
+                )
+                for item in items
+            ]
+        link_failures = 0
+        candidates: List[List[Dict[str, Any]]] = []
+        for item, future in zip(items, futures):
+            try:
+                result = future.result()
+            except Exception as exc:
+                link_failures += 1
+                logger.warning("Graph search failed for item %s: %s", item.id, exc)
+                candidates.append([])
+                continue
+            candidates.append(
+                [e for e in result.entities if e.get("uuid") and not _is_reference_entity(e)][:GRAPH_LINK_CANDIDATES]
+            )
+        chosen = self._confirm_graph_links(items, candidates, totals)
+        # Read in item order so the glossary does not depend on which search finished first.
+        for item, matched in zip(items, chosen):
+            item.graph_node_ids = [e["uuid"] for e in matched]
+            for e in matched:
+                uid = e["uuid"]
+                if uid not in glossary_map:
+                    glossary_map[uid] = {"uuid": uid, "name": e.get("name", ""), "summary": e.get("summary", "")}
+        totals["graph_link_failures"] = link_failures
+        totals["graph_link_method"] = GRAPH_LINK_METHOD
+        return glossary_map
+
+    def _confirm_graph_links(
+        self,
+        items: List[CanonicalItem],
+        candidates: List[List[Dict[str, Any]]],
+        totals: Dict[str, Any],
+    ) -> List[List[Dict[str, Any]]]:
+        """The candidate entities each requirement is about, confirmed by the LLM in batches.
+
+        A name check alone missed most links, since graph names and requirements are often in different
+        languages. A batch whose call fails falls back to that name check, so linking never stops.
+        """
+        chosen: List[List[Dict[str, Any]]] = [[] for _ in items]
+        batches = [
+            [index for index in range(start, min(start + GRAPH_LINK_BATCH, len(items))) if candidates[index]]
+            for start in range(0, len(items), GRAPH_LINK_BATCH)
+        ]
+        batches = [batch for batch in batches if batch]
+        totals["graph_link_fallbacks"] = 0
+
+        def lexical(index: int) -> List[Dict[str, Any]]:
+            statement = items[index].statement
+            return [e for e in candidates[index] if _entity_matches_statement(e, statement)][:MAX_GRAPH_LINKS]
+
+        def confirm(batch: List[int]) -> Dict[int, List[Dict[str, Any]]]:
+            listing = "\n\n".join(
+                f"Requirement {position}: {items[index].statement[:300]}\n"
+                + "\n".join(
+                    f"  {number}. {str(e.get('name') or '')[:80]}"
+                    + (f" — {str(e.get('summary') or '')[:120]}" if e.get("summary") else "")
+                    for number, e in enumerate(candidates[index])
+                )
+                for position, index in enumerate(batch)
+            )
+            result = self.llm_client.chat_json_with_retry(
+                messages=[
+                    {"role": "system", "content": _LINK_SYSTEM_PROMPT},
+                    {"role": "user", "content": listing},
+                ],
+                json_schema=_LINK_SCHEMA,
+                schema_name="requirement_graph_links",
+                temperature=0.1,
+                max_tokens=GRAPH_LINK_MAX_TOKENS,
+            )
+            links = result.get("links")
+            if not isinstance(links, list):
+                raise ValueError("graph link response has no links list")
+            picked: Dict[int, List[Dict[str, Any]]] = {index: [] for index in batch}
+            for link in links:
+                if not isinstance(link, dict) or not isinstance(link.get("requirement"), int):
+                    continue
+                position = link["requirement"]
+                if not 0 <= position < len(batch):
+                    continue
+                index = batch[position]
+                numbers = [n for n in link.get("entities") or [] if isinstance(n, int) and not isinstance(n, bool)]
+                entities = [candidates[index][n] for n in dict.fromkeys(numbers) if 0 <= n < len(candidates[index])]
+                picked[index] = entities[:MAX_GRAPH_LINKS]
+            return picked
+
+        with ThreadPoolExecutor(max_workers=GRAPH_LINK_WORKERS) as executor:
+            futures = [(batch, executor.submit(confirm, batch)) for batch in batches]
+        for batch, future in futures:
+            try:
+                picked = future.result()
+            except Exception as exc:
+                logger.warning("Graph link confirmation failed; using the name check for %d items: %s", len(batch), exc)
+                totals["graph_link_fallbacks"] += 1
+                picked = {index: lexical(index) for index in batch}
+            for index, entities in picked.items():
+                chosen[index] = entities
+        return chosen
 
     def _dedup(
         self, items: List[CanonicalItem], doc_language: str
@@ -516,21 +611,8 @@ class RequirementNormalizer:
                 first, second = items[left], items[right]
                 if _numbers(first.statement) != _numbers(second.statement):
                     continue
-                if _scope_terms(first.statement) != _scope_terms(second.statement):
-                    continue
-                standards = _standards(first.statement)
-                if standards != _standards(second.statement):
-                    continue
                 jaccard, ratio = _lexical_similarity(first.statement, second.statement)
-                # Under one named regulation, a statement that repeats most of the other's vocabulary
-                # is a restatement, even when its wording or measured detail differs.
-                left_tokens, right_tokens = content_tokens(first.statement), content_tokens(second.statement)
-                containment = (
-                    len(left_tokens & right_tokens) / min(len(left_tokens), len(right_tokens))
-                    if left_tokens and right_tokens
-                    else 0.0
-                )
-                if ratio >= 0.92 or jaccard >= 0.86 or (standards and containment >= 0.7):
+                if ratio >= 0.92 or jaccard >= 0.86:
                     if union.union(left, right):
                         merged += 1
         return merged
@@ -549,8 +631,8 @@ class RequirementNormalizer:
             "You group requirement statements that impose the SAME obligation on the SAME scope.\n"
             "Merge only when two statements are translations, paraphrases or restatements of one obligation.\n"
             "Never merge when the data set, channel, mode, actor, condition or measured limit differs.\n"
-            "For example 'all personal data' and 'offline booking records' are different scopes; "
-            "'payment' and 'refund' are different obligations.\n"
+            "For example 'all personal data' and 'offline order records' are different scopes; "
+            "creating and cancelling the same record are different obligations.\n"
             "Never merge a broad policy with a narrower rule. Use only the ids listed; omit groups of fewer than two."
         )
         try:

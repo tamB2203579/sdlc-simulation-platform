@@ -21,6 +21,7 @@ from app.services.report.identifiers import assign_srs_ids, build_rtm, carry_ove
 from app.services.report.requirements_sync import current_requirements
 from app.services.report.templates import RenderContext, get_template
 from app.services.requirements import RequirementNormalizer, RequirementSet
+from app.services.requirements.normalizer import GRAPH_LINK_METHOD
 from app.utils.json_store import write_json_atomic
 from app.utils.language import detect_document_language
 from app.utils.llm_client import LLMClient
@@ -78,9 +79,6 @@ def _meeting_requirements(simulation_id: str, llm_client: Any, zep_client: Any, 
     store = RunStore(SimulationManager.sim_dir(simulation_id))
     with _requirement_locks.get(simulation_id):
         saved = store.load_requirements()
-        if saved is not None:
-            return RequirementSet.from_dict(saved)
-
         zep = zep_client
         if zep is None and graph_id:
             try:
@@ -89,7 +87,19 @@ def _meeting_requirements(simulation_id: str, llm_client: Any, zep_client: Any, 
                 zep = get_zep_client()
             except Exception as exc:  # noqa: BLE001 - graph links are optional
                 logger.warning("Zep unavailable, requirements will have no graph links: %s", exc)
-        req_set = RequirementNormalizer(llm_client=llm_client, zep_client=zep, graph_id=graph_id).normalize(simulation_id)
+        normalizer = RequirementNormalizer(llm_client=llm_client, zep_client=zep, graph_id=graph_id)
+        if saved is not None:
+            req_set = RequirementSet.from_dict(saved)
+            # Linked by an older method: refresh only the graph links, so ids and statements stay put.
+            if zep is not None and graph_id and req_set.stats.get("graph_link_method") != GRAPH_LINK_METHOD:
+                try:
+                    req_set = normalizer.relink(req_set, graph_id)
+                    store.save_requirements(req_set.to_dict())
+                except Exception as exc:  # noqa: BLE001 - the old links are still usable
+                    logger.warning("Relinking requirements to the graph failed; keeping the saved links: %s", exc)
+            return req_set
+
+        req_set = normalizer.normalize(simulation_id)
         store.save_requirements(req_set.to_dict())
         return req_set
 
