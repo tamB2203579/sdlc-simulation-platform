@@ -223,6 +223,22 @@ class RequirementThread:
         """True when a clarifying question was asked after the Customer's last statement on this thread."""
         return bool(self.pending_questions())
 
+    def ready_for_spec(self) -> bool:
+        """True when the thread needs a specification and the Customer has just answered on it."""
+        return self.needs_spec() and bool(self.replies) and self.replies[-1].role.lower() == "customer"
+
+    def outside_agenda_open(self) -> bool:
+        """True for an off-agenda proposal the Customer has not yet defended after a question or challenge on it."""
+        if self.proposal.agenda_topic != "other":
+            return False
+        probed = False
+        for reply in self.replies:
+            if reply.action in (SrsAction.CLARIFY_QUESTION.value, SrsAction.CHALLENGE_ASSUMPTION.value):
+                probed = True
+            elif probed and reply.role.lower() == "customer":
+                return False
+        return True
+
     def awaiting_clarification(self) -> bool:
         """True when the latest reply on the thread is already an unanswered clarify_question."""
         return bool(self.replies) and self.replies[-1].action == SrsAction.CLARIFY_QUESTION.value
@@ -241,11 +257,49 @@ def build_threads(utterances: Iterable[Utterance]) -> List[RequirementThread]:
     return list(threads.values())
 
 
+def _thread_state(thread: RequirementThread) -> str:
+    if thread.is_confirmed():
+        return "confirmed"
+    if thread.is_specified():
+        return "specification awaiting the Customer's confirmation"
+    if thread.pending_questions():
+        return "question waiting for the Customer"
+    if thread.ready_for_spec():
+        return "the Customer has answered; ready for a specification"
+    if thread.latest_spec_index() is not None:
+        return "specification outdated by later discussion"
+    return "no specification yet"
+
+
+def last_reply_post(threads: Iterable[RequirementThread], agent_id: int) -> Optional[int]:
+    """The requirement this agent last replied to, specifications aside."""
+    replies = [
+        (reply.rowid, thread.post_id)
+        for thread in threads
+        for reply in thread.replies
+        if reply.agent_id == agent_id and reply.action != SrsAction.SYNTHESIZE_SPEC.value
+    ]
+    return max(replies)[1] if replies else None
+
+
+def render_board(
+    threads: Sequence[RequirementThread], agent_id: Optional[int] = None, quiet_rounds: int = 0, uncovered: int = 0
+) -> str:
+    """Where each requirement stands, for agents to choose their own next move."""
+    lines = [f"- #{thread.post_id}: {_thread_state(thread)} ({len(thread.replies)} replies)" for thread in threads]
+    last = last_reply_post(threads, agent_id) if agent_id is not None else None
+    if last is not None:
+        lines.append(f"You last spoke on #{last}; only return to it with something new.")
+    if quiet_rounds >= 2 and uncovered:
+        lines.append(f"No new requirement for {quiet_rounds} rounds while {uncovered} agenda topics are uncovered.")
+    return "\n".join(lines)
+
+
 def render_meeting_state(utterances: Iterable[Utterance], max_chars: int = 80000) -> str:
     """Requirement threads as plain text for an agent prompt, keeping the newest text when trimmed."""
     blocks: List[str] = []
     for thread in build_threads(utterances):
-        tag = " [outside agenda]" if thread.proposal.agenda_topic == "other" else ""
+        tag = " [outside agenda]" if thread.outside_agenda_open() else ""
         lines = [
             f"Requirement #{thread.post_id} by {thread.proposal.speaker} ({thread.proposal.role}){tag}: "
             f"{thread.proposal.content}"

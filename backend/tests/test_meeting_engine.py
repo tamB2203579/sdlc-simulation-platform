@@ -323,7 +323,7 @@ def test_platform_records_srs_actions_and_survives_bad_ones(tmp_path):
 
 
 def test_spec_tool_only_targets_requirements_without_an_up_to_date_spec(tmp_path, model):
-    """Specifications target threads with no spec or with discussion after it; replies may target any thread."""
+    """Specifications target threads with no spec or with discussion after it; replies skip a fresh spec, left to the Customer."""
     db_path = str(tmp_path / "meeting.db")
 
     async def prepare():
@@ -345,8 +345,8 @@ def test_spec_tool_only_targets_requirements_without_an_up_to_date_spec(tmp_path
     threads = build_threads(fetch_utterances(db_path))
 
     turn = Turn(1, Phase.BA, [SrsAction.CLARIFY_QUESTION, SrsAction.SYNTHESIZE_SPEC])
-    # #2 ends with its spec, so only #1 (no spec) and #3 (discussed after its spec) need one.
-    assert ba.turn_targets(turn, threads) == {SrsAction.CLARIFY_QUESTION: [1, 2, 3], SrsAction.SYNTHESIZE_SPEC: [1, 3]}
+    # #2 ends with its spec, so only #1 (no spec) and #3 (discussed after its spec) need one or may be discussed.
+    assert ba.turn_targets(turn, threads) == {SrsAction.CLARIFY_QUESTION: [1, 3], SrsAction.SYNTHESIZE_SPEC: [1, 3]}
 
 
 def test_meeting_runs_every_round_then_the_ba_closes(simulation, model, monkeypatch):
@@ -364,21 +364,20 @@ def test_meeting_runs_every_round_then_the_ba_closes(simulation, model, monkeypa
         ("Customer", "propose_requirement"),
         ("Customer", "elaborate_detail"),
         ("BA", "synthesize_spec"),
-        ("Domain Expert", "assert_constraint"),
-        # Closing: the constraint came after the spec, so the BA writes it again and the Customer confirms it.
-        ("BA", "synthesize_spec"),
+        # The Domain Expert leaves the fresh spec to the Customer and has nothing else to discuss, so it skips.
+        # Closing: the spec is still current, so the Customer confirms it without a rewrite.
         ("Customer", "confirm_spec"),
     ]
     assert len(retriever.calls) == 3  # Customer, BA and Domain Expert all receive graph context
     events = _events(simulation)
     round_end = next(e for e in events if e["event"] == "round_end" and e["round"] == 1)
-    assert (round_end["requirements"], round_end["specified"], round_end["confirmed"]) == (1, 0, 0)
+    assert (round_end["requirements"], round_end["specified"], round_end["confirmed"]) == (1, 1, 0)
     closing_end = next(e for e in events if e["event"] == "closing_end")
     assert (closing_end["requirements"], closing_end["specified"], closing_end["confirmed"]) == (1, 1, 1)
     # Every utterance, the seed included, goes to the graph memory as it happens; stop drains it at the end.
     assert memory.calls == ["start", "stop"]
-    assert [round_num for round_num, _ in memory.added] == [0, 1, 1, 1, 1, 1]
-    assert next(e for e in events if e["event"] == "graph_memory")["items_sent"] == 6
+    assert [round_num for round_num, _ in memory.added] == [0, 1, 1, 1]
+    assert next(e for e in events if e["event"] == "graph_memory")["items_sent"] == 4
     assert (state.graph_pending_episodes, state.graph_failed_batches) == (0, 0)
     # The persona and role framework sit in the OASIS system message; the observation lists the options.
     customer_turn = seen[0]
@@ -386,11 +385,9 @@ def test_meeting_runs_every_round_then_the_ba_closes(simulation, model, monkeypa
     assert "# SELF-DESCRIPTION" in customer_turn["system"] and "You are the Customer in a software requirements" in customer_turn["system"]
     assert "Ground every need in a concrete usage scenario" in customer_turn["system"]
     assert "Requirement #1" in customer_turn["prompt"] and "never number requirements yourself" in customer_turn["prompt"]
-    assert seen[-2]["role"] == "BA" and list(seen[-2]["schemas"]) == ["synthesize_spec"]
-    closing_schema = seen[-2]["schemas"]["synthesize_spec"]["function"]["parameters"]["properties"]["post_id"]
-    assert closing_schema["enum"] == [1]
-    assert "## Requirement to specify" in seen[-2]["prompt"]
-    assert "Write one specification for requirement #1 only" in seen[-2]["prompt"]
+    assert seen[-2]["role"] == "BA" and "## Suggested focus\nRequirement #1" in seen[-2]["prompt"]
+    assert "## Meeting board\n- #1: the Customer has answered; ready for a specification" in seen[-2]["prompt"]
+    assert any(e["event"] == "turn_skipped" and e["phase"] == "domain_expert" for e in events)
     assert seen[-1]["role"] == "Customer" and "confirm_spec" in seen[-1]["schemas"]
     assert [e["event"] for e in events][0] == "simulation_start" and events[-1]["event"] == "simulation_end"
 
@@ -408,9 +405,9 @@ def test_meeting_prompt_carries_the_configured_narrative_goal(simulation, model,
     asyncio.run(MeetingRun(simulation, 1, model=model).run())
 
     goal = "## Meeting goal\nStart from hourly booking, agree on refunds"
-    # One goal section per deliberating turn: Customer, BA and Domain Expert.
-    assert sum(goal in turn["prompt"] for turn in seen) == 3
-    closing = next(turn for turn in seen if "## Requirement to specify" in turn["prompt"])
+    # One goal section per deliberating turn: Customer and BA (the Domain Expert has no target and skips).
+    assert sum(goal in turn["prompt"] for turn in seen) == 2
+    closing = seen[-1]  # the Customer's closing review
     assert "## Meeting goal" not in closing["prompt"]
     start = next(e for e in _events(simulation) if e["event"] == "simulation_start")
     assert start["narrative_direction"].startswith("Start from hourly booking")
@@ -423,7 +420,7 @@ def test_closing_turn_targets_only_the_focused_requirement(tmp_path, model):
         _u(2, 0, SrsAction.PROPOSE_REQUIREMENT, 2, "Split court fees"),
     ]
     agent = MeetingAgent(1, {"role": "BA"}, str(tmp_path / "meeting.db"), model)
-    turn = Turn(1, Phase.CLOSING, [SrsAction.SYNTHESIZE_SPEC], focus_post_id=2)
+    turn = Turn(1, Phase.CLOSING, [SrsAction.SYNTHESIZE_SPEC], focus_post_id=2, pin_focus=True)
 
     assert agent.turn_targets(turn, build_threads(utterances)) == {SrsAction.SYNTHESIZE_SPEC: [2]}
     post_id = tool_schema(SrsAction.SYNTHESIZE_SPEC, [2])["function"]["parameters"]["properties"]["post_id"]
@@ -447,7 +444,7 @@ def test_closing_prompt_names_only_the_focused_requirement(tmp_path, model):
         agent = MeetingAgent(1, {"role": "BA"}, db_path, model)
         agent.env = MeetingEnvironment(ba_action)
         utterances = fetch_utterances(db_path)
-        turn = Turn(1, Phase.CLOSING, [SrsAction.SYNTHESIZE_SPEC], focus_post_id=2)
+        turn = Turn(1, Phase.CLOSING, [SrsAction.SYNTHESIZE_SPEC], focus_post_id=2, pin_focus=True)
         targets = agent.turn_targets(turn, build_threads(utterances))
         prompt = await agent.env.to_text_prompt(turn, utterances, targets)
 
@@ -541,7 +538,8 @@ def test_closing_writes_one_spec_per_requirement(tmp_path, model, monkeypatch):
         u.post_id for u in fetch_utterances(store.db_path)
         if details.get(u.rowid, {}).get("closing") and u.action == "synthesize_spec"
     ]
-    assert closing_specs == [1, 2]
+    # The Customer answered on #1, so round 1's BA specifies it; closing writes the one still missing.
+    assert closing_specs == [2]
     assert not [e for e in _events(simulation.simulation_id) if e["event"] == "closing_incomplete"]
 
 
@@ -581,8 +579,8 @@ def test_each_turn_performs_a_single_action(simulation, model, monkeypatch):
     asyncio.run(MeetingRun(simulation, 1, model=model).run())
 
     utterances = fetch_utterances(os.path.join(SimulationManager.sim_dir(simulation), "meeting.db"))
-    # Seed, one action for each of the three turns of round 1, one closing specification, and one closing confirmation.
-    assert len(utterances) == 6
+    # Seed, Customer and BA actions of round 1 (the Domain Expert has no target), and one closing confirmation.
+    assert len(utterances) == 4
 
 
 def test_meeting_always_runs_every_round(simulation, model, monkeypatch):
@@ -597,7 +595,7 @@ def test_meeting_always_runs_every_round(simulation, model, monkeypatch):
 
 
 def test_customer_prioritizes_unanswered_questions_and_ba_skips_already_asked_threads(tmp_path, model):
-    """When BA asks a clarify_question, Customer turn_targets forces elaborate_detail on that thread and BA avoids re-asking it."""
+    """When BA asks a clarify_question, the Customer may answer only on that thread (or propose) and BA avoids re-asking it."""
     db_path = str(tmp_path / "meeting.db")
     utterances = [
         _u(1, 0, SrsAction.PROPOSE_REQUIREMENT, 1, "Hourly booking"),
@@ -611,7 +609,7 @@ def test_customer_prioritizes_unanswered_questions_and_ba_skips_already_asked_th
     customer = MeetingAgent(0, {"role": "Customer"}, db_path, model)
     ba = MeetingAgent(1, {"role": "BA"}, db_path, model)
     cust_turn = Turn(1, Phase.CUSTOMER, allowed_actions(Phase.CUSTOMER), agenda=["Loyalty"])
-    assert customer.turn_targets(cust_turn, threads) == {SrsAction.ELABORATE_DETAIL: [2]}
+    assert customer.turn_targets(cust_turn, threads) == {SrsAction.PROPOSE_REQUIREMENT: None, SrsAction.ELABORATE_DETAIL: [2]}
     prompt = asyncio.run(customer.env.to_text_prompt(cust_turn, utterances, customer.turn_targets(cust_turn, threads)))
     assert "## Questions awaiting your answer\n- #2: How many hours before for full refund?" in prompt
 
@@ -1459,6 +1457,9 @@ def test_closing_stops_when_a_spec_turn_stops_after_the_customer_review(tmp_path
         return next(answers)
 
     monkeypatch.setattr(run, "_write_specs", written)
+    # The review outdates #3, so its rewrite runs, and that rewrite is stopped.
+    pending = iter([[], [3]])
+    run._pending_spec_ids = lambda: next(pending)
 
     assert asyncio.run(run._close(SimpleNamespace(), [_ba(), _customer()])) is False
 
@@ -1589,3 +1590,136 @@ def test_action_usage_hint_nudges_toward_unused_actions():
     assert action_usage_hint(1, utterances, [SrsAction.SYNTHESIZE_SPEC]) == ""
     assert action_usage_hint(1, utterances, [SrsAction.CLARIFY_QUESTION, SrsAction.PROPOSE_REQUIREMENT]).count("propose_requirement") == 1
     assert action_usage_hint(1, utterances[:2], [SrsAction.CLARIFY_QUESTION]) == ""
+
+
+# ---- Keeping the three-person meeting moving: focus, no repeats, early confirmation ----
+
+def test_outside_agenda_tag_clears_once_the_customer_defends_it():
+    """An off-agenda proposal stays tagged until the Customer answers a question or challenge on it."""
+    proposal = Utterance(1, 0, "Lan", "Customer", SrsAction.PROPOSE_REQUIREMENT.value, "Split fees", post_id=1, agenda_topic="other")
+    challenged = [proposal, _u(2, 1, SrsAction.CHALLENGE_ASSUMPTION, 1, "Is this in scope?")]
+    assert "[outside agenda]" in render_meeting_state(challenged)
+    # A Customer reply before any probing does not count.
+    assert build_threads([proposal, _u(2, 0, SrsAction.ELABORATE_DETAIL, 1)])[0].outside_agenda_open()
+    assert "[outside agenda]" not in render_meeting_state(challenged + [_u(3, 0, SrsAction.ELABORATE_DETAIL, 1, "Yes, v1")])
+
+
+def test_domain_expert_sees_where_it_spoke_last_and_chooses_freely(tmp_path, model):
+    """Steering is a signal: the board names the expert's last thread, and every thread stays a valid target."""
+    expert = MeetingAgent(2, {"role": "Domain Expert"}, str(tmp_path / "meeting.db"), model)
+    utterances = [
+        _u(1, 0, SrsAction.PROPOSE_REQUIREMENT, 1),
+        _u(2, 0, SrsAction.PROPOSE_REQUIREMENT, 2),
+        _u(3, 2, SrsAction.CHALLENGE_ASSUMPTION, 2, "Ten minutes is too short"),
+    ]
+    turn = Turn(5, Phase.DOMAIN_EXPERT, allowed_actions(Phase.DOMAIN_EXPERT), focus_post_id=1)
+    targets = expert.turn_targets(turn, build_threads(utterances))
+    assert targets and all(ids == [1, 2] for ids in targets.values())
+    prompt = asyncio.run(expert.env.to_text_prompt(turn, utterances, targets))
+    assert "You last spoke on #2; only return to it with something new." in prompt
+    assert "## Suggested focus\nRequirement #1" in prompt
+
+
+def test_customer_sees_fresh_specs_to_confirm_and_the_round_topic(tmp_path, model):
+    """A Customer with a fresh spec and an uncovered topic is offered both, and the prompt says so."""
+    customer = MeetingAgent(0, {"role": "Customer"}, str(tmp_path / "meeting.db"), model)
+    utterances = _specified_thread()
+    turn = Turn(2, Phase.CUSTOMER, allowed_actions(Phase.CUSTOMER), agenda=("Refunds",), focus_topic="Refunds")
+    targets = customer.turn_targets(turn, build_threads(utterances))
+    assert targets[SrsAction.CONFIRM_SPEC] == [1] and SrsAction.PROPOSE_REQUIREMENT in targets
+    prompt = asyncio.run(customer.env.to_text_prompt(turn, utterances, targets))
+    assert "## Specifications awaiting your confirmation\n- #1" in prompt
+    assert "## Suggested topic\nNo requirement covers \"Refunds\" yet." in prompt
+
+
+def test_round_focus_is_the_least_discussed_requirement_without_a_spec(simulation, model, monkeypatch):
+    """BA and Domain Expert turns carry the focus picked after the Customer spoke."""
+    focus = []
+    original = MeetingAgent.turn_targets
+
+    def record(self, turn, threads):
+        if turn.phase in (Phase.BA, Phase.DOMAIN_EXPERT):
+            focus.append(turn.focus_post_id)
+        return original(self, turn, threads)
+
+    monkeypatch.setattr(MeetingAgent, "turn_targets", record)
+    _install_fake_astep(monkeypatch)
+    asyncio.run(MeetingRun(simulation, 1, model=model).run())
+    assert focus == [1, 1]
+
+
+def test_ba_is_pinned_to_a_ready_spec_only_after_letting_it_pass_a_round(simulation, model, monkeypatch):
+    """A requirement ready to specify is a board signal; still ready a round later, the BA must specify it."""
+    seen = []
+    _install_fake_astep(monkeypatch, seen=seen)
+    asyncio.run(MeetingRun(simulation, 1, model=model).run())
+    free = next(turn for turn in seen if turn["role"] == "BA")
+    assert len(free["schemas"]) > 1 and "do_nothing" in free["schemas"]
+
+    seen.clear()
+    run = MeetingRun(simulation, 1, model=model)
+    run._ready_focus = 1  # #1 was already ready last round and the BA did not specify it
+    asyncio.run(run.run())
+    pinned = next(turn for turn in seen if turn["role"] == "BA")
+    assert list(pinned["schemas"]) == ["synthesize_spec"]
+    assert pinned["schemas"]["synthesize_spec"]["function"]["parameters"]["properties"]["post_id"]["enum"] == [1]
+    assert "## Requirement to specify" in pinned["prompt"]
+    assert any(e["event"] == "valve_forced" and e["valve"] == "pin_spec" and e["post_id"] == 1 for e in _events(simulation))
+
+
+def test_customer_must_open_a_topic_after_the_agenda_stalls(simulation, model, monkeypatch):
+    """With no proposal for more than AGENDA_STALL_ROUNDS rounds, the Customer may only propose or confirm and may not pass."""
+    from app.services.meeting import engine as engine_module
+
+    config = SimulationManager.get_config(simulation)
+    config["event_config"]["hot_topics"] = ["Court booking", "Offline sync"]
+    SimulationManager.save_config(simulation, config)
+    monkeypatch.setattr(engine_module, "AGENDA_STALL_ROUNDS", 0)
+    seen = []
+    _install_fake_astep(monkeypatch, seen=seen)
+    asyncio.run(MeetingRun(simulation, 1, model=model).run())
+    customer_round_turn = seen[0]
+    assert customer_round_turn["role"] == "Customer"
+    assert list(customer_round_turn["schemas"]) == ["propose_requirement"]  # nothing to confirm yet, and no pass
+    assert "## Suggested topic" in customer_round_turn["prompt"]
+    forced = [e for e in _events(simulation) if e["event"] == "valve_forced"]
+    assert forced and forced[0]["valve"] == "force_topic" and forced[0]["phase"] == "customer"
+
+
+def test_srs_protocol_assigns_each_meeting_duty():
+    """The SRS meeting as data: every phase has a rule, and each duty belongs to the expected role group."""
+    from app.services.meeting.srs import SRS_PROTOCOL
+
+    assert set(SRS_PROTOCOL.rules) == set(Phase)
+    assert SRS_PROTOCOL.need_phase is Phase.CUSTOMER
+    assert SRS_PROTOCOL.role_groups("holds_need") == {"customer"}
+    assert SRS_PROTOCOL.role_groups("facilitates") == {"ba"}
+    assert SRS_PROTOCOL.role_groups("works_focus") == {"ba", "domainexpert"}
+    assert allowed_actions(Phase.CLOSING) == [SrsAction.SYNTHESIZE_SPEC]
+
+
+def test_a_rewrite_after_the_closing_review_is_reviewed_again(tmp_path, model, monkeypatch):
+    """A review that outdates a specification gets the rewrite reviewed, at most CLOSING_REVIEW_PASSES times."""
+    from app.services.meeting.engine import CLOSING_REVIEW_PASSES
+
+    run = _run_at(tmp_path, model=model)
+    calls = []
+
+    async def written(env, ba):
+        calls.append("write")
+        return True
+
+    async def reviewed(env, customer):
+        calls.append("review")
+        return True
+
+    monkeypatch.setattr(run, "_write_specs", written)
+    monkeypatch.setattr(run, "_review_specs", reviewed)
+    monkeypatch.setattr("app.services.meeting.engine.build_threads", lambda utterances: [])
+    monkeypatch.setattr("app.services.meeting.engine.fetch_utterances", lambda *args, **kwargs: [])
+    # Each review outdates one more specification.
+    outdated = iter([[], [4], [4], [4, 5], [4, 5], [4, 5]])
+    run._pending_spec_ids = lambda: next(outdated)
+
+    assert asyncio.run(run._close(SimpleNamespace(), [_ba(), _customer()])) is True
+    assert calls == ["write"] + ["review", "write"] * CLOSING_REVIEW_PASSES

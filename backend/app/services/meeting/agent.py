@@ -21,8 +21,15 @@ from oasis.social_platform.typing import ActionType
 from app.config import Config
 from app.services.meeting.platform import MeetingAction
 from app.services.meeting.roles import MEETING_SYSTEM_TEMPLATE, participant_name, participant_role_group, system_profile
-from app.services.meeting.srs import ACTION_GUIDE, EVIDENCE_ACTIONS, ROUND_PHASES, Phase, SrsAction
-from app.services.meeting.transcript import RequirementThread, Utterance, build_threads, fetch_utterances, render_meeting_state
+from app.services.meeting.srs import ACTION_GUIDE, EVIDENCE_ACTIONS, SRS_PROTOCOL, Phase, SrsAction
+from app.services.meeting.transcript import (
+    RequirementThread,
+    Utterance,
+    build_threads,
+    fetch_utterances,
+    render_board,
+    render_meeting_state,
+)
 from app.services.simulation_config_generator import agent_role
 
 logger = logging.getLogger(__name__)
@@ -151,8 +158,16 @@ class Turn:
     full_agenda: Sequence[str] = ()
     # What the workshop should settle, from the config's narrative direction.
     goal: str = ""
-    # Closing: the one requirement this turn writes a specification for.
+    # The requirement the engine suggests this turn works on; a hint unless pin_focus is set.
     focus_post_id: Optional[int] = None
+    # The engine requires a specification of focus_post_id: closing, or a ready spec left unwritten a round.
+    pin_focus: bool = False
+    # The uncovered agenda topic suggested to the need holder.
+    focus_topic: str = ""
+    # Rounds since the last new requirement, shown on the meeting board.
+    quiet_rounds: int = 0
+    # False when the engine narrowed the turn to work that must happen now.
+    may_pass: bool = True
 
 
 class _MaxTokensWarningFilter(logging.Filter):
@@ -185,12 +200,12 @@ def action_targets(
     """Requirement ids an action may target this turn; a specification only where one is missing or outdated."""
     if action is SrsAction.SYNTHESIZE_SPEC:
         return [thread.post_id for thread in threads if thread.needs_spec()]
-    if action is SrsAction.CONFIRM_SPEC or phase is Phase.CLOSING_REVIEW:
+    if action is SrsAction.CONFIRM_SPEC or phase is SRS_PROTOCOL.closing_reviewer:
         return [thread.post_id for thread in threads if thread.is_specified() and not thread.is_confirmed()]
     if action is SrsAction.CLARIFY_QUESTION:
         unasked = [thread.post_id for thread in threads if not thread.awaiting_clarification()]
         return unasked or [thread.post_id for thread in threads]
-    if action is SrsAction.ELABORATE_DETAIL and phase is Phase.CUSTOMER:
+    if action is SrsAction.ELABORATE_DETAIL and phase is not None and SRS_PROTOCOL.rule(phase).holds_need:
         pending = [thread.post_id for thread in threads if thread.needs_customer_reply()]
         if pending:
             return pending
@@ -303,22 +318,36 @@ class MeetingEnvironment(SocialEnvironment):
         if turn.goal:
             sections.append(f"## Meeting goal\n{turn.goal}")
         sections.append(f"## Meeting so far\n{render_meeting_state(utterances)}")
-        if turn.phase is Phase.CUSTOMER:
+        rule = SRS_PROTOCOL.rule(turn.phase)
+        in_round = turn.phase in SRS_PROTOCOL.round_phases
+        threads = build_threads(utterances)
+        if in_round and threads:
+            board = render_board(threads, self.action.agent_id, turn.quiet_rounds, len(turn.agenda))
+            sections.append(f"## Meeting board\n{board}")
+        if in_round and rule.holds_need:
             # The questions themselves, not the thread's last reply, which is often the Domain Expert's.
             pending_questions = [
                 f"- #{thread.post_id}: {question.content}"
-                for thread in build_threads(utterances)
+                for thread in threads
                 for question in thread.pending_questions()
             ]
-            if pending_questions:
+            if pending_questions and SrsAction.ELABORATE_DETAIL in targets:
                 sections.append("## Questions awaiting your answer\n" + "\n".join(pending_questions))
-        if turn.agenda and turn.phase in (Phase.CUSTOMER, Phase.BA):
+            confirm_ids = targets.get(SrsAction.CONFIRM_SPEC) or []
+            if confirm_ids:
+                sections.append(
+                    "## Specifications awaiting your confirmation\n"
+                    + "\n".join(f"- #{post_id}" for post_id in confirm_ids)
+                )
+            if turn.focus_topic and SrsAction.PROPOSE_REQUIREMENT in targets:
+                sections.append(f"## Suggested topic\nNo requirement covers \"{turn.focus_topic}\" yet.")
+        if turn.agenda and in_round and (rule.holds_need or rule.facilitates):
             topics = "\n".join(f"- {topic}" for topic in turn.agenda)
             sections.append(f"## Agenda not yet discussed\n{topics}")
         if turn.graph_context:
             sections.append(f"## Knowledge graph context\n{turn.graph_context}")
-        if turn.phase is Phase.CLOSING and turn.focus_post_id is not None:
-            thread = next((t for t in build_threads(utterances) if t.post_id == turn.focus_post_id), None)
+        if turn.pin_focus and turn.focus_post_id is not None:
+            thread = next((t for t in threads if t.post_id == turn.focus_post_id), None)
             if thread is not None:
                 sections.append(
                     "## Requirement to specify\n"
@@ -326,12 +355,19 @@ class MeetingEnvironment(SocialEnvironment):
                     f"Write one specification for requirement #{thread.post_id} only. "
                     "Do not cover or combine other requirements."
                 )
+        elif rule.works_focus and any(
+            turn.focus_post_id in (post_ids or []) for post_ids in targets.values()
+        ):
+            sections.append(
+                f"## Suggested focus\nRequirement #{turn.focus_post_id} looks furthest from a specification. "
+                "Work elsewhere if something on the board matters more."
+            )
         usage = action_usage_hint(self.action.agent_id, utterances, list(targets))
         if usage:
             sections.append(usage)
         outside_rule = (
             " Challenge or ask the Customer to confirm any [outside agenda] requirement before specifying it."
-            if turn.phase is Phase.BA
+            if in_round and rule.facilitates
             else ""
         )
         sections.append(
@@ -387,13 +423,13 @@ class MeetingAgent(SocialAgent):
 
     def _build_observation(self, prompt: str = "") -> str:
         """What this agent may quote or cite as grounded: Customer includes its own persona, others only prompt."""
-        if self.role_group == "customer":
+        if self.role_group in SRS_PROTOCOL.role_groups("holds_need"):
             return f"{self.system_message.content}\n{prompt}".strip()
         return prompt
 
     def _agenda_topics(self, turn: Turn, utterances: Sequence[Utterance]) -> List[str]:
         """Valid agenda_topic enum values for propose_requirement on this turn."""
-        if turn.phase is Phase.BA or self.role_group == "ba":
+        if SRS_PROTOCOL.rule(turn.phase).facilitates or self.role_group in SRS_PROTOCOL.role_groups("facilitates"):
             return list(dict.fromkeys(turn.agenda))
         covered = [
             u.agenda_topic
@@ -476,24 +512,28 @@ class MeetingAgent(SocialAgent):
         run.__name__ = action.value
         return run
 
+    @staticmethod
+    def _leave_fresh_specs(post_ids: List[int], threads: Sequence[RequirementThread]) -> List[int]:
+        """Discussion replies skip a specification the Customer has not reviewed yet, so it is not outdated unseen."""
+        fresh = {thread.post_id for thread in threads if thread.is_specified() and not thread.is_confirmed()}
+        return [post_id for post_id in post_ids if post_id not in fresh]
+
     def turn_targets(self, turn: Turn, threads: Sequence[RequirementThread]) -> Dict[SrsAction, Optional[List[int]]]:
         """Allowed actions of the turn and their valid targets; actions without a target are dropped."""
-        if turn.phase is Phase.CUSTOMER and SrsAction.ELABORATE_DETAIL in turn.actions:
-            pending = [thread.post_id for thread in threads if thread.needs_customer_reply()]
-            if pending:
-                return {SrsAction.ELABORATE_DETAIL: pending}
         targets: Dict[SrsAction, Optional[List[int]]] = {}
         for action in turn.actions:
             if action not in TARGETED_ACTIONS:
-                if (turn.phase is Phase.BA or self.role_group == "ba") and not turn.agenda:
+                if (SRS_PROTOCOL.rule(turn.phase).facilitates or self.role_group in SRS_PROTOCOL.role_groups("facilitates")) and not turn.agenda:
                     continue
                 targets[action] = None
                 continue
             post_ids = (
                 [turn.focus_post_id]
-                if action is SrsAction.SYNTHESIZE_SPEC and turn.focus_post_id is not None
+                if action is SrsAction.SYNTHESIZE_SPEC and turn.pin_focus and turn.focus_post_id is not None
                 else action_targets(action, threads, turn.phase)
             )
+            if SRS_PROTOCOL.rule(turn.phase).works_focus and action is not SrsAction.SYNTHESIZE_SPEC:
+                post_ids = self._leave_fresh_specs(post_ids, threads)
             if post_ids:
                 targets[action] = post_ids
         return targets
@@ -523,9 +563,10 @@ class MeetingAgent(SocialAgent):
             )
             for action, post_ids in targets.items()
         ])
-        # Discussion turns may pass; a Customer with unanswered questions and the closing turns may not.
-        allow_pass = turn.phase in ROUND_PHASES and not (
-            turn.phase is Phase.CUSTOMER and any(thread.needs_customer_reply() for thread in self._threads)
+        # Discussion turns may pass; a Customer owing an answer, a forced turn and the closing turns may not.
+        allow_pass = turn.phase in SRS_PROTOCOL.round_phases and turn.may_pass and not (
+            SRS_PROTOCOL.rule(turn.phase).holds_need
+            and any(thread.needs_customer_reply() for thread in self._threads)
         )
         if allow_pass:
             self.add_tools([FunctionTool(self._pass, openai_tool_schema=pass_tool_schema())])

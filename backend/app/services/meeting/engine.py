@@ -21,7 +21,7 @@ from app.services.meeting.ipc import CommandServer, CommandStatus, CommandType
 from app.services.meeting.platform import MeetingPlatform
 from app.services.meeting.roles import complete_profile
 from app.services.meeting.run_state import RunState, RunStatus, RunStore
-from app.services.meeting.srs import PHASE_ROLE_GROUP, ROUND_PHASES, Phase, SrsAction, allowed_actions
+from app.services.meeting.srs import SRS_PROTOCOL, Phase, SrsAction, allowed_actions
 from app.services.requirements import RequirementNormalizer
 from app.services.meeting.transcript import (
     SpecCoverage,
@@ -38,7 +38,14 @@ from app.utils.timestamps import utc_now_iso
 logger = logging.getLogger(__name__)
 
 # Phases whose speaker gets knowledge-graph context retrieved from the previous turn and uncovered agenda.
-CONTEXT_PHASES = frozenset({Phase.CUSTOMER, Phase.BA, Phase.DOMAIN_EXPERT})
+CONTEXT_PHASES = frozenset(SRS_PROTOCOL.round_phases)
+
+# Closing reviews; a review that outdates a specification gets the rewrite reviewed once more.
+CLOSING_REVIEW_PASSES = 2
+
+# Safety valve: rounds without a new proposal after which the Customer must open an uncovered agenda topic.
+# Until then the stall only shows on the meeting board and the agents decide.
+AGENDA_STALL_ROUNDS = 3
 
 # How often the environment kept open after the meeting checks for commands.
 COMMAND_POLL_SECONDS = 0.5
@@ -93,6 +100,9 @@ class MeetingRun:
         self.state = RunState(simulation_id=simulation_id, total_rounds=max_rounds)
         self.cursor = 0
         self.agenda: List[str] = []
+        self._last_proposal_round = 0
+        # A requirement that was ready to specify last round; still ready now means the BA let it pass once.
+        self._ready_focus: Optional[int] = None
         # The configured narrative direction: what the workshop should settle.
         self.goal: str = ""
 
@@ -126,7 +136,7 @@ class MeetingRun:
 
     def _speakers(self, phase: Phase, agents: List[MeetingAgent]) -> List[MeetingAgent]:
         """Agents belonging to the role group that speaks in this phase."""
-        group = PHASE_ROLE_GROUP[phase]
+        group = SRS_PROTOCOL.rule(phase).role_group
         return [agent for agent in agents if agent.role_group == group]
 
     async def _seed(self, env: Any, agents: List[MeetingAgent], config: Dict[str, Any], profiles: List[Dict[str, Any]]) -> None:
@@ -161,13 +171,19 @@ class MeetingRun:
     async def _run_round(self, env: Any, agents: List[MeetingAgent], round_num: int) -> bool:
         """Run one round; returns False when a stop was requested mid-round."""
         previous: List[Utterance] = fetch_utterances(self.store.db_path, max(0, self.cursor - 3), self.cursor)
-        for phase in ROUND_PHASES:
+        focus: Optional[Tuple[Optional[int], bool]] = None
+        for phase in SRS_PROTOCOL.round_phases:
+            rule = SRS_PROTOCOL.rule(phase)
+            if rule.works_focus and focus is None:
+                # Picked after the Customer spoke, so an answer or a proposal of this round counts.
+                focus = self._round_focus()
+            focus_post_id, focus_ready = focus or (None, False)
             for agent in self._speakers(phase, agents):
                 if self.store.stop_requested():
                     return False
                 agent_id = agent.social_agent_id
                 uncovered = uncovered_agenda(fetch_utterances(self.store.db_path), self.agenda)
-                topics = tuple(uncovered[:2]) if phase is Phase.CUSTOMER else ()
+                topics = tuple(uncovered[:2]) if rule.holds_need else ()
                 context = ""
                 if phase in CONTEXT_PHASES and self.retriever is not None and (previous or topics):
                     if topics:
@@ -175,25 +191,52 @@ class MeetingRun:
                     else:
                         context = await asyncio.to_thread(self.retriever.retrieve, previous)
                     self.store.append_event("graph_context", round=round_num, agent_id=agent_id, chars=len(context))
+                actions = allowed_actions(phase)
+                quiet_rounds = round_num - self._last_proposal_round
+                # Safety valves only: the board shows both situations first and the agents choose freely.
+                pin_spec = rule.facilitates and focus_ready and focus_post_id == self._ready_focus
+                force_topic = rule.holds_need and bool(uncovered) and quiet_rounds > AGENDA_STALL_ROUNDS
+                if pin_spec:
+                    actions = [SrsAction.SYNTHESIZE_SPEC]
+                elif force_topic:
+                    actions = [SrsAction.PROPOSE_REQUIREMENT, SrsAction.CONFIRM_SPEC]
+                if pin_spec or force_topic:
+                    self.store.append_event(
+                        "valve_forced",
+                        round=round_num,
+                        agent_id=agent_id,
+                        phase=phase.value,
+                        valve="pin_spec" if pin_spec else "force_topic",
+                        post_id=focus_post_id if pin_spec else None,
+                        quiet_rounds=quiet_rounds,
+                    )
                 agent.turn = Turn(
                     round_num,
                     phase,
-                    allowed_actions(phase),
+                    actions,
                     context,
                     agenda=tuple(uncovered),
                     full_agenda=tuple(self.agenda),
                     goal=self.goal,
+                    focus_post_id=focus_post_id if rule.works_focus else None,
+                    pin_focus=pin_spec,
+                    focus_topic=uncovered[0] if rule.holds_need and uncovered else "",
+                    quiet_rounds=quiet_rounds,
+                    may_pass=not (pin_spec or force_topic),
                 )
                 self._save(phase=phase.value, speaker=agent.display_name)
                 await env.step({agent: LLMAction()})
                 self._log_rejections(agent, round_num, phase)
                 agent.turn = None
                 new = self._collect(round_num)
+                if any(u.action == SrsAction.PROPOSE_REQUIREMENT.value for u in new):
+                    self._last_proposal_round = round_num
                 if new:
                     previous = new
                 else:
                     reason = agent.skip_reason or "no_action"
                     self.store.append_event("turn_skipped", round=round_num, agent_id=agent_id, phase=phase.value, reason=reason)
+        self._ready_focus = focus[0] if focus and focus[1] else None
         return True
 
     def _coverage(self) -> SpecCoverage:
@@ -209,6 +252,15 @@ class MeetingRun:
             agenda_covered=len(self.agenda) - len(uncovered),
         )
         return coverage
+
+    def _round_focus(self) -> Tuple[Optional[int], bool]:
+        """The round's focus requirement and whether it is ready to specify: one the Customer has just
+        answered on comes first, else the least discussed one without a current specification."""
+        threads = [t for t in build_threads(fetch_utterances(self.store.db_path)) if t.needs_spec()]
+        if not threads:
+            return None, False
+        focus = min(threads, key=lambda t: (not t.ready_for_spec(), len(t.replies), t.post_id))
+        return focus.post_id, focus.ready_for_spec()
 
     def _pending_spec_ids(self) -> List[int]:
         """Requirements whose thread has no current specification, in thread order."""
@@ -227,20 +279,21 @@ class MeetingRun:
                 continue  # an earlier turn already specified it
             ba.turn = Turn(
                 self.max_rounds,
-                Phase.CLOSING,
-                allowed_actions(Phase.CLOSING),
+                SRS_PROTOCOL.closing_writer,
+                allowed_actions(SRS_PROTOCOL.closing_writer),
                 focus_post_id=post_id,
+                pin_focus=True,
             )
-            self._save(phase=Phase.CLOSING.value, speaker=ba.display_name)
+            self._save(phase=SRS_PROTOCOL.closing_writer.value, speaker=ba.display_name)
             await env.step({ba: LLMAction()})
-            self._log_rejections(ba, self.max_rounds, Phase.CLOSING)
+            self._log_rejections(ba, self.max_rounds, SRS_PROTOCOL.closing_writer)
             ba.turn = None
             if not self._collect(self.max_rounds):
                 self.store.append_event(
                     "turn_skipped",
                     round=self.max_rounds,
                     agent_id=ba.social_agent_id,
-                    phase=Phase.CLOSING.value,
+                    phase=SRS_PROTOCOL.closing_writer.value,
                     post_id=post_id,
                     reason=ba.skip_reason or "no_action",
                 )
@@ -248,10 +301,33 @@ class MeetingRun:
                     break
         return True
 
+    async def _review_specs(self, env: Any, customer: MeetingAgent) -> bool:
+        """One Customer review turn per specification not yet confirmed; False when stopped."""
+        unconfirmed = sum(
+            1 for thread in build_threads(fetch_utterances(self.store.db_path))
+            if thread.is_specified() and not thread.is_confirmed()
+        )
+        for _ in range(unconfirmed):
+            if self.store.stop_requested():
+                return False
+            customer.turn = Turn(
+                self.max_rounds, SRS_PROTOCOL.closing_reviewer, allowed_actions(SRS_PROTOCOL.closing_reviewer)
+            )
+            self._save(phase=SRS_PROTOCOL.closing_reviewer.value, speaker=customer.display_name)
+            await env.step({customer: LLMAction()})
+            self._log_rejections(customer, self.max_rounds, SRS_PROTOCOL.closing_reviewer)
+            customer.turn = None
+            if not self._collect(self.max_rounds):
+                self.store.append_event("turn_skipped", round=self.max_rounds, agent_id=customer.social_agent_id,
+                                        phase=SRS_PROTOCOL.closing_reviewer.value, reason=customer.skip_reason or "no_action")
+                if customer.skip_reason == "no_valid_action":
+                    break
+        return True
+
     async def _close(self, env: Any, agents: List[MeetingAgent]) -> bool:
         """After the last round the Customer answers open questions, the BA writes every missing or outdated specification, then the Customer reviews; False when stopped."""
-        ba = next((agent for agent in agents if agent.role_group == PHASE_ROLE_GROUP[Phase.CLOSING]), None)
-        customer = next((agent for agent in agents if agent.role_group == PHASE_ROLE_GROUP[Phase.CLOSING_REVIEW]), None)
+        ba = next((agent for agent in agents if agent.role_group == SRS_PROTOCOL.rule(SRS_PROTOCOL.closing_writer).role_group), None)
+        customer = next((agent for agent in agents if agent.role_group == SRS_PROTOCOL.rule(SRS_PROTOCOL.closing_reviewer).role_group), None)
         pending = sum(1 for thread in build_threads(fetch_utterances(self.store.db_path)) if thread.needs_spec()) if ba else 0
         self.store.append_event("closing_start", requirements_without_spec=pending)
         if customer is not None:
@@ -262,42 +338,29 @@ class MeetingRun:
             for _ in range(unanswered):
                 if self.store.stop_requested():
                     return False
-                customer.turn = Turn(self.max_rounds, Phase.CUSTOMER, [SrsAction.ELABORATE_DETAIL])
-                self._save(phase=Phase.CUSTOMER.value, speaker=customer.display_name)
+                customer.turn = Turn(self.max_rounds, SRS_PROTOCOL.need_phase, [SrsAction.ELABORATE_DETAIL])
+                self._save(phase=SRS_PROTOCOL.need_phase.value, speaker=customer.display_name)
                 await env.step({customer: LLMAction()})
-                self._log_rejections(customer, self.max_rounds, Phase.CUSTOMER)
+                self._log_rejections(customer, self.max_rounds, SRS_PROTOCOL.need_phase)
                 customer.turn = None
                 if not self._collect(self.max_rounds):
                     self.store.append_event("turn_skipped", round=self.max_rounds, agent_id=customer.social_agent_id,
-                                            phase=Phase.CUSTOMER.value, reason=customer.skip_reason or "no_action")
+                                            phase=SRS_PROTOCOL.need_phase.value, reason=customer.skip_reason or "no_action")
                     if customer.skip_reason == "no_valid_action":
                         break
         if ba is not None and not await self._write_specs(env, ba):
             return False
 
-        if customer is not None:
-            unconfirmed = sum(
-                1 for thread in build_threads(fetch_utterances(self.store.db_path))
-                if thread.is_specified() and not thread.is_confirmed()
-            )
-            for _ in range(unconfirmed):
-                if self.store.stop_requested():
-                    return False
-                customer.turn = Turn(
-                    self.max_rounds, Phase.CLOSING_REVIEW, allowed_actions(Phase.CLOSING_REVIEW)
-                )
-                self._save(phase=Phase.CLOSING_REVIEW.value, speaker=customer.display_name)
-                await env.step({customer: LLMAction()})
-                self._log_rejections(customer, self.max_rounds, Phase.CLOSING_REVIEW)
-                customer.turn = None
-                if not self._collect(self.max_rounds):
-                    self.store.append_event("turn_skipped", round=self.max_rounds, agent_id=customer.social_agent_id,
-                                            phase=Phase.CLOSING_REVIEW.value, reason=customer.skip_reason or "no_action")
-                    if customer.skip_reason == "no_valid_action":
-                        break
-
-        if ba is not None and not await self._write_specs(env, ba):
-            return False
+        # A review that adds detail outdates a specification; its rewrite then gets its own review,
+        # at most CLOSING_REVIEW_PASSES times so the closing always ends.
+        for _ in range(CLOSING_REVIEW_PASSES):
+            before = set(self._pending_spec_ids())
+            if customer is not None and not await self._review_specs(env, customer):
+                return False
+            if ba is None or not set(self._pending_spec_ids()) - before:
+                break
+            if not await self._write_specs(env, ba):
+                return False
 
         remaining = self._pending_spec_ids()
         if remaining:
