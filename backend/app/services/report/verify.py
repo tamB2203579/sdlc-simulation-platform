@@ -20,7 +20,6 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from app.models.report_model import ReportManager
 from app.services.report.requirements_sync import current_requirements
-from app.services.report.section_map import IEEE_SPECIFIC, NASA_CSCI
 from app.services.report.templates import get_template
 from app.utils.embeddings import similar_pairs
 from app.utils.json_store import read_json, write_json_atomic
@@ -36,20 +35,17 @@ _LEXICAL_THRESHOLD = 0.72
 # Cap the pairs sent to the LLM for confirmation so a large SRS cannot fan out into many calls.
 _MAX_LLM_PAIRS = 12
 
-# Vague, unverifiable wording, in both document languages. Kept conservative to limit false positives.
+# Vague, unverifiable wording, in both document languages. Deliberately short — only clearly vague terms,
+# and only flagged when the requirement has no acceptance criteria, to keep false positives low.
 _AMBIGUOUS = [
-    r"\bfast\b", r"\bquick(?:ly)?\b", r"\beasy\b", r"\buser[- ]friendly\b", r"\bfriendly\b",
-    r"\bflexible\b", r"\befficient(?:ly)?\b", r"\brobust\b", r"\bscalable\b", r"\bseamless(?:ly)?\b",
-    r"\bintuitive\b", r"\boptimal\b", r"\bappropriate(?:ly)?\b", r"\bas needed\b", r"\bif necessary\b",
-    r"\bminimal\b", r"\bseveral\b", r"\bapproximately\b", r"\bbetter\b", r"\bstate[- ]of[- ]the[- ]art\b",
-    r"\band/or\b", r"\bsufficient(?:ly)?\b", r"\bas (?:soon|much) as possible\b",
-    r"nhanh\b", r"thân thiện", r"dễ\s+dùng", r"dễ\s+dàng", r"linh hoạt", r"hiệu quả",
-    r"mạnh mẽ", r"trực quan", r"mượt mà", r"tối ưu", r"phù hợp", r"khi cần", r"nếu cần",
-    r"tối thiểu", r"một số", r"khoảng", r"tốt hơn", r"và/hoặc", r"càng.*càng tốt",
+    r"\bfast\b", r"\bquick(?:ly)?\b", r"\beasy\b", r"\buser[- ]friendly\b", r"\bflexible\b",
+    r"\befficient(?:ly)?\b", r"\brobust\b", r"\bintuitive\b", r"\bseamless(?:ly)?\b", r"\bas needed\b",
+    r"\bstate[- ]of[- ]the[- ]art\b", r"\bas (?:soon|much) as possible\b",
+    r"nhanh\b", r"thân thiện", r"dễ\s+dùng", r"linh hoạt", r"trực quan", r"mượt mà", r"càng.*càng tốt",
 ]
 _AMBIGUOUS_RE = re.compile("|".join(_AMBIGUOUS), re.IGNORECASE)
-_MODAL_RE = re.compile(r"\b(shall|must|will)\b|phải|cần", re.IGNORECASE)
-_SENTENCE_SPLIT = re.compile(r"[.;]\s+|\n")
+# A coordinating conjunction that may join two obligations in one statement.
+_COORD_RE = re.compile(r"\b(?:and|và)\b", re.IGNORECASE)
 _WORD_RE = re.compile(r"[a-zA-ZÀ-ỹ0-9]+", re.UNICODE)
 _TBD_RE = re.compile(r"\bTBD\b|\bTBR\b|chưa rõ|chưa xác định", re.IGNORECASE)
 
@@ -59,12 +55,19 @@ def _finding(code: str, severity: str, message: str, req_id: Optional[str] = Non
 
 
 def _is_compound(statement: str) -> bool:
-    """A statement bundling more than one obligation (clauses split by '.'/';', or two modal verbs)."""
+    """A statement bundling two obligations: a semicolon, or an 'and'/'và' joining two substantial clauses.
+
+    Deliberately conservative — a short 'and' phrase (e.g. "book and cancel") is not treated as compound.
+    """
     text = (statement or "").strip()
-    clauses = [c for c in _SENTENCE_SPLIT.split(text) if len(c.split()) >= 2]
-    if len(clauses) > 1:
+    if ";" in text:
         return True
-    return len(_MODAL_RE.findall(text)) >= 2
+    match = _COORD_RE.search(text)
+    if match:
+        left, right = text[: match.start()].split(), text[match.end():].split()
+        if len(left) >= 3 and len(right) >= 3:
+            return True
+    return False
 
 
 def _acceptance_problem(req: Dict[str, Any]) -> Optional[str]:
@@ -88,12 +91,11 @@ def _requirement_findings(reqs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         if not (req.get("graph_node_ids") or req.get("source_rowids")):
             findings.append(_finding("missing_traceability", "error",
                                      "Requirement has no link to meeting evidence or a graph node.", rid))
-        if not str(req.get("rationale") or "").strip():
-            findings.append(_finding("missing_rationale", "warning", "Requirement has no rationale.", rid))
         if (req.get("verification_method") or "") not in ("test", "demonstration", "inspection", "analysis"):
             findings.append(_finding("missing_verification", "warning",
                                      "Requirement has no verification method.", rid))
-        severity = "error" if req.get("priority") in ("must", "should") else "warning"
+        # Untestability blocks sign-off only for must-have requirements; it is advisory otherwise.
+        severity = "error" if req.get("priority") == "must" else "warning"
         problem = _acceptance_problem(req)
         if problem == "no_acceptance":
             findings.append(_finding("untestable", severity,
@@ -101,7 +103,8 @@ def _requirement_findings(reqs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         elif problem == "tbd_acceptance":
             findings.append(_finding("untestable", severity,
                                      "Acceptance criteria are incomplete or still TBD.", rid))
-        if _AMBIGUOUS_RE.search(statement):
+        # Vague wording is only worth flagging when there are no acceptance criteria to pin it down.
+        if not (req.get("acceptance_criteria")) and _AMBIGUOUS_RE.search(statement):
             findings.append(_finding("ambiguous", "warning",
                                      "Statement uses vague wording that cannot be objectively verified.", rid))
         if _is_compound(statement):
@@ -111,9 +114,10 @@ def _requirement_findings(reqs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 
 def _structure_findings(markdown: str, standard: str) -> List[Dict[str, Any]]:
-    """Findings for mandated sections/subsections of the standard that the document is missing.
+    """Findings for mandated top-level chapters of the standard that the document is missing.
 
-    Checked by section number ("## 3.", "### 3.1 ") so the check is independent of document language.
+    Checked by chapter number ("## 3.") so the check is independent of document language. Subsections are
+    not flagged — a standard subsection with no requirement is expected and is collapsed by the template.
     """
     text = markdown or ""
     findings: List[Dict[str, Any]] = []
@@ -122,12 +126,6 @@ def _structure_findings(markdown: str, standard: str) -> List[Dict[str, Any]]:
         if number.isdigit() and f"## {number}." not in text:
             findings.append(_finding("missing_section", "error",
                                      f"Mandated section '{section.title}' is missing.", None, section=section.title))
-    subsections = NASA_CSCI if standard == "nasa" else IEEE_SPECIFIC if standard == "ieee" else []
-    for idx, (_key, en_title, _vi) in enumerate(subsections, start=1):
-        if f"### 3.{idx} " not in text:
-            findings.append(_finding("missing_subsection", "warning",
-                                     f"Mandated subsection '3.{idx} {en_title}' is missing.", None,
-                                     section=f"3.{idx} {en_title}"))
     return findings
 
 
