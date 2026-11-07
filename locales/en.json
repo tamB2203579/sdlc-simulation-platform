@@ -635,7 +635,10 @@
    "appliedToast": "Applied to the editor — click Save to keep it",
    "applyFailed": "The rewrite could not be applied",
    "notFound": "The original passage is no longer in the document",
-   "missingIds": "Drops requirement ids: {ids}"
+   "missingIds": "Drops requirement ids: {ids}",
+   "applyAll": "Apply all",
+   "readyCount": "{count} proposal(s) ready to apply",
+   "appliedAllToast": "Applied {count} proposal(s) to the editor — click Save to keep them"
   },
   "error": {
    "stream": "The agent stopped unexpectedly.",
@@ -655,7 +658,7 @@
   "staleBaseline": "Baseline v{approved} — the document changed after the baseline (now v{version}). Review again and baseline the new version.",
   "progress": "{approved}/{total} requirements approved",
   "progressAria": "Approval progress",
-  "requirementsHeading": "Requirements in this chapter ({count})",
+  "requirementsHeading": "Requirements ({count})",
   "noRequirements": "This chapter has no requirements to review.",
   "submit": "Submit for review",
   "cancel": "Cancel",
@@ -667,7 +670,7 @@
    "needs_change": "Change requested"
   },
   "bulk": {
-   "selectAll": "Select all in chapter",
+   "selectAll": "Select all shown",
    "selectOne": "Select {id}",
    "selected": "{count} selected",
    "approve": "Approve ({count})",
@@ -694,7 +697,8 @@
    "clean": "Verification clean",
    "failed": "Verification failed",
    "listTitle": "Verification errors",
-   "document": "Document"
+   "document": "Document",
+   "fixAll": "Fix all with Agent"
   },
   "baseline": {
    "action": "Baseline & Lock",
@@ -708,9 +712,7 @@
    "aria": "Requirement details",
    "evidence": "Evidence",
    "comments": "Comments",
-   "history": "History",
-   "hide": "Hide the details panel",
-   "show": "Show the details panel"
+   "history": "History"
   },
   "evidence": {
    "meeting": "Meeting statements",
@@ -750,7 +752,12 @@
    "sectionPrompt": "Refine the section \"{title}\": make each requirement clear, atomic and testable, keeping every requirement id.",
    "refinePrompt": "Refine {id}: make it clearer and testable, keeping its id and structure.",
    "fixPrompt": "Fix the verification errors of {id}.",
-   "fixInstruction": "Resolve these verification errors: {errors}. For a compound statement, split it into atomic requirements: keep the original id on the first one and number the others from {next} upward (those ids are unused; never reuse an existing id)."
+   "fixInstruction": "Resolve these verification errors: {errors}. For a compound statement, split it into atomic requirements: keep the original id on the first one and number the others from {next} upward (those ids are unused; never reuse an existing id).",
+   "fixAllPrompt": "Fix the verification errors of {ids}.",
+   "fixAllInstruction": "Resolve each requirement's verification errors below, one rewrite_srs proposal per requirement. For a compound statement, split it into atomic requirements: keep the original id on the first one and number the others from the id given for it (those ids are unused; never reuse an existing id). For missing acceptance criteria, add them under the requirement's acceptance label, one list line each in the document's Given/When/Then labels (for a Vietnamese document: `- *Khi* … *Lúc* … *Thì* …`), written only from what the requirement and the sources state. Write [TBD] only in place of a value the sources do not give, never after a complete criterion.\n{errors}",
+   "splitFrom": "split ones from {next}",
+   "fixAllQueued": "Sent {count} requirements to the Report Agent in {batches} request(s). Review and apply each proposal.",
+   "fixAllNone": "No requirement with errors was found in the document."
   },
   "draft": {
    "title": "Unsaved AI edits",
@@ -777,6 +784,26 @@
    "errorsIncluded": "The {count} verification error(s) will be included in the request.",
    "send": "Send to agent",
    "auto": "Let the agent decide"
+  },
+  "table": {
+   "all": "All",
+   "status": "Review status",
+   "verify": "Verification",
+   "withErrors": "With errors",
+   "noErrors": "No errors",
+   "criticality": "Criticality",
+   "count": "{shown} of {total}",
+   "clear": "Clear filters",
+   "select": "Select",
+   "selectOne": "Select {id}",
+   "id": "ID",
+   "requirement": "Requirement",
+   "empty": "No requirement matches these filters.",
+   "warnings": "{count} warning(s)"
+  },
+  "export": {
+   "baseline": "Export baseline v{version}",
+   "draft": "Export draft"
   }
  },
  "runMode": {

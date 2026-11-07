@@ -94,7 +94,8 @@ export function ReviewSidePanel({
         ))}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">
+      {/* Evidence splits its height between graph and statements; the other tabs scroll as a whole. */}
+      <div className={cn("min-h-0 flex-1 p-3", tab === "evidence" ? "flex flex-col" : "overflow-y-auto")}>
         {tab === "evidence" ? (
           <EvidenceTab
             simulationId={simulationId}
@@ -151,87 +152,91 @@ function EvidenceTab({
   const pins = (review?.comments ?? []).filter((c) => c.text.startsWith(PIN_MARK));
 
   return (
-    <div className="space-y-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
+      {/* Graph and statements share the panel height evenly; the statements scroll inside their half. */}
       <KnowledgePane
         graph={graph}
         project={project}
         loading={graphLoading}
         hideLegend
-        className="flex h-[320px] [&>*]:min-h-0!"
+        className="flex min-h-0 flex-1 basis-0 [&>*]:min-h-0!"
       />
 
-      {pins.length > 0 ? (
-        <section>
-          <p className="flex items-center gap-1.5 pb-2 font-mono text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
-            <Pin className="size-3" aria-hidden />
-            {t("step5.evidence.pinned")}
-          </p>
-          <ol className="space-y-2">
-            {pins.map((pin, index) => {
-              const [speaker, ...rest] = pin.text.slice(PIN_MARK.length).split(": ");
-              return (
-                <li
-                  key={`${pin.at}-${index}`}
-                  className="rounded-lg border border-primary/25 bg-primary/5 p-2.5 text-xs"
-                >
-                  <p className="font-semibold text-primary">{speaker}</p>
-                  <p className="mt-1 whitespace-pre-wrap leading-relaxed text-foreground/85">{rest.join(": ")}</p>
-                </li>
-              );
-            })}
-          </ol>
-        </section>
-      ) : null}
+      <div className="min-h-0 flex-1 basis-0 space-y-4 overflow-y-auto">
 
-      <section>
-        <p className="pb-2 font-mono text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
-          {t("step5.evidence.meeting")}
-        </p>
-        {!requirement ? (
-          <p className="text-xs text-muted-foreground">{t("step5.evidence.pick")}</p>
-        ) : postId === null ? (
-          <p className="text-xs text-muted-foreground">{t("step5.evidence.noThread")}</p>
-        ) : utterances === undefined ? (
-          <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label={t("step5.loading")} />
-        ) : utterances === null ? (
-          <p className="text-xs text-destructive">{t("step5.evidence.failed")}</p>
-        ) : utterances.length === 0 ? (
-          <p className="text-xs text-muted-foreground">{t("step5.evidence.empty")}</p>
-        ) : (
-          <ol className="space-y-2">
-            {utterances.map((u) => {
-              const role = roleStyle(u.role, u.agent_id);
-              const action = ACTION_CONFIG[u.action as SrsActionType];
-              return (
-                <li key={u.rowid} className="rounded-lg border border-border/70 bg-background/60 p-2.5 text-xs">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className={cn("size-1.5 rounded-full", role.dot)} aria-hidden />
-                    <span className={cn("font-semibold", role.text)}>{u.speaker}</span>
-                    <span className="text-muted-foreground">· {u.role}</span>
-                    {action ? (
-                      <span className={cn("ml-auto rounded-md border px-1.5 py-0.5 font-mono text-[10px]", action.badgeClass)}>
-                        {t(ACTION_LABEL_KEY[u.action as SrsActionType])}
-                      </span>
+        {pins.length > 0 ? (
+          <section>
+            <p className="flex items-center gap-1.5 pb-2 font-mono text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+              <Pin className="size-3" aria-hidden />
+              {t("step5.evidence.pinned")}
+            </p>
+            <ol className="space-y-2">
+              {pins.map((pin, index) => {
+                const [speaker, ...rest] = pin.text.slice(PIN_MARK.length).split(": ");
+                return (
+                  <li
+                    key={`${pin.at}-${index}`}
+                    className="rounded-lg border border-primary/25 bg-primary/5 p-2.5 text-xs"
+                  >
+                    <p className="font-semibold text-primary">{speaker}</p>
+                    <p className="mt-1 whitespace-pre-wrap leading-relaxed text-foreground/85">{rest.join(": ")}</p>
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
+        ) : null}
+
+        <section>
+          <p className="pb-2 font-mono text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+            {t("step5.evidence.meeting")}
+          </p>
+          {!requirement ? (
+            <p className="text-xs text-muted-foreground">{t("step5.evidence.pick")}</p>
+          ) : postId === null ? (
+            <p className="text-xs text-muted-foreground">{t("step5.evidence.noThread")}</p>
+          ) : utterances === undefined ? (
+            <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label={t("step5.loading")} />
+          ) : utterances === null ? (
+            <p className="text-xs text-destructive">{t("step5.evidence.failed")}</p>
+          ) : utterances.length === 0 ? (
+            <p className="text-xs text-muted-foreground">{t("step5.evidence.empty")}</p>
+          ) : (
+            <ol className="space-y-2">
+              {utterances.map((u) => {
+                const role = roleStyle(u.role, u.agent_id);
+                const action = ACTION_CONFIG[u.action as SrsActionType];
+                return (
+                  <li key={u.rowid} className="rounded-lg border border-border/70 bg-background/60 p-2.5 text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className={cn("size-1.5 rounded-full", role.dot)} aria-hidden />
+                      <span className={cn("font-semibold", role.text)}>{u.speaker}</span>
+                      <span className="text-muted-foreground">· {u.role}</span>
+                      {action ? (
+                        <span className={cn("ml-auto rounded-md border px-1.5 py-0.5 font-mono text-[10px]", action.badgeClass)}>
+                          {t(ACTION_LABEL_KEY[u.action as SrsActionType])}
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className="mt-1.5 leading-relaxed text-foreground/85">{u.content}</p>
+                    {u.evidence ? (
+                      <blockquote className="mt-1.5 flex items-start gap-1.5 border-l-2 border-border pl-2 text-muted-foreground">
+                        {u.evidence_verified === false ? (
+                          <CircleAlert className="mt-0.5 size-3 shrink-0 text-amber-500" aria-label={t("step5.evidence.unverified")} />
+                        ) : (
+                          <CheckCircle2 className="mt-0.5 size-3 shrink-0 text-chart-3" aria-label={t("step5.evidence.verified")} />
+                        )}
+                        <span>{u.evidence}</span>
+                      </blockquote>
                     ) : null}
-                  </div>
-                  <p className="mt-1.5 leading-relaxed text-foreground/85">{u.content}</p>
-                  {u.evidence ? (
-                    <blockquote className="mt-1.5 flex items-start gap-1.5 border-l-2 border-border pl-2 text-muted-foreground">
-                      {u.evidence_verified === false ? (
-                        <CircleAlert className="mt-0.5 size-3 shrink-0 text-amber-500" aria-label={t("step5.evidence.unverified")} />
-                      ) : (
-                        <CheckCircle2 className="mt-0.5 size-3 shrink-0 text-chart-3" aria-label={t("step5.evidence.verified")} />
-                      )}
-                      <span>{u.evidence}</span>
-                    </blockquote>
-                  ) : null}
-                  <p className="mt-1 font-mono text-[10px] text-muted-foreground">[R:{u.rowid}]</p>
-                </li>
-              );
-            })}
-          </ol>
-        )}
-      </section>
+                    <p className="mt-1 font-mono text-[10px] text-muted-foreground">[R:{u.rowid}]</p>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </section>
+      </div>
     </div>
   );
 }

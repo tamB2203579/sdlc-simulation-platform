@@ -9,7 +9,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronDown, Loader2, Lock, ShieldCheck, Send, TriangleAlert } from "lucide-react";
+import { ChevronDown, Loader2, Lock, ShieldCheck, Send, Sparkles, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -40,6 +40,8 @@ interface ReviewTopbarActionsProps {
   onError: (error: unknown) => void;
   /** Jump to a requirement from the verification error list. */
   onOpenFinding: (reqId: string) => void;
+  /** Send every requirement with errors to the report agent. */
+  onFixAll?: () => void;
 }
 
 export function ReviewTopbarActions({
@@ -52,6 +54,7 @@ export function ReviewTopbarActions({
   onVerification,
   onError,
   onOpenFinding,
+  onFixAll,
 }: ReviewTopbarActionsProps) {
   const { t } = useT();
   const [verifying, setVerifying] = useState(false);
@@ -175,6 +178,21 @@ export function ReviewTopbarActions({
                       </li>
                     ))}
                 </ul>
+                {onFixAll && !locked ? (
+                  <div className="border-t border-border/70 p-2">
+                    <Button
+                      size="sm"
+                      className="w-full"
+                      onClick={() => {
+                        setErrorsOpen(false);
+                        onFixAll();
+                      }}
+                    >
+                      <Sparkles aria-hidden />
+                      {t("step5.verify.fixAll")}
+                    </Button>
+                  </div>
+                ) : null}
               </div>
             </>
           ) : null}

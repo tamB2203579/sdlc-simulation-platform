@@ -635,7 +635,10 @@
    "appliedToast": "Đã áp dụng vào editor — bấm Lưu để giữ lại",
    "applyFailed": "Không thể áp dụng bản viết lại",
    "notFound": "Đoạn gốc không còn trong tài liệu",
-   "missingIds": "Làm mất mã yêu cầu: {ids}"
+   "missingIds": "Làm mất mã yêu cầu: {ids}",
+   "applyAll": "Áp dụng tất cả",
+   "readyCount": "{count} đề xuất sẵn sàng áp dụng",
+   "appliedAllToast": "Đã áp dụng {count} đề xuất vào trình soạn thảo — bấm Lưu để giữ lại"
   },
   "error": {
    "stream": "Agent dừng đột ngột.",
@@ -655,7 +658,7 @@
   "staleBaseline": "Baseline v{approved} — tài liệu đã thay đổi sau baseline (hiện là v{version}). Hãy duyệt lại và chốt baseline cho version mới.",
   "progress": "{approved}/{total} requirement đã duyệt",
   "progressAria": "Tiến độ duyệt",
-  "requirementsHeading": "Requirement trong chương này ({count})",
+  "requirementsHeading": "Requirement ({count})",
   "noRequirements": "Chương này không có requirement cần duyệt.",
   "submit": "Gửi duyệt",
   "cancel": "Hủy",
@@ -667,7 +670,7 @@
    "needs_change": "Yêu cầu sửa"
   },
   "bulk": {
-   "selectAll": "Chọn tất cả trong chương",
+   "selectAll": "Chọn tất cả đang hiện",
    "selectOne": "Chọn {id}",
    "selected": "Đã chọn {count}",
    "approve": "Duyệt ({count})",
@@ -694,7 +697,8 @@
    "clean": "Kiểm tra không có lỗi",
    "failed": "Kiểm tra thất bại",
    "listTitle": "Lỗi verification",
-   "document": "Tài liệu"
+   "document": "Tài liệu",
+   "fixAll": "Sửa tất cả với Agent"
   },
   "baseline": {
    "action": "Chốt Baseline",
@@ -708,9 +712,7 @@
    "aria": "Chi tiết requirement",
    "evidence": "Bằng chứng",
    "comments": "Bình luận",
-   "history": "Lịch sử",
-   "hide": "Ẩn panel chi tiết",
-   "show": "Hiện panel chi tiết"
+   "history": "Lịch sử"
   },
   "evidence": {
    "meeting": "Phát biểu trong cuộc họp",
@@ -750,7 +752,12 @@
    "sectionPrompt": "Tinh chỉnh mục \"{title}\": làm mỗi requirement rõ ràng, đơn nhất và kiểm thử được, giữ nguyên mọi mã requirement.",
    "refinePrompt": "Tinh chỉnh {id}: rõ ràng và kiểm thử được hơn, giữ nguyên mã và cấu trúc.",
    "fixPrompt": "Sửa các lỗi verification của {id}.",
-   "fixInstruction": "Khắc phục các lỗi verification sau: {errors}. Với câu gộp nhiều yêu cầu, tách thành các requirement đơn: giữ mã gốc cho cái đầu, các cái còn lại đánh số từ {next} trở lên (các mã này chưa dùng; không bao giờ dùng lại mã đã có)."
+   "fixInstruction": "Khắc phục các lỗi verification sau: {errors}. Với câu gộp nhiều yêu cầu, tách thành các requirement đơn: giữ mã gốc cho cái đầu, các cái còn lại đánh số từ {next} trở lên (các mã này chưa dùng; không bao giờ dùng lại mã đã có).",
+   "fixAllPrompt": "Sửa các lỗi verification của {ids}.",
+   "fixAllInstruction": "Khắc phục lỗi verification của từng requirement dưới đây, mỗi requirement một đề xuất rewrite_srs. Với câu gộp nhiều yêu cầu, tách thành các requirement đơn: giữ mã gốc cho cái đầu, các cái còn lại đánh số từ mã được ghi cho nó (các mã này chưa dùng; không bao giờ dùng lại mã đã có). Với requirement thiếu tiêu chí nghiệm thu, thêm vào dưới nhãn tiêu chí chấp nhận của requirement, mỗi tiêu chí một dòng theo nhãn Given/When/Then của tài liệu (tài liệu tiếng Việt: `- *Khi* … *Lúc* … *Thì* …`), chỉ viết từ những gì requirement và nguồn đã nêu. Chỉ ghi [TBD] thay cho đúng giá trị mà nguồn không cho, không bao giờ gắn sau một tiêu chí đã đầy đủ.\n{errors}",
+   "splitFrom": "tách từ {next}",
+   "fixAllQueued": "Đã gửi {count} requirement cho Report Agent trong {batches} lượt. Hãy xem và áp dụng từng đề xuất.",
+   "fixAllNone": "Không tìm thấy requirement nào có lỗi trong tài liệu."
   },
   "draft": {
    "title": "Có chỉnh sửa AI chưa lưu",
@@ -777,6 +784,26 @@
    "errorsIncluded": "{count} lỗi verification sẽ được gửi kèm yêu cầu.",
    "send": "Gửi cho agent",
    "auto": "Để agent tự quyết"
+  },
+  "table": {
+   "all": "Tất cả",
+   "status": "Trạng thái duyệt",
+   "verify": "Kiểm tra",
+   "withErrors": "Có lỗi",
+   "noErrors": "Không lỗi",
+   "criticality": "Mức độ",
+   "count": "{shown} / {total}",
+   "clear": "Bỏ lọc",
+   "select": "Chọn",
+   "selectOne": "Chọn {id}",
+   "id": "Mã",
+   "requirement": "Yêu cầu",
+   "empty": "Không có yêu cầu nào khớp bộ lọc.",
+   "warnings": "{count} cảnh báo"
+  },
+  "export": {
+   "baseline": "Xuất baseline v{version}",
+   "draft": "Xuất bản nháp"
   }
  },
  "runMode": {

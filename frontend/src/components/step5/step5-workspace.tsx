@@ -3,8 +3,8 @@
 /**
  * Review & Baseline Sign-off workspace (phase 05).
  *
- *   left    SRS outline with a review status per chapter
- *   centre  the selected chapter (read-only) and a review card per requirement
+ *   centre  a table of every requirement under review, filtered by review status, verification
+ *           errors and criticality; a row opens its review card
  *   right   evidence / comments / history of the selected requirement
  *
  * The document comes from the same `SrsSyncProvider` as the report workspace,
@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowLeft, Bot, Loader2, PanelRightClose, PanelRightOpen, Save, Sparkles, TriangleAlert, Undo2 } from "lucide-react";
+import { ArrowLeft, Bot, Loader2, Save, Sparkles, TriangleAlert, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { ApiError } from "@/api/client";
@@ -33,25 +33,27 @@ import {
 import { getSimulation, type AgentProfile } from "@/api/simulation";
 import { LanguageToggle } from "@/components/common/language-toggle";
 import type { GraphData } from "@/components/graph";
-import { SrsMarkdown } from "@/components/step4/srs-markdown";
-import { SrsOutlineTree } from "@/components/step4/srs-outline-tree";
 import { SrsSyncProvider, useSrsSync } from "@/components/step4/srs-sync-context";
+import { ExportArtifactsDropdown } from "@/components/step4/export-artifacts-dropdown";
 import { AgentDock, type DockMode } from "@/components/step5/agent-dock";
-import { RefineRequestBox } from "@/components/step5/refine-request-box";
 import { RequirementReviewCard } from "@/components/step5/requirement-review-card";
 import type { AskFocus } from "@/components/step5/stakeholder-chat";
 import { Button } from "@/components/ui/button";
 import { ReviewBulkBar } from "@/components/step5/review-bulk-bar";
 import { ReviewSidePanel } from "@/components/step5/review-side-panel";
-import { ReviewStatusBadge } from "@/components/step5/review-status";
+import {
+  matchesFilters,
+  NO_FILTERS,
+  RequirementsTable,
+  type RequirementFilters,
+  type RequirementRow,
+} from "@/components/step5/requirements-table";
 import { ReviewTopbarActions } from "@/components/step5/review-topbar-actions";
 import { APP_NAME } from "@/lib/constants";
 import { mapGraphData } from "@/lib/graph-data";
 import { useT } from "@/lib/i18n";
-import { nextFreeId, reqIdsIn, requirementBlock, sectionStatus } from "@/lib/report/review";
-import { splitBySections } from "@/lib/report/split-markdown";
+import { nextFreeId, requirementBlock } from "@/lib/report/review";
 import type { Project } from "@/lib/types";
-import { cn } from "@/lib/utils";
 
 const EMPTY_GRAPH: GraphData = { nodes: [], links: [] };
 
@@ -67,7 +69,7 @@ function Step5WorkspaceBody({ simulationId }: { simulationId: string }) {
   const { t } = useT();
   const { report, clauseRequest, focusGraph, injectAgent, resolveNodeIds, setActiveRequirementId, setGraphNodes } =
     useSrsSync();
-  const { reportId, version, sections, requirements, savedMarkdown, phase, reload, dirty } = report;
+  const { reportId, version, requirements, savedMarkdown, phase, reload, dirty } = report;
   // Rewrites applied from the report agent stay a draft until saved; show them meanwhile.
   const shownMarkdown = dirty ? report.markdown : savedMarkdown;
 
@@ -76,10 +78,9 @@ function Step5WorkspaceBody({ simulationId }: { simulationId: string }) {
   const [graphLoading, setGraphLoading] = useState(true);
   const [reviews, setReviews] = useState<ReviewState | null>(null);
   const [verification, setVerification] = useState<Verification | null>(null);
-  const [anchor, setAnchor] = useState<string | null>(null);
+  const [filters, setFilters] = useState<RequirementFilters>(NO_FILTERS);
   const [selectedReqId, setSelectedReqId] = useState<string | null>(null);
   const [busyReqId, setBusyReqId] = useState<string | null>(null);
-  const [panelOpen, setPanelOpen] = useState(true);
   const [checkedIds, setCheckedIds] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
   const [simIds, setSimIds] = useState<{ projectId?: string; graphId?: string }>({});
@@ -160,30 +161,30 @@ function Step5WorkspaceBody({ simulationId }: { simulationId: string }) {
     [requirements],
   );
 
-  /** Chapter anchor → markdown and the reviewable requirement ids in it. */
-  const chapters = useMemo(() => {
-    const map = new Map<string, { markdown: string; reqIds: string[] }>();
-    for (const chunk of splitBySections(shownMarkdown, sections)) {
-      if (!chunk.anchor) continue;
-      map.set(chunk.anchor, {
-        markdown: chunk.markdown,
-        reqIds: reqIdsIn(chunk.markdown).filter((id) => reviewById.has(id)),
-      });
-    }
-    return map;
-  }, [reviewById, shownMarkdown, sections]);
+  /** One row per requirement under review, in document order, with its verification findings counted. */
+  const allRows = useMemo<RequirementRow[]>(() => {
+    const findings = verification?.version === version ? verification.findings : [];
+    return (reviews?.requirements ?? []).map((review) => {
+      const requirement = requirementById.get(review.req_id);
+      const own = findings.filter((f) => f.req_id === review.req_id);
+      return {
+        id: review.req_id,
+        title: requirement?.title,
+        statement: review.statement ?? requirement?.statement,
+        priority: requirement?.priority,
+        status: review.status,
+        errors: own.filter((f) => f.severity === "error").length,
+        warnings: own.filter((f) => f.severity !== "error").length,
+      };
+    });
+  }, [requirementById, reviews, verification, version]);
+  const rows = useMemo(() => allRows.filter((row) => matchesFilters(row, filters)), [allRows, filters]);
+  const priorities = useMemo(
+    () => [...new Set(allRows.map((row) => row.priority).filter((p): p is string => Boolean(p)))],
+    [allRows],
+  );
 
-  const firstWithReqs = sections.find((s) => (chapters.get(s.anchor)?.reqIds.length ?? 0) > 0);
-  const activeAnchor = anchor ?? firstWithReqs?.anchor ?? sections[0]?.anchor ?? null;
-  const chapter = activeAnchor ? chapters.get(activeAnchor) : undefined;
-
-  /** The chapter that defines a requirement: the first one listing it (later ones, like traceability, only reference it). */
-  const chapterOf = (reqId: string) => {
-    for (const [key, value] of chapters) if (value.reqIds.includes(reqId)) return key;
-    return null;
-  };
-
-  // Scroll to a requirement card once its chapter has rendered.
+  // Scroll to a requirement row once it has rendered.
   const [scrollTarget, setScrollTarget] = useState<string | null>(null);
   useEffect(() => {
     if (!scrollTarget) return;
@@ -192,7 +193,14 @@ function Step5WorkspaceBody({ simulationId }: { simulationId: string }) {
       setScrollTarget(null);
     });
     return () => cancelAnimationFrame(frame);
-  }, [activeAnchor, scrollTarget]);
+  }, [scrollTarget]);
+
+  /** Show a requirement even when the filters would hide it. */
+  const reveal = (reqId: string) => {
+    const row = allRows.find((r) => r.id === reqId);
+    if (row && !matchesFilters(row, filters)) setFilters(NO_FILTERS);
+    setScrollTarget(reqId);
+  };
 
   const selectRequirement = useCallback(
     (reqId: string) => {
@@ -203,14 +211,13 @@ function Step5WorkspaceBody({ simulationId }: { simulationId: string }) {
     [focusGraph, resolveNodeIds, setActiveRequirementId],
   );
 
-  // A graph node clicked in the evidence pane opens its requirement's chapter.
+  // A graph node clicked in the evidence pane opens its requirement.
   const [seenClause, setSeenClause] = useState(clauseRequest);
   if (clauseRequest !== seenClause) {
     setSeenClause(clauseRequest);
     if (clauseRequest) {
-      const home = chapterOf(clauseRequest.reqId);
-      if (home) setAnchor(home);
       setSelectedReqId(clauseRequest.reqId);
+      reveal(clauseRequest.reqId);
     }
   }
 
@@ -289,7 +296,69 @@ function Step5WorkspaceBody({ simulationId }: { simulationId: string }) {
     refine(block, [id], prompt, instruction);
   };
 
-  const [sectionRefineOpen, setSectionRefineOpen] = useState(false);
+  /**
+   * Send every requirement with verification errors to the report agent, in requests within the
+   * selection limits; the chat pane runs them one after another and each yields one proposal per
+   * requirement for the reviewer to apply.
+   */
+  const fixAllErrors = () => {
+    const errorsById = new Map<string, string[]>();
+    for (const f of verification?.version === version ? verification.findings : []) {
+      if (f.severity !== "error" || !f.req_id) continue;
+      errorsById.set(f.req_id, [...(errorsById.get(f.req_id) ?? []), `${f.code}: ${f.message}`]);
+    }
+    // Ten unused ids per compound requirement, so split-offs in different requests never collide.
+    const nextBySeries = new Map<string, number>();
+    const items: { id: string; block: string; line: string }[] = [];
+    for (const [id, errors] of errorsById) {
+      const block = requirementBlock(shownMarkdown, id);
+      if (!block) continue;
+      let line = `- ${id}: ${errors.join("; ")}`;
+      if (errors.some((e) => e.startsWith("compound"))) {
+        const series = id.replace(/\d+$/, "");
+        const start = nextBySeries.get(series) ?? Number(nextFreeId(id, requirements).slice(series.length));
+        nextBySeries.set(series, start + 10);
+        line += ` (${t("step5.agent.splitFrom", { next: `${series}${String(start).padStart(3, "0")}` })})`;
+      }
+      items.push({ id, block, line });
+    }
+    if (!items.length) {
+      toast.info(t("step5.agent.fixAllNone"));
+      return;
+    }
+    // Stay inside the agent's selection limits: 20 ids, 8000 characters, a 2000-character instruction.
+    const batches: (typeof items)[] = [];
+    let batch: typeof items = [];
+    const size = (list: typeof items) => ({
+      text: list.reduce((n, i) => n + i.block.length + 7, 0),
+      lines: list.reduce((n, i) => n + i.line.length + 1, 0),
+    });
+    for (const item of items) {
+      const grown = size([...batch, item]);
+      if (batch.length && (batch.length >= 20 || grown.text > 7500 || grown.lines > 1300)) {
+        batches.push(batch);
+        batch = [];
+      }
+      batch.push(item);
+    }
+    if (batch.length) batches.push(batch);
+
+    for (const group of batches) {
+      const ids = group.map((i) => i.id);
+      injectAgent({
+        id: crypto.randomUUID(),
+        prompt: t("step5.agent.fixAllPrompt", { ids: ids.join(", ") }),
+        selection: {
+          text: group.map((i) => i.block).join("\n\n---\n\n").slice(0, 8000),
+          reqIds: ids,
+          intent: "fix",
+          instruction: t("step5.agent.fixAllInstruction", { errors: group.map((i) => i.line).join("\n") }).slice(0, 2000),
+        },
+      });
+    }
+    openDock("report");
+    toast.success(t("step5.agent.fixAllQueued", { count: items.length, batches: batches.length }));
+  };
 
   const askAbout = (id: string) => {
     const requirement = requirementById.get(id);
@@ -303,10 +372,8 @@ function Step5WorkspaceBody({ simulationId }: { simulationId: string }) {
   };
 
   const openFinding = (id: string) => {
-    const home = chapterOf(id);
-    if (home) setAnchor(home);
     selectRequirement(id);
-    setScrollTarget(id);
+    reveal(id);
   };
 
   const saveDraft = async () => {
@@ -366,10 +433,23 @@ function Step5WorkspaceBody({ simulationId }: { simulationId: string }) {
             onVerification={setVerification}
             onError={handleError}
             onOpenFinding={openFinding}
+            onFixAll={fixAllErrors}
           />
         ) : null}
 
         <div className="flex shrink-0 items-center gap-2">
+          {reportId && reviews ? (
+            // The signed-off baseline when there is one (with its sign-off line), else the current draft.
+            <ExportArtifactsDropdown
+              reportId={reportId}
+              version={reviews.approved_version ?? undefined}
+              label={
+                reviews.approved_version
+                  ? t("step5.export.baseline", { version: reviews.approved_version })
+                  : t("step5.export.draft")
+              }
+            />
+          ) : null}
           <Link
             href={`/simulation/${simulationId}/report`}
             className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
@@ -395,19 +475,7 @@ function Step5WorkspaceBody({ simulationId }: { simulationId: string }) {
         </div>
       ) : (
         <main className="flex min-h-0 flex-1 gap-5 p-5">
-          <SrsOutlineTree
-            sections={sections}
-            activeAnchor={activeAnchor}
-            onSelect={setAnchor}
-            renderBadge={(section) => {
-              const ids = chapters.get(section.anchor)?.reqIds ?? [];
-              const status = sectionStatus(ids.map((id) => reviewById.get(id)!.status));
-              return status ? <ReviewStatusBadge status={status} plain /> : null;
-            }}
-            className="hidden w-64 shrink-0 rounded-xl border border-border/80 bg-card ring-1 ring-foreground/5 lg:block"
-          />
-
-          <section className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+          <section className="min-h-0 min-w-0 flex-[3] overflow-y-auto">
             {dirty ? (
               <div className="sticky top-0 z-10 mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-primary/30 bg-card/95 px-4 py-2.5 shadow-sm ring-1 ring-primary/10 backdrop-blur">
                 <Sparkles className="size-4 shrink-0 text-primary" aria-hidden />
@@ -432,109 +500,64 @@ function Step5WorkspaceBody({ simulationId }: { simulationId: string }) {
               </p>
             ) : null}
 
-            {chapter ? (
-              <div className="rounded-xl border border-border/80 bg-card p-5 ring-1 ring-foreground/5">
-                {locked ? null : (
-                  <div className="-mt-1 mb-2 space-y-2">
-                    <div className="flex justify-end">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        aria-expanded={sectionRefineOpen}
-                        className="text-muted-foreground hover:text-primary"
-                        onClick={() => setSectionRefineOpen((open) => !open)}
-                      >
-                        <Sparkles aria-hidden />
-                        {t("step5.agent.refineSection")}
-                      </Button>
-                    </div>
-                    {sectionRefineOpen ? (
-                      <RefineRequestBox
-                        onCancel={() => setSectionRefineOpen(false)}
-                        onSubmit={(request) => {
-                          setSectionRefineOpen(false);
-                          const title = sections.find((s) => s.anchor === activeAnchor)?.title ?? "";
-                          refine(
-                            chapter.markdown,
-                            chapter.reqIds,
-                            request ? `${title}: ${request}` : t("step5.agent.sectionPrompt", { title }),
-                            request || undefined,
-                          );
-                        }}
-                      />
-                    ) : null}
-                  </div>
-                )}
-                <SrsMarkdown
-                  markdown={chapter.markdown}
-                  sections={sections}
-                  activeReqId={selectedReqId}
-                  onReqClick={(id) => {
-                    selectRequirement(id);
-                    document.getElementById(`review-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
-                  }}
-                />
-              </div>
-            ) : null}
-
-            <h2 className="mb-3 mt-6 font-mono text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
-              {t("step5.requirementsHeading", { count: chapter?.reqIds.length ?? 0 })}
+            <h2 className="mb-3 font-mono text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+              {t("step5.requirementsHeading", { count: allRows.length })}
             </h2>
-            {chapter?.reqIds.length ? (
+            {allRows.length ? (
               <div className="space-y-3 pb-4">
                 {locked ? null : (
                   <ReviewBulkBar
-                    chapterIds={chapter.reqIds}
+                    chapterIds={rows.map((row) => row.id)}
                     selected={checkedIds}
                     busy={bulkBusy || dirty}
                     onSelectionChange={setCheckedIds}
                     onDecide={decideMany}
                   />
                 )}
-                {chapter.reqIds.map((id) => (
-                  <RequirementReviewCard
-                    key={id}
-                    requirement={requirementById.get(id)}
-                    review={reviewById.get(id)!}
-                    findings={(verification?.version === version ? verification.findings : []).filter(
-                      (f) => f.req_id === id,
-                    )}
-                    selected={selectedReqId === id}
-                    locked={locked}
-                    busy={busyReqId === id || bulkBusy}
-                    onSelect={() => selectRequirement(id)}
-                    draft={dirty}
-                    onRefine={(request) => refineRequirement(id, request)}
-                    onAsk={() => askAbout(id)}
-                    checked={checkedIds.has(id)}
-                    onCheckedChange={
-                      locked
-                        ? undefined
-                        : (on) =>
-                            setCheckedIds((prev) => {
-                              const next = new Set(prev);
-                              if (on) next.add(id);
-                              else next.delete(id);
-                              return next;
-                            })
-                    }
-                    onDecide={(status, comment) => decide(id, status, comment)}
-                  />
-                ))}
+                <RequirementsTable
+                  rows={rows}
+                  total={allRows.length}
+                  priorities={priorities}
+                  filters={filters}
+                  onFiltersChange={setFilters}
+                  selectedId={selectedReqId}
+                  onSelect={(id) => (id ? selectRequirement(id) : setSelectedReqId(null))}
+                  checked={checkedIds}
+                  onCheckedChange={
+                    locked
+                      ? undefined
+                      : (id, on) =>
+                          setCheckedIds((prev) => {
+                            const next = new Set(prev);
+                            if (on) next.add(id);
+                            else next.delete(id);
+                            return next;
+                          })
+                  }
+                  renderDetail={(id) => (
+                    <RequirementReviewCard
+                      requirement={requirementById.get(id)}
+                      review={reviewById.get(id)!}
+                      findings={(verification?.version === version ? verification.findings : []).filter(
+                        (f) => f.req_id === id,
+                      )}
+                      selected
+                      locked={locked}
+                      busy={busyReqId === id || bulkBusy}
+                      onSelect={() => selectRequirement(id)}
+                      draft={dirty}
+                      onRefine={(request) => refineRequirement(id, request)}
+                      onAsk={() => askAbout(id)}
+                      onDecide={(status, comment) => decide(id, status, comment)}
+                    />
+                  )}
+                />
               </div>
             ) : (
               <p className="text-xs text-muted-foreground">{t("step5.noRequirements")}</p>
             )}
           </section>
 
-          <button
-            type="button"
-            onClick={() => setPanelOpen((open) => !open)}
-            aria-label={t(panelOpen ? "step5.panel.hide" : "step5.panel.show")}
-            className="hidden self-start rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground xl:block"
-          >
-            {panelOpen ? <PanelRightClose className="size-4" /> : <PanelRightOpen className="size-4" />}
-          </button>
           <ReviewSidePanel
             simulationId={simulationId}
             requirement={selectedReqId ? requirementById.get(selectedReqId) : undefined}
@@ -548,7 +571,7 @@ function Step5WorkspaceBody({ simulationId }: { simulationId: string }) {
             onComment={(text) =>
               selectedReview ? decide(selectedReview.req_id, selectedReview.status, text) : Promise.resolve(false)
             }
-            className={cn("hidden w-[400px] shrink-0 xl:flex", !panelOpen && "xl:hidden")}
+            className="hidden min-w-0 flex-[2] xl:flex"
           />
         </main>
       )}

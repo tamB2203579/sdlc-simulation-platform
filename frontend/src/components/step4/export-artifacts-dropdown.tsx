@@ -25,7 +25,7 @@ const FORMATS: { fmt: ExportFormat; Icon: LucideIcon }[] = [
   { fmt: "zip", Icon: Package },
 ];
 
-export function ExportArtifactsDropdown({ reportId }: ExportArtifactsDropdownProps) {
+export function ExportArtifactsDropdown({ reportId, version, label }: ExportArtifactsDropdownProps) {
   const { t } = useT();
   const [open, setOpen] = useState(false);
   const [preparing, setPreparing] = useState(false);
@@ -70,7 +70,7 @@ export function ExportArtifactsDropdown({ reportId }: ExportArtifactsDropdownPro
     setOpen(false);
     if ((fmt === "drawio" || fmt === "zip") && !(await prepareDiagrams(reportId, fmt))) return;
     const a = document.createElement("a");
-    a.href = exportUrl(reportId, fmt);
+    a.href = exportUrl(reportId, fmt, { version });
     a.rel = "noopener";
     document.body.appendChild(a);
     a.click();
@@ -86,10 +86,10 @@ export function ExportArtifactsDropdown({ reportId }: ExportArtifactsDropdownPro
         aria-haspopup="menu"
         aria-expanded={open}
         className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-        title={preparing ? t("step4.export.preparing") : t("step4.report.export")}
+        title={preparing ? t("step4.export.preparing") : (label ?? t("step4.report.export"))}
       >
         {preparing ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Download className="size-3.5" aria-hidden />}
-        {preparing ? t("step4.export.preparing") : t("step4.report.export")}
+        {preparing ? t("step4.export.preparing") : (label ?? t("step4.report.export"))}
         <ChevronDown className="size-3" aria-hidden />
       </button>
 
