@@ -111,20 +111,33 @@ def test_ieee_subsection_routes():
     assert ieee_subsection({"kind": "constraint"}) == "constraint"
 
 
-def test_nasa_csci_has_all_18_numbered_subsections():
+def test_nasa_csci_renders_used_subsections_and_collapses_empty_ones():
     from app.services.report.section_map import NASA_CSCI
     nasa = "\n".join(s.render(_ctx()) for s in get_template("nasa").sections())
     assert len(NASA_CSCI) == 18
-    # Every §3.N subsection heading is present, in order.
-    for idx, (_key, en_title, _vi) in enumerate(NASA_CSCI, start=1):
-        assert f"### 3.{idx} {en_title}" in nasa
+    # Subsections with requirements get their own heading (functional -> 3.2, quality -> 3.11).
+    assert "### 3.2 CSCI Capability Requirements" in nasa
+    assert "### 3.11 Software Quality Factors" in nasa
+    # The empty mandated subsections are collapsed into one line that still names them.
+    assert "Not applicable in this release:" in nasa
+    assert "3.7 Safety Requirements" in nasa and "3.13 Personnel-Related Requirements" in nasa
 
 
-def test_empty_subsection_is_marked_not_applicable():
-    # _ctx has only a functional and a category-less quality requirement, so Safety (§3.7) is empty.
+def test_empty_subsection_has_no_heading():
     nasa = "\n".join(s.render(_ctx()) for s in get_template("nasa").sections())
-    safety = nasa.split("### 3.7 Safety Requirements", 1)[1]
-    assert "Not applicable" in safety.split("###", 1)[0]
+    assert "### 3.7 Safety Requirements" not in nasa  # empty subsection is collapsed, not headed
+    na_line = next(line for line in nasa.splitlines() if "Not applicable in this release" in line)
+    assert "Safety Requirements" in na_line
+
+
+def test_requirement_block_is_lean():
+    from app.services.report.templates.base import render_requirement
+    reqs = assign_srs_ids(_req_set(), "COURTB")
+    block = render_requirement(reqs[0], lang="en")  # a must-have requirement with rationale + acceptance
+    assert "Rationale" in block and "Acceptance criteria" in block
+    assert "Critical (Must)" in block  # the must-have tag is kept
+    # Redundant per-requirement meta is dropped — it lives in the RTM and Qualification chapters.
+    assert "Traceability" not in block and "Kind:" not in block and "tags:" not in block
 
 
 def test_states_and_criticality_subsections_are_derived():
@@ -171,19 +184,20 @@ def test_verify_checklist_flags_requirement_defects():
         {"req_id": "R1", "statement": "store the booking", "priority": "must",
          "graph_node_ids": ["n1"], "rationale": "needed", "verification_method": "test",
          "acceptance_criteria": [{"given": "g", "when": "w", "then": "it is stored"}]},
-        {"req_id": "R2", "statement": "the page shall be fast and user-friendly", "priority": "should",
-         "source_rowids": [1], "verification_method": "test",
-         "acceptance_criteria": [{"given": "g", "when": "w", "then": "ok"}]},
-        {"req_id": "R3", "statement": "log in; the system shall also export reports", "priority": "must",
+        # Vague wording, and no acceptance criteria to pin it down -> flagged ambiguous.
+        {"req_id": "R2", "statement": "the page must be fast and user-friendly", "priority": "should",
+         "source_rowids": [1], "verification_method": "test"},
+        {"req_id": "R3", "statement": "log in; the system also exports reports", "priority": "must",
          "graph_node_ids": ["n2"], "rationale": "x", "verification_method": "test",
          "acceptance_criteria": [{"given": "g", "when": "w", "then": "done"}]},
         {"req_id": "R4", "statement": "do a thing", "priority": "must"},
     ]
     codes = {(f["req_id"], f["code"]) for f in _requirement_findings(reqs)}
-    assert ("R1", "missing_traceability") not in codes  # clean requirement has no findings
+    assert not any(rid == "R1" for rid, _ in codes)  # clean requirement has no findings
     assert ("R2", "ambiguous") in codes
-    assert ("R3", "compound") in codes
+    assert ("R3", "compound") in codes  # the semicolon joins two obligations
     assert ("R4", "missing_traceability") in codes and ("R4", "untestable") in codes
+    assert not any(code == "missing_rationale" for _, code in codes)  # rationale is no longer flagged
     # Without embeddings, near-identical statements still surface as possible duplicates (no LLM).
     dup = _duplicate_findings(
         [{"req_id": "A", "statement": "the system shall store the booking record"},
@@ -1111,5 +1125,6 @@ def test_vietnamese_labels_in_rendered_requirement():
         "thread_id": "T-1", "graph_node_ids": [],
     }
     md = render_requirement(req, lang="vi")
-    assert "Lý do" in md and "Ưu tiên" in md and "Kiểm chứng" in md
-    assert "Priority" not in md and "Rationale" not in md
+    # Lean block: the Vietnamese rationale label and the must-have tag render in Vietnamese.
+    assert "Lý do" in md and "Bắt buộc" in md
+    assert "Rationale" not in md and "Critical" not in md
