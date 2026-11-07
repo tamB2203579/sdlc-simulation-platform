@@ -62,7 +62,7 @@ def complete_profile(profile: Dict[str, Any]) -> Dict[str, Any]:
     base = _BASE_BY_GROUP.get(participant_role_group(profile))
     if base is None:
         return dict(profile)
-    filled = build_profile(base, {}, "fallback")
+    filled = build_profile(base, {}, "fallback", str(profile.get("language") or "en"))
     given = {key: value for key, value in profile.items() if value not in (None, "", [])}
     filled.update(given)
     if "user_char" not in given:

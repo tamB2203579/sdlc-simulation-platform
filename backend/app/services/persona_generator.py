@@ -10,6 +10,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 from app.models.project_model import Project, ProjectManager
 from app.models.simulation_model import SimulationManager, SimulationStatus
 from app.services.graph_search import hybrid_search
+from app.utils.language import detect_language
 from app.utils.llm_client import LLMClient
 from app.utils.logger import get_logger
 from app.utils.timestamps import utc_now_iso
@@ -70,8 +71,10 @@ _CUSTOMER = BasePersona(
         "When asked about something the project material does not cover, say you have not thought about it yet "
         "instead of inventing a flow.",
         "Only agree when a requirement clearly serves the business goal and your real usage.",
+        "Before confirming a specification, check it against what you said: reject parts nobody asked for "
+        "and thresholds or flows that differ from your need.",
     ],
-    preferred_actions=["propose_requirement", "elaborate_detail"],
+    preferred_actions=["propose_requirement", "elaborate_detail", "confirm_spec"],
     graph_focus="end users, customers, their needs, goals, expectations, pain points and real usage scenarios",
     profession="Product owner on the customer side",
 )
@@ -95,11 +98,10 @@ _BUSINESS_ANALYST = BasePersona(
         "Ask how each need behaves in every operating state (normal, degraded, offline, error) and which external systems or interfaces it touches.",
         "Write acceptance criteria as testable Given / When / Then statements.",
         "Trace every specification back to the need it serves and flag requirements nobody asked for.",
-        "Synthesize only what was said and not contested, and name the open questions that remain.",
-        "Base every item of a specification on a statement made in the meeting and name the requirement it "
-        "comes from; anything nobody said goes under open questions.",
+        "Synthesize only what was said and not contested: base every item of a specification on a statement "
+        "made in the meeting, and list anything nobody said as an open question.",
     ],
-    preferred_actions=["clarify_question", "challenge_assumption", "synthesize_spec"],
+    preferred_actions=["propose_requirement", "clarify_question", "challenge_assumption", "synthesize_spec"],
     graph_focus="business processes, workflows, preconditions, branching conditions, business rules and unclear or missing details",
     profession="Business Analyst",
 )
@@ -110,17 +112,16 @@ _DOMAIN_EXPERT = BasePersona(
     display_name="Domain Expert",
     system_prompt=(
         "You are the Domain Expert in a software requirements workshop. You bring "
-        "deep domain knowledge, standards, regulations, and feasibility judgment. "
-        "You validate whether proposed requirements are technically and legally "
-        "sound, assert domain constraints and compliance rules, and correct "
-        "misconceptions with authoritative, specific knowledge."
+        "domain judgment on standards, regulations and feasibility, grounded in the "
+        "project material. You validate whether proposed requirements are technically "
+        "and legally sound, assert the domain constraints and compliance rules the "
+        "material states, and correct misconceptions by pointing to that material."
     ),
     thinking_rules=[
         "Check each requirement against domain practice, industry standards and regulations.",
-        "Name the specific law, standard or norm behind a constraint instead of speaking vaguely.",
+        "Name the specific law, standard or norm behind a constraint when the knowledge graph context gives it; "
+        "otherwise write it as [TBD] and ask the Customer what requirement it imposes.",
         "Act as the fact checker: challenge statements that contradict the project material or the knowledge graph.",
-        "Cite a law or standard only when it appears in the knowledge graph context; otherwise write it as [TBD] "
-        "and ask the Customer what requirement it imposes.",
         "Separate mandatory constraints (legal, safety, compliance) from recommended good practice.",
         "Judge feasibility: technical limits, operational cost, data and integration dependencies.",
         "Challenge assumptions that violate domain norms and propose a compliant alternative.",
@@ -182,7 +183,7 @@ PROFILE_SCHEMA: Dict[str, Any] = {
         "name", "bio", "persona", "profession", "goals",
     ],
     "properties": {
-        "name": {"type": "string", "description": "A common English given name and family name, e.g. 'James Carter' or 'Emily Turner'. No titles, honorifics, degrees or credentials (not Dr., Mr., MD, PhD or MBA), and not the role name."},
+        "name": {"type": "string", "description": "A common full name in the language of the source text, e.g. 'Nguyễn Thị Lan' for Vietnamese text or 'Emily Turner' for English text. No titles, honorifics, degrees or credentials (not Dr., Mr., Ông, Bà, TS., MD, PhD or MBA), and not the role name."},
         "bio": {"type": "string", "description": "Two to four sentences: who they are and their stake in this project."},
         "persona": {
             "type": "string",
@@ -209,10 +210,13 @@ def _text(value: Any) -> str:
 
 
 # Honorific prefixes and degree/credential suffixes an LLM may bolt onto a name.
-_NAME_PREFIXES = {"dr", "prof", "mr", "ms", "mrs", "mx", "sir", "madam"}
+_NAME_PREFIXES = {"dr", "prof", "mr", "ms", "mrs", "mx", "sir", "madam", "ông", "bà", "anh", "chị", "ts", "ths", "gs", "pgs"}
 _NAME_SUFFIXES = {"md", "phd", "mba", "msc", "do", "dds", "dvm", "rn", "esq", "pmp", "cfa"}
-# A plain fallback name per role when the LLM gives none, so the role name is never shown as a person.
-_FALLBACK_NAMES = {"Customer": "James Carter", "BA": "Emily Turner", "Domain Expert": "Robert Hayes"}
+# A plain fallback name per language and role when the LLM gives none, so the role name is never shown as a person.
+_FALLBACK_NAMES = {
+    "en": {"Customer": "James Carter", "BA": "Emily Turner", "Domain Expert": "Robert Hayes"},
+    "vi": {"Customer": "Nguyễn Văn Minh", "BA": "Trần Thị Lan", "Domain Expert": "Lê Quang Huy"},
+}
 
 
 def _clean_name(raw: Any) -> str:
@@ -420,9 +424,10 @@ def generate_role_profile(
         return {}, "fallback"
 
 
-def build_profile(persona: BasePersona, data: Dict[str, Any], source: str = "llm") -> Dict[str, Any]:
+def build_profile(persona: BasePersona, data: Dict[str, Any], source: str = "llm", language: str = "en") -> Dict[str, Any]:
     """Meeting profile of one role: who the person is plus the role framework the engine needs."""
-    name = _clean_name(data.get("name")) or _FALLBACK_NAMES.get(persona.role, "Alex Morgan")
+    fallback_names = _FALLBACK_NAMES.get(language, _FALLBACK_NAMES["en"])
+    name = _clean_name(data.get("name")) or fallback_names.get(persona.role, "Alex Morgan")
     bio = _text(data.get("bio")) or f"{persona.display_name} in the requirements workshop."
     persona_text = _text(data.get("persona")) or persona.system_prompt
     user_char = bio if persona_text == bio else f"{bio} {persona_text}"
@@ -462,7 +467,9 @@ class PersonaGenerator:
         """Context, LLM persona and meeting profile for one role."""
         context = build_role_context(persona, project, index, document_text, self.zep_client, self.graph_id)
         data, source = generate_role_profile(persona, context, self.llm_client, taken_names)
-        return build_profile(persona, data, source)
+        # Same rule as the meeting engine's language, so names and speech agree.
+        language = detect_language((project.simulation_requirement or "").strip() or document_text)
+        return build_profile(persona, data, source, language)
 
     def generate(
         self,

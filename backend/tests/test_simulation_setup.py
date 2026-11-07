@@ -1557,3 +1557,12 @@ def test_env_endpoints_run_detail_and_db_endpoints(session_client):
 
     for path in ("events", "timeline"):
         assert session_client.get(f"/api/simulation/{sim_id}/{path}").status_code == 404
+
+def test_profile_names_follow_the_document_language():
+    from app.services.persona_generator import _clean_name, build_profile
+
+    persona = get_base_persona("BA")
+    assert build_profile(persona, {}, "fallback", "vi")["name"] == "Trần Thị Lan"
+    assert build_profile(persona, {}, "fallback")["name"] == "Emily Turner"
+    assert _clean_name("TS. Nguyễn Văn An") == "Nguyễn Văn An"
+    assert _clean_name("Bà Trần Thị Lan") == "Trần Thị Lan"
