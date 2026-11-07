@@ -8,7 +8,7 @@
  */
 
 import { useMemo, useRef, useState } from "react";
-import { Brain, Info, Loader2, RefreshCw, Scan, Share2, X } from "lucide-react";
+import { Brain, FileText, Info, Loader2, RefreshCw, Scan, Share2, X } from "lucide-react";
 import {
   ConnectionPill,
   DetailLabel,
@@ -42,6 +42,8 @@ interface GraphPanelProps {
   title?: string;
   subtitle?: string;
   legendLabel?: string;
+  /** Hide the entity-type legend overlay. */
+  hideLegend?: boolean;
   /** Shown centered when the graph has no nodes yet. */
   emptyHint?: string;
   /** When the graph is empty and work is in progress, show a waiting spinner. */
@@ -66,6 +68,7 @@ export function GraphPanel({
   title,
   subtitle,
   legendLabel,
+  hideLegend = false,
   emptyHint,
   loading = false,
   liveHint,
@@ -74,6 +77,7 @@ export function GraphPanel({
   focusNodeIds,
   focusRequest,
   onClearFocus,
+  onOpenRequirement,
 }: GraphPanelProps) {
   const { t } = useT();
   const isEmpty = graph.nodes.length === 0;
@@ -212,7 +216,7 @@ export function GraphPanel({
                   <span className="absolute -bottom-1 right-7 size-2 animate-pulse rounded-full bg-amber-400 shadow-[0_0_8px_#f59e0b]" />
                   <span className="absolute bottom-9 -left-1 size-2 animate-pulse rounded-full bg-purple-400 shadow-[0_0_8px_#c084fc]" />
 
-                  <div className="relative flex size-10 items-center justify-center rounded-full border border-primary/40 bg-background/90 shadow-md backdrop-blur-md">
+                  <div className="relative flex size-10 items-center justify-center rounded-full border border-primary/40 bg-background/90 shadow-md">
                     <Brain className="size-5 animate-pulse text-primary" aria-hidden />
                   </div>
                 </div>
@@ -251,6 +255,7 @@ export function GraphPanel({
             item={selectedItem}
             colorForType={colorForType}
             onClose={() => setSelectedItem(null)}
+            onOpenRequirement={onOpenRequirement}
           />
         )}
 
@@ -258,7 +263,7 @@ export function GraphPanel({
         {liveHint && !isEmpty && (
           <div
             role="status"
-            className="pointer-events-none absolute bottom-40 left-1/2 z-10 inline-flex max-w-[calc(100%-2.5rem)] -translate-x-1/2 items-center gap-2.5 rounded-full border border-white/10 bg-black/65 px-5 py-2.5 text-[13px] font-medium tracking-wide text-white shadow-lg backdrop-blur-md"
+            className="pointer-events-none absolute bottom-40 left-1/2 z-10 inline-flex max-w-[calc(100%-2.5rem)] -translate-x-1/2 items-center gap-2.5 rounded-full border border-white/10 bg-black/80 px-5 py-2.5 text-[13px] font-medium tracking-wide text-white shadow-lg"
           >
             <Brain className="animate-graph-breathe size-[18px] shrink-0 text-emerald-400" aria-hidden />
             <span className="truncate">{liveHint}</span>
@@ -269,7 +274,7 @@ export function GraphPanel({
         {showDone && liveDoneHint && !liveHint && !isEmpty && (
           <div
             role="status"
-            className="absolute bottom-40 left-1/2 z-10 inline-flex max-w-[calc(100%-2.5rem)] -translate-x-1/2 items-center gap-2.5 rounded-full border border-white/10 bg-black/65 py-2 pr-2 pl-5 text-[13px] font-medium tracking-wide text-white shadow-lg backdrop-blur-md"
+            className="absolute bottom-40 left-1/2 z-10 inline-flex max-w-[calc(100%-2.5rem)] -translate-x-1/2 items-center gap-2.5 rounded-full border border-white/10 bg-black/80 py-2 pr-2 pl-5 text-[13px] font-medium tracking-wide text-white shadow-lg"
           >
             <Info className="size-[18px] shrink-0" aria-hidden />
             <span className="truncate">{liveDoneHint}</span>
@@ -285,8 +290,8 @@ export function GraphPanel({
         )}
 
         {/* Legend: only displayed once the prior knowledge graph has been built (top 5 entity types) */}
-        {!isEmpty && topLegendTypes.length > 0 && (
-          <div className="absolute bottom-5 left-5 max-w-[calc(100%-2.5rem)] rounded-xl border border-border/80 bg-card/95 px-4 py-3 shadow-md ring-1 ring-foreground/5 backdrop-blur-md">
+        {!hideLegend && !isEmpty && topLegendTypes.length > 0 && (
+          <div className="absolute bottom-5 left-5 max-w-[calc(100%-2.5rem)] rounded-xl border border-border/80 bg-card/95 px-4 py-3 shadow-md ring-1 ring-foreground/5">
             <p className="mb-2 font-mono text-[10px] font-semibold tracking-wider text-primary">
               {(legendLabel ?? t("graphPanel.legendLabel")).toUpperCase()}
             </p>
@@ -320,10 +325,12 @@ function GraphItemDetailPopup({
   item,
   colorForType,
   onClose,
+  onOpenRequirement,
 }: {
   item: SelectedGraphItem;
   colorForType: GraphColorFn;
   onClose: () => void;
+  onOpenRequirement?: (nodeId: string) => void;
 }) {
   const { t } = useT();
   const isNode = item.kind === "node";
@@ -339,7 +346,7 @@ function GraphItemDetailPopup({
   );
 
   return (
-    <aside className="absolute top-4 right-4 z-10 flex max-h-[calc(100%-8.5rem)] w-80 max-w-[calc(100%-2rem)] flex-col overflow-hidden rounded-xl border border-primary/25 bg-card/95 shadow-lg ring-1 ring-primary/10 backdrop-blur-md animate-in fade-in slide-in-from-top-1 duration-150">
+    <aside className="absolute top-4 right-4 z-10 flex max-h-[calc(100%-8.5rem)] w-80 max-w-[calc(100%-2rem)] flex-col overflow-hidden rounded-xl border border-primary/25 bg-card/95 shadow-lg ring-1 ring-primary/10 animate-in fade-in slide-in-from-top-1 duration-150">
       <div className="flex items-center justify-between border-b border-primary/15 bg-accent/70 px-4 py-2.5">
         <div className="flex min-w-0 items-center gap-2">
           <KindBadge primary={isNode}>
@@ -373,6 +380,16 @@ function GraphItemDetailPopup({
               <p className="font-heading text-sm font-bold text-foreground">
                 {item.data.label}
               </p>
+              {onOpenRequirement ? (
+                <button
+                  type="button"
+                  onClick={() => onOpenRequirement(item.data.id)}
+                  className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary transition-colors hover:bg-primary/20"
+                >
+                  <FileText className="size-3.5" aria-hidden />
+                  {t("graphPanel.openInSrs")}
+                </button>
+              ) : null}
             </div>
 
             {item.data.summary && (

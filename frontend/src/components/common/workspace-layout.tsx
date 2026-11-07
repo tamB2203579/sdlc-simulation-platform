@@ -11,7 +11,7 @@
  *     rightPanel={<MyStepPanel ... />} />
  */
 
-import { useState, type ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 
 import { GraphPanel } from "@/components/graph";
 import type { GraphColorFn, GraphData } from "@/components/graph/types";
@@ -63,52 +63,62 @@ export function WorkspaceLayout({
 }: WorkspaceLayoutProps) {
   const [view, setView] = useState<WorkspaceView>(initialView);
 
+  // Final lg width of each pane; a hiding pane keeps its last one so its content does not reflow.
+  const target = (shown: boolean) => (!shown ? null : view === "split" ? "50cqw" : "100cqw");
+  const [paneWidth, setPaneWidth] = useState({ graph: "50cqw", work: "50cqw" });
+  const nextPaneWidth = {
+    graph: target(view !== "workbench") ?? paneWidth.graph,
+    work: target(view !== "graph") ?? paneWidth.work,
+  };
+  if (nextPaneWidth.graph !== paneWidth.graph || nextPaneWidth.work !== paneWidth.work) {
+    setPaneWidth(nextPaneWidth);
+  }
+
+  /**
+   * Outer slot: animates flex-grow (pure CSS) and clips; the pane inside sits at its
+   * final width, so text, graph and dashboard are laid out once instead of every frame.
+   */
+  const slotClass = (shown: boolean) =>
+    cn(
+      "flex min-w-0 flex-col lg:basis-0 lg:overflow-hidden lg:[contain:layout_paint]",
+      "transition-[flex-grow,opacity] duration-300 ease-in-out motion-reduce:transition-none",
+      shown ? "lg:grow lg:opacity-100" : "hidden lg:flex lg:grow-0 lg:opacity-0 lg:pointer-events-none",
+    );
+  const PANE_CLASS = "flex w-full shrink-0 flex-col lg:h-full lg:min-h-0 lg:w-(--pane-w)";
+
   return (
     <div className="flex min-h-dvh flex-col overflow-x-hidden bg-background lg:h-dvh lg:min-h-0 lg:overflow-hidden">
       <WorkspaceTopbar view={view} onViewChange={setView} />
 
-      <main className="w-full flex-1 overflow-x-hidden lg:min-h-0 lg:overflow-hidden">
-        <div
-          className={cn(
-            "flex w-full flex-col transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-transform lg:h-full lg:min-h-0 lg:flex-row lg:items-stretch",
-            view === "workbench" ? "workspace-track-workbench" : "lg:translate-x-0",
-          )}
-        >
+      <main className="@container w-full flex-1 overflow-x-hidden lg:min-h-0 lg:overflow-hidden">
+        <div className="flex w-full flex-col lg:h-full lg:min-h-0 lg:flex-row lg:items-stretch">
           <div
             aria-hidden={view === "workbench"}
-            className={cn(
-              "relative flex w-full shrink-0 flex-col p-5 transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-[width,opacity] lg:h-full lg:min-h-0 lg:pr-2.5",
-              view === "graph" && "opacity-100 lg:w-full",
-              view === "split" && "opacity-100 lg:w-1/2",
-              view === "workbench" &&
-                "pointer-events-none hidden opacity-0 lg:block lg:w-[50%] lg:opacity-100",
-            )}
+            className={slotClass(view !== "workbench")}
+            style={{ "--pane-w": paneWidth.graph } as CSSProperties}
           >
-            <GraphPanel
-              graph={graph}
-              legendTypes={legendTypes}
-              colorForType={colorForType}
-              onRefresh={onRefreshGraph}
-              emptyHint={graphEmptyHint}
-              loading={graphLoading}
-              liveHint={graphLiveHint}
-              liveDoneHint={graphLiveDoneHint}
-              className="min-h-[540px] flex-1 lg:min-h-0"
-            />
+            <div className={cn(PANE_CLASS, "relative p-5 lg:pr-2.5")}>
+              <GraphPanel
+                graph={graph}
+                legendTypes={legendTypes}
+                colorForType={colorForType}
+                onRefresh={onRefreshGraph}
+                emptyHint={graphEmptyHint}
+                loading={graphLoading}
+                liveHint={graphLiveHint}
+                liveDoneHint={graphLiveDoneHint}
+                className="min-h-[540px] flex-1 lg:min-h-0"
+              />
+            </div>
           </div>
 
           {/* Right — the step's own content */}
           <div
             aria-hidden={view === "graph"}
-            className={cn(
-              "flex w-full shrink-0 flex-col transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-[width,opacity,margin] lg:h-full lg:min-h-0",
-              view === "graph" &&
-                "pointer-events-none hidden opacity-0 lg:block lg:w-[50%] lg:opacity-100",
-              view === "split" && "opacity-100 lg:w-1/2",
-              view === "workbench" && "opacity-100 lg:w-full",
-            )}
+            className={slotClass(view !== "graph")}
+            style={{ "--pane-w": paneWidth.work } as CSSProperties}
           >
-            <div className="flex w-full flex-col gap-5 p-5 lg:h-full lg:min-h-0 lg:pl-2.5">
+            <div className={cn(PANE_CLASS, "gap-5 p-5 lg:pl-2.5")}>
               <div className="flex flex-col lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
                 {rightPanel}
               </div>

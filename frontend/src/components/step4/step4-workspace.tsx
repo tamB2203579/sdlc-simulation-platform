@@ -19,10 +19,11 @@
  * what drives the compile status in the header.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
+  ArrowRight,
   Columns3,
   FileText,
   MessageSquare,
@@ -59,11 +60,20 @@ const VIEWS: { id: Step4View; Icon: LucideIcon }[] = [
   { id: "report", Icon: FileText },
 ];
 
-/** Split-view proportions; the middle pane absorbs the space freed by a collapse. */
-const SPLIT_WIDTH: Record<Step4Pane, string> = {
-  graph: "xl:w-[30%]",
-  chat: "xl:w-[30%]",
-  report: "xl:w-[40%]",
+/**
+ * Split-view proportions as flex-grow weights (30/30/40). flex-grow interpolates
+ * between any two values, unlike width:auto, so every pane change animates in CSS.
+ * The chat absorbs a collapsed pane's weight; literal classes so Tailwind emits them.
+ */
+const SPLIT_WEIGHT = { graph: 3, chat: 3, report: 4 } as const;
+const GROW: Record<number, string> = {
+  0: "xl:grow-0",
+  1: "xl:grow",
+  3: "xl:grow-[3]",
+  4: "xl:grow-[4]",
+  6: "xl:grow-[6]",
+  7: "xl:grow-[7]",
+  10: "xl:grow-[10]",
 };
 
 export function Step4Workspace({ simulationId, initialProjectId }: Step4WorkspaceProps) {
@@ -194,27 +204,65 @@ function Step4WorkspaceBody({ simulationId, initialProjectId }: Step4WorkspacePr
     setView(pane);
   };
 
-  const paneClass = (pane: Step4Pane): string => {
-    const split = view === "split";
-    const active = split || view === pane;
-    // Below xl there is no room for three panes: split shows the chat alone.
-    const shownBeneathXl = split ? pane === "chat" : active;
+  const split = view === "split";
+  const paneWeight = (pane: Step4Pane): number => {
     const isCollapsed = pane === "graph" ? collapsed.graph : pane === "report" ? collapsed.report : false;
-    const chatAbsorbs = split && pane === "chat" && (collapsed.graph || collapsed.report);
-
-    return cn(
-      "min-w-0 overflow-hidden transition-[width,opacity] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none",
-      shownBeneathXl ? "flex w-full" : "hidden",
-      // Kept in the flex row at xl so the widths can interpolate.
-      "xl:flex",
-      !split && !active && "xl:w-0 xl:pointer-events-none xl:opacity-0",
-      !split && active && "xl:w-full",
-      split && isCollapsed && "xl:w-0 xl:pointer-events-none xl:opacity-0",
-      split && !isCollapsed && chatAbsorbs && "xl:flex-1 xl:w-auto",
-      split && !isCollapsed && !chatAbsorbs && SPLIT_WIDTH[pane],
-      active && !isCollapsed ? "xl:opacity-100" : "xl:opacity-0 xl:pointer-events-none",
-    );
+    if (isCollapsed || (!split && view !== pane)) return 0;
+    if (!split) return 1;
+    let weight: number = SPLIT_WEIGHT[pane];
+    if (pane === "chat") {
+      if (collapsed.graph) weight += SPLIT_WEIGHT.graph;
+      if (collapsed.report) weight += SPLIT_WEIGHT.report;
+    }
+    return weight;
   };
+  // The pane's final width at xl, from the row's width (100cqw) minus the two gap-5 gaps.
+  const targetWidth = (pane: Step4Pane): string | null => {
+    const weight = paneWeight(pane);
+    if (weight === 0) return null;
+    return split ? `calc((100cqw - 2.5rem) * ${weight} / 10)` : "100cqw";
+  };
+
+  // A hiding pane keeps its last width, so its content does not reflow while it fades.
+  const [paneWidth, setPaneWidth] = useState<Record<Step4Pane, string>>(() => ({
+    graph: "calc((100cqw - 2.5rem) * 0.3)",
+    chat: "calc((100cqw - 2.5rem) * 0.3)",
+    report: "calc((100cqw - 2.5rem) * 0.4)",
+  }));
+  const nextPaneWidth: Record<Step4Pane, string> = {
+    graph: targetWidth("graph") ?? paneWidth.graph,
+    chat: targetWidth("chat") ?? paneWidth.chat,
+    report: targetWidth("report") ?? paneWidth.report,
+  };
+  if (
+    nextPaneWidth.graph !== paneWidth.graph ||
+    nextPaneWidth.chat !== paneWidth.chat ||
+    nextPaneWidth.report !== paneWidth.report
+  ) {
+    setPaneWidth(nextPaneWidth);
+  }
+
+  /** Outer slot: animates its flex-grow and clips; the pane inside sits at its final width. */
+  const slotProps = (pane: Step4Pane) => {
+    const weight = paneWeight(pane);
+    // Below xl there is no room for three panes: split shows the chat alone.
+    const shownBeneathXl = split ? pane === "chat" : view === pane;
+    return {
+      className: cn(
+        // basis-0: the row is split purely by flex-grow, so the transition covers every change.
+        // contain: one pane's relayout never spills into its neighbours.
+        "min-w-0 basis-0 overflow-hidden [contain:layout_paint]",
+        "transition-[flex-grow,opacity] duration-300 ease-in-out motion-reduce:transition-none",
+        shownBeneathXl ? "flex grow" : "hidden",
+        "xl:flex",
+        GROW[weight],
+        weight > 0 ? "xl:opacity-100" : "xl:opacity-0 xl:pointer-events-none",
+      ),
+      style: { "--pane-w": paneWidth[pane] } as CSSProperties,
+    };
+  };
+  // Fixed width at xl: the clip animates, the content (text, CodeMirror, SVG) is laid out once.
+  const PANE_CLASS = "flex w-full shrink-0 ring-inset xl:w-(--pane-w)";
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background">
@@ -276,36 +324,49 @@ function Step4WorkspaceBody({ simulationId, initialProjectId }: Step4WorkspacePr
           })}
         </div>
 
-        <div className="flex min-w-0 flex-1 items-center justify-end">
+        <div className="flex min-w-0 flex-1 items-center justify-end gap-3">
+          <Link
+            href={`/simulation/${simulationId}/review`}
+            className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-muted"
+          >
+            <span className="hidden lg:inline">{t("step4.toReview")}</span>
+            <ArrowRight className="size-3.5" aria-hidden />
+          </Link>
           <LanguageToggle />
         </div>
       </header>
 
       <main
         className={cn(
-          "flex min-h-0 flex-1 gap-5 p-5 transition-[gap] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none",
+          "@container flex min-h-0 flex-1 gap-5 p-5 transition-[gap] duration-300 ease-in-out motion-reduce:transition-none",
           view !== "split" && "xl:gap-0",
         )}
       >
-        <KnowledgePane
-          graph={graph}
-          project={project}
-          loading={graphLoading}
-          onRefresh={refreshGraph}
-          className={paneClass("graph")}
-          inert={view !== "split" && view !== "graph"}
-        />
-        <ReportChatPane
-          simulationId={simulationId}
-          projectId={projectId || undefined}
-          graphId={graphId || undefined}
-          className={paneClass("chat")}
-          inert={view !== "split" && view !== "chat"}
-        />
-        <ReportPane
-          className={paneClass("report")}
-          inert={view !== "split" && view !== "report"}
-        />
+        <div {...slotProps("graph")}>
+          <KnowledgePane
+            graph={graph}
+            project={project}
+            loading={graphLoading}
+            onRefresh={refreshGraph}
+            className={PANE_CLASS}
+            inert={view !== "split" && view !== "graph"}
+          />
+        </div>
+        <div {...slotProps("chat")}>
+          <ReportChatPane
+            simulationId={simulationId}
+            projectId={projectId || undefined}
+            graphId={graphId || undefined}
+            className={PANE_CLASS}
+            inert={view !== "split" && view !== "chat"}
+          />
+        </div>
+        <div {...slotProps("report")}>
+          <ReportPane
+            className={PANE_CLASS}
+            inert={view !== "split" && view !== "report"}
+          />
+        </div>
       </main>
     </div>
   );

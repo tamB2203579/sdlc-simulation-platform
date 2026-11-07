@@ -73,5 +73,6 @@ export function useProgressiveText(target: string, live: boolean): ProgressiveTe
     return () => clearTimeout(timer);
   }, [state, target]);
 
-  return { text: state.shown, revealing: state.shown !== target };
+  // Only a followed compile reveals; an edit swaps the text in on the next render.
+  return { text: state.shown, revealing: state.following && state.shown !== target };
 }

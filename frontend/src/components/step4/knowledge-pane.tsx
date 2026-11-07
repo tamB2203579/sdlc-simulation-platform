@@ -40,6 +40,7 @@ export function KnowledgePane({
   onRefresh,
   className,
   inert,
+  hideLegend,
 }: KnowledgePaneProps) {
   const { t } = useT();
   const { focusNodeIds, focusRequest, nodeToReqs, openRequirement, focusGraph, setActiveRequirementId } =
@@ -76,6 +77,7 @@ export function KnowledgePane({
         colorForType={colorFn}
         onRefresh={onRefresh}
         loading={loading}
+        hideLegend={hideLegend}
         title={t("step4.graph.title")}
         subtitle={t("step4.graph.subtitle")}
         emptyHint={t("step4.graph.empty")}

@@ -184,15 +184,3 @@
   }
 }
 
-/* Step 1 Workspace sliding layout track: pushes workbench in from the right edge */
-@media (min-width: 1024px) {
-  .workspace-track-workbench {
-    transform: translate3d(-50%, 0, 0);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .workspace-track-workbench {
-    transition: none !important;
-  }
-}
-

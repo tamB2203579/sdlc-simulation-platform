@@ -243,7 +243,7 @@ export function MeetingTimelineCard({
             {onNextStep && (
               <Button
                 onClick={onNextStep}
-                disabled={isActionLoading}
+                disabled={isActionLoading || stats.is_running}
                 className="gap-1.5 rounded-lg bg-gradient-brand px-3 text-[11px] font-semibold text-primary-foreground shadow-xs transition-opacity hover:opacity-90"
               >
                 {t("step3.controls.synthesizeSrs")}
