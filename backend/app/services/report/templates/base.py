@@ -42,6 +42,7 @@ LABELS = {
         "noTrace": "_No requirements to trace._", "noVerify": "_No requirements to verify._",
         "noOpen": "_No open items._", "subject": "the system", "modal": "SHALL",
         "notApplicable": "_Not applicable — no such requirement was raised (TBD)._",
+        "notApplicableList": "Not applicable in this release:",
         "statesIntro": "The CSCI operates in the following states and modes:",
         "noStates": "_No distinct states or modes were specified._",
         "critIntro": "Requirement precedence and criticality, by level:",
@@ -62,6 +63,7 @@ LABELS = {
         "noTrace": "_Không có yêu cầu để truy vết._", "noVerify": "_Không có yêu cầu để kiểm chứng._",
         "noOpen": "_Không có hạng mục tồn đọng._", "subject": "hệ thống", "modal": "phải",
         "notApplicable": "_Không áp dụng — không có yêu cầu thuộc mục này (TBD)._",
+        "notApplicableList": "Không áp dụng trong bản này:",
         "statesIntro": "CSCI hoạt động trong các trạng thái và chế độ sau:",
         "noStates": "_Không có trạng thái hay chế độ riêng biệt nào được xác định._",
         "critIntro": "Thứ tự ưu tiên và mức quan trọng của yêu cầu, theo cấp:",
@@ -266,29 +268,16 @@ def requirement_line(statement: str, lang: str) -> str:
 
 
 def _attr_lines(req: Dict[str, Any], lang: str) -> List[str]:
-    """Compact attribute lines (one meta line, extras only if present), in the document language."""
+    """Only the substantive attributes, kept lean: a 'Critical' tag for must-have requirements, the
+    rationale, and any constraints/interfaces. Priority/verification and traceability are not repeated
+    per requirement — they live in the Qualification/Verification matrix and the RTM chapter."""
     lb = labels(lang)
     crit = _CRITICALITY.get(lang, _CRITICALITY["en"])
-    verif = _VERIFICATION.get(lang, _VERIFICATION["en"])
     lines: List[str] = []
+    if req.get("priority") == "must":
+        lines.append(f"- *{crit['must']}*")
     if req.get("rationale"):
         lines.append(f"- **{lb['rationale']}:** {truncate(req['rationale'], 220)}")
-    lines.append(
-        f"- **{lb['priority']}:** {crit.get(req.get('priority', 'unknown'), crit['unknown'])}"
-        f" · **{lb['verification']}:** {verif.get(req.get('verification_method', 'inspection'), verif['inspection'])}"
-        f" · **{lb['kind']}:** {req.get('kind', 'functional')}"
-    )
-    if req.get("actors"):
-        lines.append(f"- **{lb['actors']}:** {', '.join(req['actors'])}")
-    extras: List[str] = []
-    if req.get("states_modes"):
-        extras.append(f"{lb['states']}: " + ", ".join(req["states_modes"]))
-    if req.get("categories"):
-        extras.append(f"{lb['tags']}: " + ", ".join(req["categories"]))
-    if req.get("data_entities"):
-        extras.append(f"{lb['data']}: " + ", ".join(req["data_entities"]))
-    if extras:
-        lines.append("- " + " · ".join(extras))
     for c in req.get("constraints") or []:
         lines.append(f"- **{lb['constraint']}:** {truncate(c.get('text', ''), 200)}")
     for iface in req.get("interfaces") or []:
@@ -309,16 +298,12 @@ def _acceptance_md(req: Dict[str, Any], lang: str) -> str:
     return f"- **{lb['acceptance']}:**\n" + "\n".join(rows)
 
 
-def _traceability_md(req: Dict[str, Any], lang: str) -> str:
-    """Traceability line linking the requirement to graph nodes and its meeting thread."""
-    lb = labels(lang)
-    nodes = req.get("graph_node_ids") or []
-    node_part = f"{len(nodes)} {lb['nodes']}" if nodes else lb["noGraph"]
-    return f"- **{lb['traceability']}:** {lb['thread']} {req.get('thread_id', '?')} · {node_part}"
-
-
 def render_requirement(req: Dict[str, Any], *, story: bool = False, lang: str = "en") -> str:
-    """One requirement block. The bracketed id in the heading drives the UI badge / graph sync."""
+    """One requirement block. The bracketed id in the heading drives the UI badge / graph sync.
+
+    Kept lean: the statement, the rationale, and acceptance criteria. Per-requirement traceability and the
+    priority/verification matrix are not repeated here — they are in the RTM and Qualification chapters.
+    """
     head = f"#### [{req['req_id']}] {_short_title(req.get('statement', ''))}"
     if story:
         actor = (req.get("actors") or ["a user"])[0]
@@ -333,7 +318,6 @@ def render_requirement(req: Dict[str, Any], *, story: bool = False, lang: str = 
     ac = _acceptance_md(req, lang)
     if ac:
         body.append(ac)
-    body.append(_traceability_md(req, lang))
     return "\n".join(body)
 
 
@@ -357,24 +341,32 @@ def render_subsections(
 ) -> str:
     """Render every subsection of a standard's schema in order, so mandated subsections always appear.
 
-    Each requirement bucket renders its requirements; a bucket with no requirements renders the
-    "not applicable" placeholder instead of being dropped. ``special`` supplies bodies for derived
-    subsections (states/modes, criticality) whose content is computed from the whole set rather than
-    bucketed. ``prefix`` numbers the subsections, e.g. prefix="3" gives "3.1 …", "3.2 …".
+    Only subsections with content get their own heading; the mandated subsections that have no
+    requirement are collapsed into a single "not applicable in this release" line that still names them,
+    so the document stays complete without padding it with a dozen near-empty sections. ``special``
+    supplies bodies for derived subsections (states/modes, criticality), which are always rendered.
+    ``prefix`` numbers the subsections, e.g. prefix="3" gives "3.1 …", "3.2 …".
     """
     special = special or {}
     buckets = group_by(ctx.requirements, classifier, schema)
     lb = labels(ctx.lang)
     out: List[str] = []
+    not_applicable: List[str] = []
     for idx, (key, en_title, vi_title) in enumerate(schema, start=1):
         number = f"{prefix}.{idx} " if prefix else ""
         title = vi_title if ctx.lang == "vi" else en_title
-        out.append(f"### {number}{title}")
         if key in special:
+            out.append(f"### {number}{title}")
             out.append(special[key](ctx) or lb["notApplicable"])
+            continue
+        reqs = buckets.get(key) or []
+        if reqs:
+            out.append(f"### {number}{title}")
+            out.append(render_requirement_group(reqs, story=story, lang=ctx.lang))
         else:
-            reqs = buckets.get(key) or []
-            out.append(render_requirement_group(reqs, story=story, lang=ctx.lang) if reqs else lb["notApplicable"])
+            not_applicable.append(f"{number}{title}".strip())
+    if not_applicable:
+        out.append(f"_{lb['notApplicableList']} {', '.join(not_applicable)}._")
     return "\n\n".join(out)
 
 
