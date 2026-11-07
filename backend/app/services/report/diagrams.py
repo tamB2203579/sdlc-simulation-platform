@@ -2,7 +2,7 @@
 state, component, deployment and ER diagrams.
 
 Each request adds a new diagram, since two requests may ask for different things, and is produced by the LLM, grounded strictly on the report's requirement records, and stored
-with the ``[SRS-...]`` ids it covers (``linked_req_ids``) so the report UI can cross-link diagrams and
+with the ``[FR-...]``-style requirement ids it covers (``linked_req_ids``) so the report UI can cross-link diagrams and
 requirements. The Mermaid source is the source of truth; the ``.drawio``/``.svg``/``.png`` renders are
 filled in when the user saves the diagram in the embedded Draw.io editor, or exported.
 """
@@ -218,7 +218,7 @@ def _diagram_schema(req_ids: List[str]) -> Dict[str, Any]:
             "linked_req_ids": {
                 "type": "array",
                 "items": linked_items,
-                "description": "The [SRS-...] requirement ids this diagram depicts.",
+                "description": "The requirement ids (e.g. FR-001, NFR-002) this diagram depicts.",
             },
         },
     }

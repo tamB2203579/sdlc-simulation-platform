@@ -47,6 +47,8 @@ _AMBIGUOUS_RE = re.compile("|".join(_AMBIGUOUS), re.IGNORECASE)
 # A coordinating conjunction that may join two obligations in one statement.
 _COORD_RE = re.compile(r"\b(?:and|và)\b", re.IGNORECASE)
 _WORD_RE = re.compile(r"[a-zA-ZÀ-ỹ0-9]+", re.UNICODE)
+# Quoted literals (exact UI text, messages) are one value, not extra clauses.
+_QUOTED_RE = re.compile(r'"[^"\n]*"|“[^”\n]*”|‘[^’\n]*’|«[^»\n]*»')
 _TBD_RE = re.compile(r"\bTBD\b|\bTBR\b|chưa rõ|chưa xác định", re.IGNORECASE)
 
 
@@ -59,7 +61,7 @@ def _is_compound(statement: str) -> bool:
 
     Deliberately conservative — a short 'and' phrase (e.g. "book and cancel") is not treated as compound.
     """
-    text = (statement or "").strip()
+    text = _QUOTED_RE.sub('"…"', (statement or "").strip())
     if ";" in text:
         return True
     match = _COORD_RE.search(text)

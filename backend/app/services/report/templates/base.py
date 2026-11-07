@@ -4,7 +4,7 @@ A template is an ordered list of ``Section``s; each renders Markdown from a ``Re
 Requirement content is rendered deterministically from the numbered requirement records (so the SHALL
 text, attributes and traceability come straight from the grounded ``RequirementSet``); only the
 narrative prose sections call the LLM, and those fall back to a plain summary if the call fails, so a
-report is always produced. Requirement headings carry the bracketed ``[SRS-<DOMAIN>-NNN]`` id that the
+report is always produced. Requirement headings carry the bracketed ``[FR-NNN]``-style id that the
 report editor turns into clickable badges for the two-way graph sync.
 """
 

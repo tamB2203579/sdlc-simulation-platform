@@ -14,12 +14,14 @@ from typing import Any, Dict, List, Optional
 from app.models.report_model import ReportManager, ReportState, ReportStatus, snapshot_meta
 from app.models.task_model import task_manager
 from app.services.report.generator import outline_from_markdown
+from app.services.report.identifiers import REQ_ID_PATTERN
+from app.services.report.requirements_sync import stamp_requirement_ids
 from app.utils.timestamps import utc_now_iso
 
 # Longest markdown accepted from the editor.
 MAX_MARKDOWN_CHARS = 2_000_000
 
-_REQ_ID = re.compile(r"SRS-[A-Z0-9]+-\d{3,}")
+_REQ_ID = re.compile(REQ_ID_PATTERN)
 
 
 class ReportNotFound(Exception):
@@ -39,7 +41,10 @@ class VersionConflict(Exception):
 
 
 def traceability_drift(markdown: str, requirements: List[Dict[str, Any]]) -> Dict[str, List[str]]:
-    """Requirement ids that an edit removed from the text, and ids in the text with no requirement record."""
+    """Requirement ids missing from the text, and ids the text cites with no requirement record.
+
+    Pass the records synced from this text: then every ``####`` block has its record, and what remains
+    are dangling references, e.g. a cross-reference or RTM row naming a requirement that was deleted."""
     in_text = set(_REQ_ID.findall(markdown))
     recorded = {str(req.get("req_id")) for req in requirements if req.get("req_id")}
     return {"missing_req_ids": sorted(recorded - in_text), "unknown_req_ids": sorted(in_text - recorded)}
@@ -67,6 +72,10 @@ def save_edited_version(report_id: str, markdown: str, base_version: int) -> Dic
             raise VersionConflict(state.version)
 
         content = ReportManager.get_content(report_id) or {}
+        compiled = content.get("requirements") or []
+        issued = (set(content.get("issued_req_ids") or ()) | {str(r["req_id"]) for r in compiled if r.get("req_id")}
+                  | set(_REQ_ID.findall(content.get("markdown_content") or "")))  # ids of blocks this save folds or drops
+        markdown, synced = stamp_requirement_ids(markdown, compiled, content.get("domain") or "", issued)
         if content.get("markdown_content", "") == markdown:
             return {**content, "version": state.version}
 
@@ -78,7 +87,8 @@ def save_edited_version(report_id: str, markdown: str, base_version: int) -> Dic
             **content,
             "markdown_content": markdown,
             "sections": outline_from_markdown(markdown, content.get("sections")),
-            "traceability_drift": traceability_drift(markdown, content.get("requirements") or []),
+            "traceability_drift": traceability_drift(markdown, synced),
+            "issued_req_ids": sorted(issued | {r["req_id"] for r in synced}),
             "version": new_version,
             "source": "edited",
             "saved_at": now,

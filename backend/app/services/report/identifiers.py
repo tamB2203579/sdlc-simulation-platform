@@ -1,4 +1,8 @@
-"""Assign stable SRS requirement IDs ([SRS-<DOMAIN>-<NNN>]) and build the Requirements Traceability Matrix.
+"""Assign stable SRS requirement IDs and build the Requirements Traceability Matrix.
+
+Ids are numbered per requirement kind — FR-001 (functional), NFR-001 (quality), IF-001 (interface),
+DR-001 (data), CON-001 (constraint). An id never changes once given, even if the kind is edited later.
+Reports compiled before this scheme keep their ``SRS-<DOMAIN>-NNN`` ids; ``REQ_ID_PATTERN`` matches both.
 
 This layer is deterministic (no LLM): it turns the standard-neutral ``RequirementSet`` (from
 ``RequirementNormalizer``) into numbered requirement records that every template renders and that the
@@ -9,7 +13,7 @@ and the meeting source rowids so traceability survives into the exported documen
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, Iterable, List, Set
 
 from app.services.requirements.model import CanonicalItem, RequirementSet
 from app.utils.language import strip_diacritics
@@ -49,9 +53,27 @@ def derive_domain(project_name: str, summary: str = "", fallback: str = "SYS") -
     return fallback
 
 
+KIND_PREFIX = {"functional": "FR", "quality": "NFR", "interface": "IF", "data": "DR", "constraint": "CON"}
+PREFIX_KIND = {prefix: kind for kind, prefix in KIND_PREFIX.items()}
+DEFAULT_PREFIX = "FR"
+
+# Every requirement id the documents may carry: the kind-based scheme and the legacy SRS-<DOMAIN>-NNN one.
+REQ_ID_PATTERN = r"(?:SRS-[A-Z0-9]+|NFR|FR|IF|DR|CON)-\d{3,}"
+
+
 def srs_id(domain: str, number: int) -> str:
-    """Format one requirement id, e.g. SRS-COURTB-001."""
+    """Format one legacy requirement id, e.g. SRS-COURTB-001 (reports compiled before kind-based ids)."""
     return f"SRS-{domain}-{number:03d}"
+
+
+def kind_id(prefix: str, number: int) -> str:
+    """Format one kind-based requirement id, e.g. NFR-007."""
+    return f"{prefix}-{number:03d}"
+
+
+def id_prefix(req_id: str) -> str:
+    """The part before the number: "NFR" for NFR-007, "SRS-COURTB" for a legacy id."""
+    return req_id.rsplit("-", 1)[0]
 
 
 def _requirement_record(item: CanonicalItem, req_id: str) -> Dict[str, Any]:
@@ -80,16 +102,53 @@ def _requirement_record(item: CanonicalItem, req_id: str) -> Dict[str, Any]:
     }
 
 
-def assign_srs_ids(req_set: RequirementSet, domain: str) -> List[Dict[str, Any]]:
-    """Number the canonical items in order as SRS-<DOMAIN>-001.. and return requirement records.
+def assign_srs_ids(req_set: RequirementSet) -> List[Dict[str, Any]]:
+    """Number the canonical items per kind (FR-001.., NFR-001.., ...) and return requirement records.
 
     Items keep the order produced by the normalizer (by thread, then item), so ids are stable for a
     given meeting result.
     """
+    counters: Dict[str, int] = {}
     requirements: List[Dict[str, Any]] = []
-    for number, item in enumerate(req_set.items, start=1):
-        requirements.append(_requirement_record(item, srs_id(domain, number)))
+    for item in req_set.items:
+        prefix = KIND_PREFIX.get(item.kind, DEFAULT_PREFIX)
+        counters[prefix] = counters.get(prefix, 0) + 1
+        requirements.append(_requirement_record(item, kind_id(prefix, counters[prefix])))
     return requirements
+
+
+def carry_over_ids(
+    requirements: List[Dict[str, Any]], previous: List[Dict[str, Any]], issued: Iterable[str] = ()
+) -> Set[str]:
+    """Renumber a recompile in place so ids survive it: a requirement from the same meeting item
+    (same ``canonical_id``) keeps its previous id, and every other one gets a number above all ids
+    the report ever issued. Returns the updated set of issued ids."""
+    ever = set(issued) | {str(r["req_id"]) for r in previous if r.get("req_id")}
+    if not ever:
+        return {r["req_id"] for r in requirements}
+    old_by_canonical = {
+        r["canonical_id"]: str(r["req_id"]) for r in previous
+        if r.get("canonical_id") and r.get("req_id") and id_prefix(str(r["req_id"])) in PREFIX_KIND
+    }
+    kept: Set[str] = set()
+    fresh: List[Dict[str, Any]] = []
+    for record in requirements:
+        old = old_by_canonical.get(record.get("canonical_id"))
+        if old and old not in kept:
+            record["req_id"] = old
+            kept.add(old)
+        else:
+            fresh.append(record)
+    top: Dict[str, int] = {}
+    for rid in ever | kept:
+        prefix, _, number = rid.rpartition("-")
+        if number.isdigit():
+            top[prefix] = max(top.get(prefix, 0), int(number))
+    for record in fresh:
+        prefix = id_prefix(record["req_id"])
+        top[prefix] = top.get(prefix, 0) + 1
+        record["req_id"] = kind_id(prefix, top[prefix])
+    return ever | {r["req_id"] for r in requirements}
 
 
 def canonical_to_srs(requirements: List[Dict[str, Any]]) -> Dict[str, str]:

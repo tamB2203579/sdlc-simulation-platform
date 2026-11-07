@@ -1,7 +1,7 @@
 """Compile a simulation's meeting result into a standard SRS document, chapter by chapter.
 
 Pipeline: normalize the meeting into the standard-neutral ``RequirementSet`` (via
-``RequirementNormalizer``) → assign ``[SRS-<DOMAIN>-NNN]`` ids + RTM → render the chosen standard
+``RequirementNormalizer``) → assign per-kind ``[FR-NNN]``/``[NFR-NNN]``/... ids + RTM → render the chosen standard
 template section by section, saving ``report.json`` after every section so the report UI can stream the
 document in. The neutral set is also persisted for reuse.
 """
@@ -11,13 +11,14 @@ from __future__ import annotations
 import os
 import re
 import threading
-from typing import Any, Callable, List, Optional
+from typing import Any, Callable, List, Optional, Tuple
 
 from app.models.project_model import ProjectManager
 from app.models.report_model import ReportManager, ReportStatus
 from app.models.simulation_model import SimulationManager
 from app.services.meeting.run_state import RunStore
-from app.services.report.identifiers import assign_srs_ids, build_rtm, derive_domain
+from app.services.report.identifiers import assign_srs_ids, build_rtm, carry_over_ids, derive_domain
+from app.services.report.requirements_sync import current_requirements
 from app.services.report.templates import RenderContext, get_template
 from app.services.requirements import RequirementNormalizer, RequirementSet
 from app.utils.json_store import write_json_atomic
@@ -93,6 +94,15 @@ def _meeting_requirements(simulation_id: str, llm_client: Any, zep_client: Any, 
         return req_set
 
 
+def _previous_ids(report_id: str, version: int) -> Tuple[List[dict], List[str]]:
+    """Requirement records and issued ids of the latest version a recompile supersedes."""
+    older = [n for n in ReportManager.list_version_snapshots(report_id) if n < version]
+    previous = ReportManager.get_version_snapshot(report_id, older[-1]) if older else None
+    if not previous:
+        return [], []
+    return current_requirements(previous, previous.get("domain") or ""), previous.get("issued_req_ids") or []
+
+
 def generate_and_save_report(
     report_id: str,
     progress_callback: Optional[ProgressCallback] = None,
@@ -128,7 +138,8 @@ def generate_and_save_report(
 
         report("Assigning requirement identifiers...", 20)
         domain = derive_domain(project_name, req_set.project.summary)
-        requirements = assign_srs_ids(req_set, domain)
+        requirements = assign_srs_ids(req_set)
+        issued = carry_over_ids(requirements, *_previous_ids(report_id, state.version))
         rtm = build_rtm(requirements)
         open_items = [oi.to_dict() for oi in req_set.open_items]
 
@@ -167,6 +178,7 @@ def generate_and_save_report(
                 "markdown_content": "\n\n".join(parts),
                 "sections": list(toc),
                 "requirements": requirements,
+                "issued_req_ids": sorted(issued),
                 "rtm": rtm,
                 "open_items": open_items,
                 "generated_at": req_set.generated_at,

@@ -4,22 +4,36 @@ The compiled records (``content['requirements']``) carry the full structured att
 editor edits markdown. This reconciles the two so verify, review and test-case generation always work on
 what the document currently says:
 
-* a requirement whose ``[SRS-...]`` id was deleted from the text is dropped;
-* a new ``#### [SRS-...]`` block becomes a fresh record;
+* a requirement whose ``[FR-...]``-style id was deleted from the text is dropped;
+* a new ``#### [FR-...]`` block becomes a fresh record. It reads its own rationale, verification method,
+  actors and Given/When/Then criteria from the block, and inherits traceability (graph nodes, meeting
+  rowids, thread, priority) from the requirement it was split from — the nearest earlier requirement on
+  the same meeting thread, else the one just before it in the same chapter (``derived_from``);
 * the records that remain keep their structured attributes, with their statement refreshed from the text.
 
-Ids are never reused: a new block with no usable id (or a duplicate one) gets the next free number for the
-domain, so traceability stays stable across edits.
+Ids are never reused. A new block keeps the id it was written with when that id is well-formed and unused
+(its prefix also sets the kind: NFR-… is a quality requirement); a block with no usable id, or a duplicate
+one, gets the next free number for its prefix (FR by default). Legacy reports (``SRS-<DOMAIN>-NNN`` ids)
+keep numbering in that scheme so one document never mixes the two.
 """
 
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple
 
-from app.services.report.identifiers import srs_id
+from app.services.report.identifiers import (
+    DEFAULT_PREFIX,
+    KIND_PREFIX,
+    PREFIX_KIND,
+    REQ_ID_PATTERN,
+    id_prefix,
+    kind_id,
+    srs_id,
+)
+from app.services.report.templates.base import _CRITICALITY, _VERIFICATION, LABELS
 
-_REQ_ID = re.compile(r"\[(SRS-[A-Z0-9]+-\d{3,})\]")
+_REQ_ID = re.compile(rf"\[({REQ_ID_PATTERN})\]")
 _ID_NUMBER = re.compile(r"-(\d+)$")
 _HIGHER_HEADING = re.compile(r"^#{1,3}\s")
 _BOLD = re.compile(r"\*\*")
@@ -28,23 +42,106 @@ _LEAD_IN = re.compile(r"^(the system|hệ thống)\s+(shall|must|phải|cần)\s
 _STORY = re.compile(r"^as\b", re.IGNORECASE)
 
 
-def _iter_requirement_blocks(markdown: str) -> Iterator[Tuple[str, str]]:
-    """Yield (heading-text, body) for every ``#### `` requirement block, in document order."""
+def _labels(key: str) -> str:
+    """Regex alternation of one rendered field label in every document language."""
+    return "|".join(re.escape(LABELS[lang][key]) for lang in LABELS)
+
+
+# The attribute lines the templates render (see templates/base.py), parsed back from an edited block.
+_FIELD = r"^\s*-\s*\*\*(?:{})(?::\*\*|\*\*:)\s*(.*)$"
+_RATIONALE_LINE = re.compile(_FIELD.format(_labels("rationale")), re.IGNORECASE | re.MULTILINE)
+_ACTORS_LINE = re.compile(_FIELD.format(_labels("actors")), re.IGNORECASE | re.MULTILINE)
+_KIND = re.compile(rf"\*\*(?:{_labels('kind')}):\*\*\s*([a-z]+)", re.IGNORECASE)
+_VERIFICATION_VALUE = re.compile(rf"\*\*(?:{_labels('verification')}):\*\*\s*([^·\n]+)", re.IGNORECASE)
+_THREAD = re.compile(rf"\*\*(?:{_labels('traceability')}):\*\*\s*(?:{_labels('thread')})\s+(T-\d+)", re.IGNORECASE)
+_GWT = re.compile(
+    rf"^\s*-\s*\*(?:{_labels('given')})\*\s*(.*?)\s*\*(?:{_labels('when')})\*\s*(.*?)\s*\*(?:{_labels('then')})\*\s*(.+)$",
+    re.IGNORECASE | re.MULTILINE,
+)
+# A rationale the agent marked as not backed by the sources does not count as one.
+_UNSUPPORTED = re.compile(r"^\W*(unsupported|không có căn cứ|chưa xác minh)", re.IGNORECASE)
+_VERIFICATION_BY_LABEL = {
+    label.lower(): method for table in _VERIFICATION.values() for method, label in table.items()
+}
+# Fields a split-off requirement takes from the requirement it came from.
+_INHERITED = ("thread_id", "graph_node_ids", "source_rowids", "priority", "status", "categories", "rationale",
+              "verification_method", "actors", "states_modes", "data_entities")
+
+
+def _iter_requirement_blocks(markdown: str) -> Iterator[Tuple[str, str, int]]:
+    """Yield (heading-text, body, chapter-number) for every ``#### `` requirement block, in document order."""
     heading: Optional[str] = None
     body: List[str] = []
+    chapter = 0
     for line in (markdown or "").splitlines():
         if line.startswith("#### "):
             if heading is not None:
-                yield heading, "\n".join(body)
+                yield heading, "\n".join(body), chapter
             heading, body = line[5:].strip(), []
         elif _HIGHER_HEADING.match(line):
             if heading is not None:
-                yield heading, "\n".join(body)
+                yield heading, "\n".join(body), chapter
             heading, body = None, []
+            chapter += 1
         elif heading is not None:
             body.append(line)
     if heading is not None:
-        yield heading, "\n".join(body)
+        yield heading, "\n".join(body), chapter
+
+
+def _block_fields(body: str) -> Dict[str, Any]:
+    """The structured attributes written in a requirement block, as far as they can be read back."""
+    fields: Dict[str, Any] = {}
+    m = _RATIONALE_LINE.search(body)
+    if m:
+        text = _BOLD.sub("", m.group(1)).strip()
+        if text and not _UNSUPPORTED.match(text.strip("*_ ")):
+            fields["rationale"] = text
+    m = _ACTORS_LINE.search(body)
+    if m:
+        fields["actors"] = [a.strip() for a in m.group(1).split(",") if a.strip()]
+    m = _KIND.search(body)
+    if m and m.group(1).lower() in KIND_PREFIX:
+        fields["kind"] = m.group(1).lower()
+    m = _VERIFICATION_VALUE.search(body)
+    if m and m.group(1).strip().lower() in _VERIFICATION_BY_LABEL:
+        fields["verification_method"] = _VERIFICATION_BY_LABEL[m.group(1).strip().lower()]
+    m = _THREAD.search(body)
+    if m:
+        fields["thread_id"] = m.group(1)
+    criteria = [
+        {"given": g.strip(), "when": w.strip(), "then": t.strip()}
+        for g, w, t in _GWT.findall(body)
+        if t.strip()
+    ]
+    if criteria:
+        fields["acceptance_criteria"] = criteria
+    return fields
+
+
+def _parent_of(out: List[Dict[str, Any]], chapters: List[int], chapter: int,
+               thread_id: Optional[str]) -> Optional[Dict[str, Any]]:
+    """The requirement a new block was most likely split from (see module docstring)."""
+    if thread_id:
+        for record in reversed(out):
+            if record.get("thread_id") == thread_id and record.get("canonical_id"):
+                return record
+    if out and chapters[-1] == chapter:
+        return out[-1]
+    return None
+
+
+def _derived_record(req_id: str, statement: str, kind: Optional[str], fields: Dict[str, Any],
+                    parent: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """A new block's record: its own written attributes, then the parent's traceability, then defaults."""
+    record = _new_record(req_id, statement, kind or fields.get("kind") or (parent or {}).get("kind") or "functional")
+    if parent:
+        for key in _INHERITED:
+            if parent.get(key):
+                record[key] = parent[key]
+        record["derived_from"] = parent.get("derived_from") or parent.get("req_id")
+    record.update({k: v for k, v in fields.items() if k != "kind"})
+    return record
 
 
 def _statement_from(body: str, heading_title: str) -> str:
@@ -60,9 +157,12 @@ def _statement_from(body: str, heading_title: str) -> str:
     return heading_title
 
 
-def _next_number(used: set) -> Iterator[int]:
+def _next_number(used: set, prefix: Optional[str] = None) -> Iterator[int]:
+    """Numbers after the highest one in use (only among ids with ``prefix`` when given)."""
     n = 0
     for rid in used:
+        if prefix is not None and id_prefix(rid) != prefix:
+            continue
         m = _ID_NUMBER.search(rid)
         if m:
             n = max(n, int(m.group(1)))
@@ -71,13 +171,13 @@ def _next_number(used: set) -> Iterator[int]:
         yield n
 
 
-def _new_record(req_id: str, statement: str) -> Dict[str, Any]:
+def _new_record(req_id: str, statement: str, kind: str = "functional") -> Dict[str, Any]:
     """A minimal record for a requirement the editor added by hand."""
     return {
         "req_id": req_id,
         "canonical_id": None,
         "statement": statement,
-        "kind": "functional",
+        "kind": kind,
         "priority": "unknown",
         "verification_method": "inspection",
         "rationale": "",
@@ -96,15 +196,24 @@ def _new_record(req_id: str, statement: str) -> Dict[str, Any]:
 
 
 def sync_requirements(
-    markdown: str, prior: List[Dict[str, Any]], domain: str
+    markdown: str, prior: List[Dict[str, Any]], domain: str, issued: Iterable[str] = ()
 ) -> List[Dict[str, Any]]:
-    """Reconcile the requirement records against the edited markdown (see module docstring)."""
+    """Reconcile the requirement records against the edited markdown (see module docstring).
+
+    ``issued`` holds every id the report ever gave out; fresh numbers start above all of them, so an id
+    deleted in an earlier version is never handed to a different requirement.
+    """
     prior_by_id = {str(r.get("req_id")): r for r in prior if r.get("req_id")}
     used = set(prior_by_id)
-    numbers = _next_number(used)
+    ever = used | set(issued)
+    legacy = any(rid.startswith("SRS-") for rid in used)
+    if legacy and not domain:  # older content has no stored domain; the ids carry it
+        domain = id_prefix(next(rid for rid in used if rid.startswith("SRS-")))[4:]
+    numbers = _next_number(ever)
     out: List[Dict[str, Any]] = []
+    chapters: List[int] = []
     seen: set = set()
-    for heading, body in _iter_requirement_blocks(markdown):
+    for heading, body, chapter in _iter_requirement_blocks(markdown):
         match = _REQ_ID.search(heading)
         title = _REQ_ID.sub("", heading).strip()
         statement = _statement_from(body, title)
@@ -115,12 +224,33 @@ def sync_requirements(
                 record["statement"] = statement
             seen.add(rid)
             out.append(record)
-        else:
-            new_id = srs_id(domain, next(numbers))
-            while new_id in used:
+            chapters.append(chapter)
+            continue
+        fields = _block_fields(body)
+        parent = _parent_of(out, chapters, chapter, fields.get("thread_id"))
+        if legacy:
+            written = rid if rid and rid.startswith("SRS-") else None
+            if written and written not in used:
+                new_id = written
+            else:
                 new_id = srs_id(domain, next(numbers))
-            used.add(new_id)
-            out.append(_new_record(new_id, statement))
+                while new_id in ever:
+                    new_id = srs_id(domain, next(numbers))
+            kind = None
+        else:
+            written = rid if rid and id_prefix(rid) in PREFIX_KIND else None
+            kind = PREFIX_KIND[id_prefix(written)] if written else (
+                fields.get("kind") or (parent or {}).get("kind") or PREFIX_KIND[DEFAULT_PREFIX])
+            if written and written not in used:
+                new_id = written
+            else:
+                prefix = KIND_PREFIX.get(kind, DEFAULT_PREFIX)
+                new_id = kind_id(prefix, next(_next_number(used | ever, prefix)))
+        used.add(new_id)
+        ever.add(new_id)
+        seen.add(new_id)
+        out.append(_derived_record(new_id, statement, kind, fields, parent))
+        chapters.append(chapter)
     return out
 
 
@@ -132,5 +262,158 @@ def current_requirements(content: Dict[str, Any], domain: str) -> List[Dict[str,
     """
     requirements = content.get("requirements") or []
     if content.get("source") == "edited" and content.get("markdown_content"):
-        return sync_requirements(content["markdown_content"], requirements, domain)
+        return sync_requirements(content["markdown_content"], requirements, domain,
+                                 content.get("issued_req_ids") or ())
     return requirements
+
+
+# Attributes a writer sometimes splits off into a ``####`` block of their own ("Rationale for X", "Constraint: X").
+_ATTRIBUTE_KEYS = ("rationale", "actors", "acceptance", "constraint")
+_ATTRIBUTE_HEADING = [
+    (key, lang, re.compile(rf"^{re.escape(LABELS[lang][key].rstrip('s'))}s?\b\W*(?:(?:for|of|cho|của)\b)?\s*(.*)$",
+                           re.IGNORECASE))
+    for lang in LABELS for key in _ATTRIBUTE_KEYS
+]
+# Lines a folded block repeats from its parent and that carry no value of their own.
+_BOILERPLATE = re.compile(rf"^\s*-\s*\*\*(?:{_labels('priority')}|{_labels('traceability')}|{_labels('acceptance')})",
+                          re.IGNORECASE)
+_UNSUPPORTED_TAG = re.compile(r"\s*\*?\((?:unsupported|không có căn cứ|chưa xác minh)\)\*?", re.IGNORECASE)
+
+
+def _overlap(subject: str, parent: str) -> float:
+    """Share of the subject's words that also occur in the parent text."""
+    words = set(re.findall(r"\w{3,}", _UNSUPPORTED_TAG.sub("", subject).lower()))
+    return len(words & set(re.findall(r"\w{3,}", parent.lower()))) / len(words) if words else 0.0
+
+
+def _attribute_of(heading: str, parent_text: str) -> Optional[Tuple[str, str]]:
+    """(attribute key, language) when a heading names an attribute *of the parent requirement*.
+
+    The rest of the heading must be about the parent ("Rationale for <parent topic>"), so a genuine
+    requirement that merely starts with such a word ("Interface to ...", "Constraint on data residency")
+    is never folded.
+    """
+    title = _REQ_ID.sub("", heading).strip()
+    for key, lang, pattern in _ATTRIBUTE_HEADING:
+        m = pattern.match(title)
+        if m and _overlap(m.group(1), parent_text) >= 0.6:
+            return key, lang
+    return None
+
+
+def _attribute_lines(key: str, lang: str, body: List[str]) -> List[str]:
+    """The folded block's values, written as attribute lines of the parent."""
+    lb = LABELS[lang]
+    values = [ln.strip() for ln in body if ln.strip() and not _BOILERPLATE.match(ln)]
+    if key == "acceptance":
+        return [f"  - {v.lstrip('- ').strip()}" for v in values]
+    values = [v.lstrip("- ").strip() for v in values]
+    return [f"- **{lb[key]}:** {v}" for v in values]
+
+
+def _value_key(line: str) -> str:
+    """A line's value for duplicate checks: without its label, list marker, unsupported tag and end punctuation."""
+    value = re.sub(r"^\s*-\s*(?:\*\*[^*]+\*\*\s*)?", "", line)
+    value = _UNSUPPORTED_TAG.sub("", _BOLD.sub("", value))
+    return _LEAD_IN.sub("", value.strip()).strip(" .").lower()
+
+
+def fold_attribute_blocks(markdown: str) -> str:
+    """Merge ``####`` blocks that are really an attribute of the requirement above them back into it.
+
+    A block like ``#### [FR-075] Acceptance criteria for <parent topic>`` becomes acceptance lines of the
+    requirement it describes, so that requirement is testable again and the split-off block no longer
+    counts as a requirement (or a duplicate) of its own. Works on the template labels in every document
+    language; anything that is not clearly about the requirement above is left untouched.
+    """
+    lines = (markdown or "").split("\n")
+    blocks: List[List[int]] = []  # [heading line, end line (exclusive), chapter]
+    chapter = 0
+    for i, line in enumerate(lines):
+        if line.startswith("#### ") or _HIGHER_HEADING.match(line):
+            if blocks and blocks[-1][1] == -1:
+                blocks[-1][1] = i
+            if line.startswith("#### "):
+                blocks.append([i, -1, chapter])
+            else:
+                chapter += 1
+    if blocks and blocks[-1][1] == -1:
+        blocks[-1][1] = len(lines)
+
+    additions: Dict[int, List[str]] = {}  # parent block index -> lines to add
+    acceptance_header: Dict[int, str] = {}
+    folded: set = set()
+    parent: Optional[int] = None
+    for idx, (start, end, chap) in enumerate(blocks):
+        if parent is not None and blocks[parent][2] == chap:
+            p_start, p_end, _ = blocks[parent]
+            found = _attribute_of(lines[start][5:], "\n".join(lines[p_start:p_end]))
+            if found:
+                key, lang = found
+                new = _attribute_lines(key, lang, lines[start + 1:end])
+                known = {_value_key(ln) for ln in lines[p_start + 1:p_end] + additions.get(parent, [])}
+                new = [ln for ln in new if _value_key(ln) not in known]
+                if key == "acceptance" and new:
+                    acceptance_header.setdefault(parent, f"- **{LABELS[lang]['acceptance']}:**")
+                additions.setdefault(parent, []).extend(new)
+                folded.add(idx)
+                continue
+        parent = idx
+
+    if not folded:
+        return markdown
+    rebuilt: Dict[int, List[str]] = {}
+    for idx, extra in additions.items():
+        start, end, _ = blocks[idx]
+        core = lines[start:end]
+        tail: List[str] = []
+        while core and not core[-1].strip():
+            tail.insert(0, core.pop())
+        attrs = [ln for ln in extra if not ln.startswith("  ")]
+        criteria = [ln for ln in extra if ln.startswith("  ")]
+        if criteria and not any(re.search(rf"\*\*(?:{_labels('acceptance')})", ln, re.IGNORECASE) for ln in core):
+            criteria.insert(0, acceptance_header[idx])
+        trace = next((k for k, ln in enumerate(core)
+                      if re.match(rf"^\s*-\s*\*\*(?:{_labels('traceability')})", ln, re.IGNORECASE)), len(core))
+        acc = next((k for k, ln in enumerate(core)
+                    if re.match(rf"^\s*-\s*\*\*(?:{_labels('acceptance')})", ln, re.IGNORECASE)), trace)
+        core[trace:trace] = criteria  # criteria close the acceptance list, which sits just before traceability
+        core[acc:acc] = attrs
+        rebuilt[idx] = core + tail
+
+    starts = {block[0]: idx for idx, block in enumerate(blocks)}
+    out: List[str] = []
+    i = 0
+    while i < len(lines):
+        idx = starts.get(i)
+        if idx in folded:
+            i = blocks[idx][1]
+        elif idx in rebuilt:
+            out.extend(rebuilt[idx])
+            i = blocks[idx][1]
+        else:
+            out.append(lines[i])
+            i += 1
+    return "\n".join(out)
+
+
+def stamp_requirement_ids(
+    markdown: str, prior: List[Dict[str, Any]], domain: str, issued: Iterable[str] = ()
+) -> Tuple[str, List[Dict[str, Any]]]:
+    """Write each block's synced id into its ``####`` heading, so an id given to a hand-added
+    requirement stays with it in later versions instead of being re-derived from its position."""
+    markdown = fold_attribute_blocks(markdown)
+    records = sync_requirements(markdown, prior, domain, issued)
+    ids = iter(r["req_id"] for r in records)  # one record per ``#### `` heading, in document order
+    lines = (markdown or "").split("\n")
+    for i, line in enumerate(lines):
+        if not line.startswith("#### "):
+            continue
+        req_id = next(ids)
+        heading = line[5:].strip()
+        match = _REQ_ID.search(heading)
+        if match and match.group(1) == req_id:
+            continue
+        title = _REQ_ID.sub("", heading).strip()
+        lines[i] = f"#### [{req_id}] {title}".rstrip()
+    return "\n".join(lines), records

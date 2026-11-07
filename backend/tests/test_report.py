@@ -44,12 +44,12 @@ def _req_set() -> RequirementSet:
     return rs
 
 
-def test_assign_srs_ids_numbers_in_order_and_builds_rtm():
-    reqs = assign_srs_ids(_req_set(), "COURTB")
-    assert [r["req_id"] for r in reqs] == ["SRS-COURTB-001", "SRS-COURTB-002"]
+def test_assign_srs_ids_numbers_each_kind_separately_and_builds_rtm():
+    reqs = assign_srs_ids(_req_set())
+    assert [r["req_id"] for r in reqs] == ["FR-001", "NFR-001"]
     assert reqs[0]["graph_node_ids"] == ["n1"] and reqs[0]["canonical_id"] == "REQ-1.1"
     rtm = build_rtm(reqs)
-    assert rtm[0] == {"req_id": "SRS-COURTB-001", "thread_id": "T-1", "graph_node_ids": ["n1"],
+    assert rtm[0] == {"req_id": "FR-001", "thread_id": "T-1", "graph_node_ids": ["n1"],
                       "source_rowids": [10], "diagram_ids": []}
 
 
@@ -57,7 +57,7 @@ def test_assign_srs_ids_numbers_in_order_and_builds_rtm():
 
 def _ctx() -> RenderContext:
     rs = _req_set()
-    reqs = assign_srs_ids(rs, "COURTB")
+    reqs = assign_srs_ids(rs)
     return RenderContext(project_name="Court Booking", domain="COURTB", standard="nasa",
                          project=rs.project.to_dict(), requirements=reqs, rtm=build_rtm(reqs),
                          open_items=[oi.to_dict() for oi in rs.open_items], llm=None)
@@ -69,8 +69,8 @@ def test_every_template_renders_each_section_with_req_ids(standard):
     ctx = _ctx()
     template = get_template(standard)
     rendered = "\n".join(section.render(ctx) for section in template.sections())
-    assert "[SRS-COURTB-001]" in rendered
-    assert "SRS-COURTB-002" in rendered
+    assert "[FR-001]" in rendered
+    assert "NFR-001" in rendered
     # Traceability + open items reach the document.
     assert "payment gateway not decided" in rendered
 
@@ -132,7 +132,7 @@ def test_empty_subsection_has_no_heading():
 
 def test_requirement_block_is_lean():
     from app.services.report.templates.base import render_requirement
-    reqs = assign_srs_ids(_req_set(), "COURTB")
+    reqs = assign_srs_ids(_req_set())
     block = render_requirement(reqs[0], lang="en")  # a must-have requirement with rationale + acceptance
     assert "Rationale" in block and "Acceptance criteria" in block
     assert "Critical (Must)" in block  # the must-have tag is kept
@@ -143,7 +143,7 @@ def test_requirement_block_is_lean():
 def test_states_and_criticality_subsections_are_derived():
     from app.services.report.templates.base import criticality_md, states_modes_md
     rs = _req_set()
-    reqs = assign_srs_ids(rs, "COURTB")
+    reqs = assign_srs_ids(rs)
     reqs[0]["states_modes"] = ["Nominal", "Degraded"]
     ctx = RenderContext(project_name="Court Booking", domain="COURTB", standard="nasa",
                         project=rs.project.to_dict(), requirements=reqs, rtm=build_rtm(reqs),
@@ -151,7 +151,7 @@ def test_states_and_criticality_subsections_are_derived():
     assert "Nominal" in states_modes_md(ctx) and "Degraded" in states_modes_md(ctx)
     # Criticality groups the two requirements by their must/should priority.
     crit = criticality_md(ctx)
-    assert "[SRS-COURTB-001]" in crit and "[SRS-COURTB-002]" in crit
+    assert "[FR-001]" in crit and "[NFR-001]" in crit
 
 
 # ---- Requirements sync + verify (S4-02) ----
@@ -175,7 +175,110 @@ def test_sync_drops_deleted_keeps_attrs_and_adds_new():
     assert kept["kind"] == "quality" and kept["graph_node_ids"] == ["n1"]  # structured attrs carried over
     assert kept["statement"] == "do the new thing."  # statement refreshed, lead-in + bold stripped
     added = [r for r in out if r["req_id"] not in ("SRS-X-001", "SRS-X-002")]
-    assert len(added) == 1 and added[0]["req_id"] == "SRS-X-003"  # fresh next id, never reused
+    assert len(added) == 1 and added[0]["req_id"] == "SRS-X-003"  # legacy report: fresh legacy id, never reused
+
+
+def test_sync_kind_ids_keep_written_ids_and_number_per_prefix():
+    from app.services.report.requirements_sync import sync_requirements
+    prior = [
+        {"req_id": "FR-001", "statement": "book a court", "kind": "functional"},
+        {"req_id": "FR-002", "statement": "removed later", "kind": "functional"},
+        {"req_id": "NFR-001", "statement": "respond fast", "kind": "quality"},
+    ]
+    md = (
+        "#### [FR-001] book\nThe system SHALL book a court.\n"
+        "#### [NFR-004] split off by the agent\nThe system SHALL answer within 2 s.\n"
+        "#### [FR-001] pasted twice\nThe system SHALL send a receipt.\n"
+        "#### no id\nThe system SHALL log every booking.\n"
+    )
+    out = sync_requirements(md, prior, "X")
+    assert [r["req_id"] for r in out] == ["FR-001", "NFR-004", "FR-003", "FR-004"]
+    assert out[1]["kind"] == "quality"  # a written, unused id is kept and its prefix sets the kind
+    assert out[2]["kind"] == "functional"  # the duplicate gets the next FR number; FR-002 is never reused
+
+
+def test_stamped_ids_stay_with_hand_added_requirements():
+    from app.services.report.requirements_sync import stamp_requirement_ids
+    prior = [{"req_id": "FR-001", "statement": "book a court", "kind": "functional"}]
+    blk = lambda head, text: f"#### {head}\nThe system SHALL {text}.\n"
+    v2, _ = stamp_requirement_ids(blk("[FR-001] book", "book a court") + blk("New A", "send a receipt"), prior, "X")
+    assert "#### [FR-002] New A" in v2
+
+    # Another hand-added block above it no longer shifts New A's id.
+    v3, records = stamp_requirement_ids(blk("New Z", "log bookings") + v2, prior, "X", ["FR-002"])
+    assert [r["req_id"] for r in records] == ["FR-003", "FR-001", "FR-002"]
+    assert v3.splitlines()[0] == "#### [FR-003] New Z"
+
+
+def test_sync_never_reuses_an_issued_id_that_was_deleted():
+    from app.services.report.requirements_sync import sync_requirements
+    prior = [{"req_id": "FR-001", "statement": "book a court", "kind": "functional"}]
+    md = "#### [FR-001] book\nThe system SHALL book.\n#### fresh\nThe system SHALL log.\n"
+    assert [r["req_id"] for r in sync_requirements(md, prior, "X", ["FR-001", "FR-002"])] == ["FR-001", "FR-003"]
+
+
+def test_recompile_keeps_ids_of_the_same_meeting_items():
+    from app.services.report.identifiers import carry_over_ids
+    previous = [
+        {"req_id": "FR-001", "canonical_id": "REQ-1.1"},
+        {"req_id": "FR-002", "canonical_id": "REQ-2.1"},
+        {"req_id": "FR-004", "canonical_id": None},  # hand-added in an edited version
+    ]
+    fresh = [
+        {"req_id": "FR-001", "canonical_id": "REQ-2.1"},
+        {"req_id": "FR-002", "canonical_id": "REQ-9.1"},
+        {"req_id": "NFR-001", "canonical_id": "REQ-1.1"},
+    ]
+    issued = carry_over_ids(fresh, previous, ["FR-003"])
+    assert [r["req_id"] for r in fresh] == ["FR-002", "FR-005", "FR-001"]
+    assert issued == {"FR-001", "FR-002", "FR-003", "FR-004", "FR-005"}
+
+
+def test_first_compile_keeps_plain_numbering():
+    from app.services.report.identifiers import carry_over_ids
+    fresh = [{"req_id": "FR-001", "canonical_id": "REQ-1.1"}]
+    assert carry_over_ids(fresh, [], []) == {"FR-001"} and fresh[0]["req_id"] == "FR-001"
+
+
+def test_sync_split_block_inherits_traceability_and_reads_its_own_fields():
+    from app.services.report.requirements_sync import sync_requirements
+    from app.services.report.verify import _requirement_findings
+    prior = [
+        {"req_id": "FR-001", "canonical_id": "REQ-3.1", "statement": "notify staff and gate visibility",
+         "kind": "functional", "thread_id": "T-3", "graph_node_ids": ["n7"], "source_rowids": [42],
+         "priority": "should", "rationale": "venues control skill claims", "verification_method": "test",
+         "acceptance_criteria": [{"given": "a", "when": "b", "then": "c"}]},
+        {"req_id": "NFR-001", "canonical_id": "REQ-9.1", "statement": "answer fast", "kind": "quality",
+         "thread_id": "T-9", "graph_node_ids": ["n9"], "source_rowids": [90]},
+    ]
+    md = (
+        "## 3. Requirements\n"
+        "#### [FR-001] notify staff\nThe system **SHALL** notify venue staff.\n"
+        "#### [NFR-001] answer fast\nThe system **SHALL** answer within 2 s.\n"
+        "#### [FR-002] game visibility\nThe game **SHALL** be visible only after approval.\n"
+        "- **Rationale:** *Unsupported* – not confirmed by source data.\n"
+        "- **Priority:** Major (Should) · **Verification:** Demonstration · **Kind:** functional\n"
+        "- **Actors:** Player, System\n"
+        "- **Acceptance criteria:**\n"
+        "  - *Given* an approved level *When* the game is listed *Then* players can see it\n"
+        "- **Traceability:** thread T-3 · 1 graph node(s)\n"
+        "## 4. Appendix\n"
+        "#### [FR-003] orphan\nThe system **SHALL** export a log.\n"
+    )
+    out = {r["req_id"]: r for r in sync_requirements(md, prior, "X")}
+    split = out["FR-002"]
+    # Same thread as FR-001, so it is FR-001's child even though NFR-001 sits in between.
+    assert split["derived_from"] == "FR-001"
+    assert split["graph_node_ids"] == ["n7"] and split["source_rowids"] == [42] and split["thread_id"] == "T-3"
+    assert split["priority"] == "should"
+    assert split["rationale"] == "venues control skill claims"  # an "Unsupported" rationale falls back
+    assert split["verification_method"] == "demonstration" and split["actors"] == ["Player", "System"]
+    assert split["acceptance_criteria"] == [
+        {"given": "an approved level", "when": "the game is listed", "then": "players can see it"}]
+    assert not [f for f in _requirement_findings([split]) if f["severity"] == "error"]
+    # A new block alone in another chapter has nothing to inherit and still needs its own evidence.
+    orphan = out["FR-003"]
+    assert "derived_from" not in orphan and orphan["graph_node_ids"] == []
 
 
 def test_verify_checklist_flags_requirement_defects():
@@ -270,7 +373,8 @@ def test_review_approval_gate(report_dirs):
     with _pytest.raises(ReviewError):  # requirement not approved yet
         approve(rid, 1)
 
-    set_requirement_review(rid, "SRS-CLEAN-001", "approved", 1, comment="looks good")
+    reviewed = set_requirement_review(rid, "SRS-CLEAN-001", "approved", 1, comment="looks good")
+    assert reviewed["review_status"] == "in_review" and reviewed["submitted_at"]  # first review submits the draft
     out = approve(rid, 1)
     assert out["review_status"] == "approved" and out["approved_version"] == 1
 
@@ -496,9 +600,9 @@ def test_generate_and_save_report_streams_document(report_dirs, monkeypatch):
 
     content = gen.generate_and_save_report(state.report_id, llm_client=_NoProseLLM())
 
-    assert "[SRS-COURTB-001]" in content["markdown_content"]
+    assert "[FR-001]" in content["markdown_content"]
     assert content["domain"] == "COURTB"
-    assert [r["req_id"] for r in content["requirements"]] == ["SRS-COURTB-001", "SRS-COURTB-002"]
+    assert [r["req_id"] for r in content["requirements"]] == ["FR-001", "NFR-001"]
     assert len(content["rtm"]) == 2 and content["sections"][0]["level"] == 1
     assert ReportManager.get_state(state.report_id).status is ReportStatus.COMPLETED
 
@@ -1128,3 +1232,62 @@ def test_vietnamese_labels_in_rendered_requirement():
     # Lean block: the Vietnamese rationale label and the must-have tag render in Vietnamese.
     assert "Lý do" in md and "Bắt buộc" in md
     assert "Rationale" not in md and "Critical" not in md
+
+
+def test_quoted_text_is_not_split_into_clauses():
+    from app.services.report.verify import _is_compound
+    assert not _is_compound('The reminder wording must be exactly: "Your deposit restriction begins tomorrow. '
+                            'Please pay the full amount for any bookings."')
+    assert not _is_compound("show “Booking saved. You must pay within 24 h.” after booking")
+    assert _is_compound('show "Saved." and the system must email the receipt; it shall also log it')
+
+
+def test_split_off_attribute_blocks_fold_back_into_their_requirement():
+    from app.services.report.requirements_sync import fold_attribute_blocks, sync_requirements
+    md = (
+        "## 3. Requirements\n\n"
+        "#### [FR-010] Lock the account after failed logins\n"
+        "The system shall lock the account after five failed logins.\n"
+        "- **Priority:** Critical (Must) · **Verification:** Test · **Kind:** functional\n"
+        "- **Traceability:** thread T-2\n\n"
+        "#### [FR-011] Rationale for locking the account\n"
+        "Stops password guessing.\n\n"
+        "#### [FR-012] Acceptance criteria for account lock\n"
+        "*Given* four failed logins *When* a fifth fails *Then* the account is locked.\n\n"
+        "#### [FR-013] Constraint: lock the account after failed logins\n"
+        "The system shall lock the account after five failed logins.\n\n"
+        "#### [FR-014] Send a weekly digest email\n"
+        "The system shall send a weekly digest email.\n"
+    )
+    out = fold_attribute_blocks(md)
+    records = sync_requirements(out, [], "X")
+    assert [r["req_id"] for r in records] == ["FR-010", "FR-014"]
+    lock = records[0]
+    assert lock["rationale"] == "Stops password guessing."
+    assert lock["acceptance_criteria"][0]["then"] == "the account is locked."
+    assert out.count("lock the account after five failed logins") == 1  # restated constraint is dropped
+    assert out.index("**Acceptance criteria:**") < out.index("**Traceability:**")
+
+
+def test_folding_reads_vietnamese_labels():
+    from app.services.report.requirements_sync import fold_attribute_blocks, sync_requirements
+    md = (
+        "#### [FR-001] Gửi email xác nhận đặt sân\n"
+        "Hệ thống phải gửi email xác nhận đặt sân.\n\n"
+        "#### [FR-002] Tiêu chí chấp nhận cho email xác nhận đặt sân\n"
+        "- *Khi* đặt sân thành công *Lúc* thanh toán xong *Thì* email được gửi.\n"
+    )
+    records = sync_requirements(fold_attribute_blocks(md), [], "X")
+    assert [r["req_id"] for r in records] == ["FR-001"]
+    assert records[0]["acceptance_criteria"][0]["then"] == "email được gửi."
+
+
+def test_genuine_requirements_that_start_with_an_attribute_word_stay():
+    from app.services.report.requirements_sync import fold_attribute_blocks
+    md = (
+        "#### [FR-001] Book a court\nThe system shall let a player book a court.\n\n"
+        "#### [CON-001] Constraint: customer data stays in the EU\nAll customer data shall be stored in the EU.\n\n"
+        "## 4. Other\n\n"
+        "#### [FR-002] Rationale for booking a court\nA block in another chapter is not folded.\n"
+    )
+    assert fold_attribute_blocks(md) == md
