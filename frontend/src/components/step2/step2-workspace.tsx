@@ -188,7 +188,8 @@ export function Step2Workspace({
         appendLog("success", t("step2.log.ready"));
         return;
       }
-      await sleep(1300);
+      // Back off while the tab is hidden so a backgrounded setup screen stops hammering the API.
+      await sleep(typeof document !== "undefined" && document.hidden ? 5000 : 1300);
     }
   }, [appendLog, t]);
 
