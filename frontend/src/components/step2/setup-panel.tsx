@@ -74,12 +74,7 @@ export function SetupPanel({
   const [selected, setSelected] = useState<AgentProfile | null>(null);
 
   const isReady = phase === "ready";
-  const topics = draft
-    ? draft.hotTopics
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean)
-    : [];
+  const topics = draft ? draft.hotTopics.filter((s) => s.trim()) : [];
 
   // Per-step status for the numbered step cards (mirrors the knowledge base pipeline).
   const profilesDone =

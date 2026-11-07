@@ -140,7 +140,7 @@ export function Step2Workspace({
     setDraft({
       maxRounds: config.round_config?.max_rounds ?? 10,
       narrative: config.event_config?.narrative_direction ?? "",
-      hotTopics: (config.event_config?.hot_topics ?? []).join(", "),
+      hotTopics: config.event_config?.hot_topics ?? [],
       posts: (config.event_config?.initial_posts ?? []).map((p) => ({
         post_id: p.post_id,
         content: p.content,
@@ -236,10 +236,7 @@ export function Step2Workspace({
 
   const saveDraft = useCallback(async () => {
     if (!simId || !draft) return null;
-    const topics = draft.hotTopics
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
+    const topics = draft.hotTopics.map((s) => s.trim()).filter(Boolean);
     const updated = await updateConfig(simId, {
       round_config: { max_rounds: draft.maxRounds },
       event_config: {

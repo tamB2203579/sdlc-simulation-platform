@@ -19,7 +19,8 @@ export interface DraftPost {
 export interface Draft {
   maxRounds: number;
   narrative: string;
-  hotTopics: string;
+  // Kept as a list: a topic may itself contain commas.
+  hotTopics: string[];
   posts: DraftPost[];
 }
 
