@@ -354,3 +354,58 @@ export function getVerification(reportId: string): Promise<Verification | null> 
     (body) => body.data ?? null,
   );
 }
+
+// --- Acceptance test cases (step 5) ---------------------------------------
+
+export type TestCaseMethod = "test" | "demonstration" | "inspection" | "analysis";
+
+export interface TestCase {
+  case_id: string;
+  req_id: string;
+  method: TestCaseMethod | string;
+  preconditions: string;
+  test_data: string;
+  steps: string;
+  expected_result: string;
+  source: "generated" | "edited" | string;
+  updated_at?: string;
+}
+
+/** Acceptance test suite of the current version: every case, plus the case ids per requirement. */
+export interface TestSuite {
+  version: number;
+  total: number;
+  cases: TestCase[];
+  by_requirement: Record<string, string[]>;
+}
+
+export function generateTestCases(reportId: string): Promise<{ task_id: string; version: number }> {
+  return apiData(`/api/report/${reportId}/test-cases/generate`, { method: "POST" });
+}
+
+export function testCaseStatus(reportId: string, taskId: string): Promise<DiagramTask> {
+  return apiData<DiagramTask>(`/api/report/${reportId}/test-cases/generate/status`, {
+    method: "POST",
+    json: { task_id: taskId },
+  });
+}
+
+/** Stored acceptance test suite of the current version, or null when never generated. */
+export function getTestCases(reportId: string): Promise<TestSuite | null> {
+  return apiFetch<{ data?: TestSuite | null }>(`/api/report/${reportId}/test-cases`).then(
+    (body) => body.data ?? null,
+  );
+}
+
+/** Edit one generated test case; `baseVersion` stale → 409 with `current_version`. */
+export function updateTestCase(
+  reportId: string,
+  caseId: string,
+  patch: Partial<Pick<TestCase, "method" | "preconditions" | "test_data" | "steps" | "expected_result">>,
+  baseVersion: number,
+): Promise<TestSuite> {
+  return apiData<TestSuite>(`/api/report/${reportId}/test-cases/${caseId}`, {
+    method: "PUT",
+    json: { ...patch, base_version: baseVersion },
+  });
+}
