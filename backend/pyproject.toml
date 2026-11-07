@@ -23,6 +23,7 @@ dependencies = [
     "markdown>=3.11.2",
     "playwright>=1.64.1",
     "nh3>=0.3.7",
+    "flasgger>=0.9.7.1",
 ]
 
 [tool.pytest.ini_options]
