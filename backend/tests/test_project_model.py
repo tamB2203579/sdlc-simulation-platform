@@ -82,3 +82,12 @@ def test_saved_graph_reads_back_and_is_none_before_saving():
     ProjectManager.save_graph(project.project_id, graph)
 
     assert ProjectManager.get_graph(project.project_id) == graph
+
+
+def test_project_name_from_prefers_candidate_then_file_name():
+    from app.models.project_model import project_name_from
+
+    assert project_name_from("Badminton Court Booking Platform for Clubs") == "Badminton Court Booking Platform"
+    assert project_name_from("Unnamed Project", ["badminton-court-booking.md"]) == "Badminton Court Booking"
+    assert project_name_from("", ["/x/HR_leave_portal.v2.pdf"]) == "HR Leave Portal V2"
+    assert project_name_from(None, []) == "Unnamed Project"

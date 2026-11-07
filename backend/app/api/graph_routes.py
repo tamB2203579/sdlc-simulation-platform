@@ -10,7 +10,7 @@ from flask import Blueprint, jsonify, request
 from zep_cloud import NotFoundError
 
 from app.config import Config
-from app.models.project_model import ProjectManager, ProjectStatus
+from app.models.project_model import DEFAULT_PROJECT_NAME, ProjectManager, ProjectStatus, project_name_from
 from app.models.simulation_model import SimulationManager, SimulationStatus
 from app.services.document_parser import parse_document
 from app.services.document_parser.errors import CorruptedFileError, DocumentParserError, EmptyDocumentError
@@ -144,7 +144,7 @@ def generate_ontology():
         logger.info("=== Ontology generation started ===")
 
         simulation_requirement = (request.form.get("simulation_requirement", "") or "").strip()
-        project_name = request.form.get("project_name", "Unnamed Project")
+        project_name = (request.form.get("project_name") or "").strip()
         additional_context = request.form.get("additional_context", "")
 
         if not simulation_requirement:
@@ -161,7 +161,7 @@ def generate_ontology():
             }), 400
 
         # Create the project and record the simulation brief.
-        project = ProjectManager.create_project(name=project_name)
+        project = ProjectManager.create_project(name=project_name or DEFAULT_PROJECT_NAME)
         project.simulation_requirement = simulation_requirement
         logger.info("Created project: %s", project.project_id)
 
@@ -230,6 +230,10 @@ def generate_ontology():
             "edge_types": ontology.get("edge_types", []),
         }
         project.analysis_summary = ontology.get("analysis_summary", "")
+        # A name the user typed wins; otherwise the one the model read from the documents.
+        project.name = project_name_from(
+            project_name or ontology.get("project_name"), [f["filename"] for f in project.files]
+        )
         project.status = ProjectStatus.ONTOLOGY_GENERATED
         ProjectManager.save_project(project)
         logger.info("=== Ontology generation complete === project: %s", project.project_id)

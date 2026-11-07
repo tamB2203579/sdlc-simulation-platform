@@ -122,7 +122,8 @@ Please output JSON format containing the following structure:
             "attributes": []
         }
     ],
-    "analysis_summary": "Brief analytical summary of the requirements and ontology design"
+    "analysis_summary": "Brief analytical summary of the requirements and ontology design",
+    "project_name": "Name of the product or project being specified, 3-4 words in Title Case, in the documents' language (e.g. \"Badminton Court Booking\")"
 }
 ```
 
@@ -277,6 +278,8 @@ class OntologyGenerator:
             raw_edges = []
         if not isinstance(result.get("analysis_summary"), str):
             result["analysis_summary"] = ""
+        name = result.get("project_name")
+        result["project_name"] = name.strip() if isinstance(name, str) else ""
 
         entity_name_map: Dict[str, str] = {}
         processed_entities: List[Dict[str, Any]] = []

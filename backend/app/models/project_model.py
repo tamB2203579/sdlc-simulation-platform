@@ -16,6 +16,21 @@ from app.utils.logger import get_logger
 logger = get_logger(__name__)
 
 PROJECT_ID_REGEX = re.compile(r"proj_[0-9a-f]{12}")
+DEFAULT_PROJECT_NAME = "Unnamed Project"
+MAX_NAME_WORDS = 4
+
+
+def project_name_from(candidate: Optional[str], filenames: List[str] = ()) -> str:
+    """A short display name: the candidate cut to four words, else the first upload's file name, else the default."""
+    words = re.sub(r"[^\w\s&'-]", " ", candidate or "").split()
+    if words and " ".join(words).lower() != DEFAULT_PROJECT_NAME.lower():
+        return " ".join(words[:MAX_NAME_WORDS])
+    for filename in filenames:
+        stem = os.path.splitext(os.path.basename(filename or ""))[0]
+        words = re.sub(r"[\W_]+", " ", stem).split()
+        if words:
+            return " ".join(w if w.isupper() else w.capitalize() for w in words[:MAX_NAME_WORDS])
+    return DEFAULT_PROJECT_NAME
 
 
 class ProjectStatus(str, Enum):
@@ -96,7 +111,10 @@ class Project:
 
         return cls(
             project_id=data["project_id"],
-            name=data.get("name", "Unnamed Project"),
+            # Projects saved before names were derived get one from their uploads.
+            name=project_name_from(
+                data.get("name"), [f.get("filename", "") for f in data.get("files") or [] if isinstance(f, dict)]
+            ),
             status=status,
             created_at=data.get("created_at", ""),
             updated_at=data.get("updated_at", ""),
@@ -167,7 +185,7 @@ class ProjectManager:
         return os.path.join(cls._get_project_dir(project_id), "graph.json")
 
     @classmethod
-    def create_project(cls, name: str = "Unnamed Project") -> Project:
+    def create_project(cls, name: str = DEFAULT_PROJECT_NAME) -> Project:
         """Create and persist a new project directory structure."""
         cls._ensure_projects_dir()
 
