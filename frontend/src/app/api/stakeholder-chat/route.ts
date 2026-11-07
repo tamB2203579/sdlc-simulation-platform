@@ -14,7 +14,7 @@ import { BackendError, callBackend } from "@/lib/agent/backend";
 import { AGENT_LIMITS } from "@/lib/agent/config";
 import { chatRequestSchema } from "@/lib/agent/context";
 import { AgentConfigError, agentModel } from "@/lib/agent/model";
-import { stakeholderPrompt, type StakeholderPersona } from "@/lib/agent/prompts/stakeholder-agent";
+import { replyLanguage, stakeholderPrompt, type StakeholderPersona } from "@/lib/agent/prompts/stakeholder-agent";
 import { quickSearchTool } from "@/lib/agent/tools/knowledge-graph";
 import { requirementsTool } from "@/lib/agent/tools/requirements";
 import { transcriptTool } from "@/lib/agent/tools/transcript";
@@ -67,9 +67,12 @@ export async function POST(request: Request): Promise<Response> {
   if (!persona) return errorResponse(`Stakeholder ${agentId} is not part of this simulation`, 404);
 
   try {
+    // Answer in the language of the reviewer's latest message, not the interface language.
+    const last = [...(messages as UIMessage[])].reverse().find((m) => m.role === "user");
+    const lastText = (last?.parts ?? []).map((p) => (p.type === "text" ? p.text : "")).join(" ");
     const result = streamText({
       model: agentModel(),
-      system: stakeholderPrompt(persona, context.lang, focus),
+      system: stakeholderPrompt(persona, replyLanguage(lastText, context.lang), focus),
       messages: await convertToModelMessages(messages as UIMessage[]),
       tools: {
         lookup_meeting_transcript: transcriptTool(context),
