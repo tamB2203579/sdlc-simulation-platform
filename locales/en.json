@@ -275,7 +275,14 @@
    "started": "Simulation started."
   },
   "eyebrow": "Environment Setup",
-  "graphHint": "Prior Knowledge Graph is loading..."
+  "graphHint": "Prior Knowledge Graph is loading...",
+  "adaptive": {
+   "title": "Adaptive stop",
+   "k": "Quiet rounds (k)",
+   "epsilon": "Min. gain ε (%)",
+   "extra": "Extra rounds",
+   "note": "The meeting may stop before the recommended rounds once it converges: k rounds in a row with no new requirement, every rate rising less than ε, and the whole agenda covered. If it is still progressing at the recommended count, up to the extra rounds run, never past the {max}-round limit."
+  }
  },
  "step3": {
   "graphLoading": "Knowledge Graph is loading...",
@@ -362,7 +369,21 @@
    "rerunAvailable": "This meeting has ended early. Its transcript is kept; use Run again to start over.",
    "demo": "Showing the demo transcript until a meeting run starts."
   },
-  "phaseLabel": "PHASE 03 OF 05"
+  "phaseLabel": "PHASE 03 OF 05",
+  "endReason": {
+   "converged": "Converged early",
+   "max_rounds": "Reached max rounds",
+   "budget": "Extra rounds used up",
+   "stopped": "Stopped"
+  },
+  "convergence": {
+   "title": "Convergence per round ({count})",
+   "round": "Round",
+   "newReqs": "New reqs",
+   "spec": "Specified",
+   "confirmed": "Confirmed",
+   "agenda": "Agenda"
+  }
  },
  "step4": {
   "phaseLabel": "PHASE 04 OF 05",

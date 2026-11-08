@@ -275,7 +275,14 @@
    "started": "Đã khởi chạy mô phỏng."
   },
   "eyebrow": "Thiết lập môi trường",
-  "graphHint": "Đồ thị tri thức tiền nghiệm đang tải..."
+  "graphHint": "Đồ thị tri thức tiền nghiệm đang tải...",
+  "adaptive": {
+   "title": "Dừng thích ứng",
+   "k": "Số round yên (k)",
+   "epsilon": "Mức tăng tối thiểu ε (%)",
+   "extra": "Round cộng thêm",
+   "note": "Cuộc họp có thể dừng trước số round đề xuất khi đã hội tụ: k round liên tiếp không có yêu cầu mới, mọi tỷ lệ tăng dưới ε và agenda đã phủ hết. Nếu tới số round đề xuất mà vẫn còn tiến triển, hệ thống chạy thêm tối đa số round cộng thêm, nhưng không vượt giới hạn {max} round."
+  }
  },
  "step3": {
   "graphLoading": "Đồ thị tri thức đang tải...",
@@ -362,7 +369,21 @@
    "rerunAvailable": "Cuộc họp này đã kết thúc sớm. Transcript vẫn được giữ; dùng Chạy lại để bắt đầu lại.",
    "demo": "Đang hiển thị dữ liệu demo cho tới khi cuộc họp bắt đầu."
   },
-  "phaseLabel": "GIAI ĐOẠN 03 / 05"
+  "phaseLabel": "GIAI ĐOẠN 03 / 05",
+  "endReason": {
+   "converged": "Hội tụ sớm",
+   "max_rounds": "Hết số round",
+   "budget": "Chạm trần round",
+   "stopped": "Đã dừng"
+  },
+  "convergence": {
+   "title": "Chỉ số hội tụ theo round ({count})",
+   "round": "Round",
+   "newReqs": "Yêu cầu mới",
+   "spec": "Có spec",
+   "confirmed": "Đã xác nhận",
+   "agenda": "Agenda"
+  }
  },
  "step4": {
   "phaseLabel": "GIAI ĐOẠN 04 / 05",

@@ -4,8 +4,8 @@ import type { AgentProfile } from "@/api/simulation";
 // Rough wall-clock estimate: one meeting round takes about this many minutes.
 export const MINUTES_PER_ROUND = 5;
 // Allowed round bounds — mirrors backend SIMULATION_MIN/MAX_ROUNDS.
-export const ALLOWED_MIN_ROUNDS = 5;
-export const ALLOWED_MAX_ROUNDS = 20;
+export const ALLOWED_MIN_ROUNDS = 10;
+export const ALLOWED_MAX_ROUNDS = 50;
 
 export type Phase = "creating" | "preparing" | "ready" | "failed";
 
@@ -17,7 +17,10 @@ export interface DraftPost {
 
 /** Editable seed script + round count, seeded from the session config. */
 export interface Draft {
-  maxRounds: number;
+  recommendedRounds: number;
+  convergenceRounds: number;
+  convergenceEpsilon: number;
+  extraRounds: number;
   narrative: string;
   // Kept as a list: a topic may itself contain commas.
   hotTopics: string[];
@@ -32,7 +35,7 @@ export interface SetupPanelProps {
   setDraft: Dispatch<SetStateAction<Draft | null>>;
   errorText: string | null;
   saving: boolean;
-  /** Effective round count (`draft.maxRounds` or the config estimate). */
+  /** Effective round count (`draft.recommendedRounds` or the config estimate). */
   rounds: number;
   /** The system's original round estimate, highlighted as "recommended". */
   recommended: number | null;

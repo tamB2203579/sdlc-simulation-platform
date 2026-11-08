@@ -29,7 +29,7 @@ interface SimulationState {
 
 interface SimulationConfig {
   simulation_requirement?: string;
-  round_config?: { max_rounds?: number };
+  round_config?: { recommended_rounds?: number };
   event_config?: {
     hot_topics?: string[];
     narrative_direction?: string;
@@ -109,7 +109,7 @@ export async function loadOverview(context: AgentContext) {
       created_at: sim?.created_at ?? "",
     },
     config: {
-      max_rounds: cfg?.round_config?.max_rounds ?? 0,
+      recommended_rounds: cfg?.round_config?.recommended_rounds ?? 0,
       hot_topics: cfg?.event_config?.hot_topics ?? [],
       narrative_direction: truncateText(
         cfg?.event_config?.narrative_direction ?? "",

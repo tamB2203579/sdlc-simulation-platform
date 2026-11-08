@@ -63,9 +63,16 @@ export interface SeedPost {
 }
 
 export interface RoundConfig {
-  max_rounds: number;
+  /** Upper bound: the meeting may stop earlier once it converges. */
+  recommended_rounds: number;
   complexity?: string;
   reasoning?: string;
+  /** Quiet rounds in a row that count as converged (k). */
+  convergence_rounds?: number;
+  /** Rate gain per round below which a round counts as quiet (ε, 0..0.5). */
+  convergence_epsilon?: number;
+  /** Rounds that may run past recommended_rounds while the meeting still progresses. */
+  extra_rounds?: number;
 }
 
 export interface EventConfig {
@@ -168,6 +175,22 @@ export type RunStatus =
   | "stopped"
   | "failed";
 
+/** Convergence snapshot of one round (backend engine.round_metrics); round 0 is the seed baseline. */
+export interface RoundMetrics {
+  round: number;
+  requirements: number;
+  new_requirements: number;
+  spec_rate: number;
+  confirm_rate: number;
+  agenda_rate: number;
+  d_spec: number;
+  d_confirm: number;
+  d_agenda: number;
+}
+
+/** Why a meeting ended: converged early, reached its bound, used up its extra rounds, or was stopped. */
+export type EndReason = "converged" | "max_rounds" | "budget" | "stopped";
+
 /** Progress of one meeting run (mirrors backend RunState + process_alive). */
 export interface RunState {
   simulation_id: string;
@@ -180,7 +203,9 @@ export interface RunState {
   requirements: number;
   specified: number;
   confirmed: number;
-  end_reason: string | null;
+  end_reason: EndReason | null;
+  /** One snapshot per round, for the convergence table in Step 3. */
+  metrics_history?: RoundMetrics[];
   error: string | null;
   started_at: string | null;
   updated_at: string | null;
@@ -221,13 +246,13 @@ export interface TranscriptPage {
 }
 
 /**
- * Start the meeting run. The chosen max_rounds — the estimate or the
+ * Start the meeting run. The chosen recommended_rounds — the estimate or the
  * user's edit — overrides the config's value; graph memory update defaults on.
  * force stops a previous run that is still marked running before starting.
  */
 export function startSimulation(
   simId: string,
-  maxRounds?: number,
+  recommendedRounds?: number,
   enableGraphMemory?: boolean,
   force?: boolean,
 ): Promise<RunState> {
@@ -235,7 +260,7 @@ export function startSimulation(
     method: "POST",
     json: {
       simulation_id: simId,
-      ...(maxRounds ? { max_rounds: maxRounds } : {}),
+      ...(recommendedRounds ? { recommended_rounds: recommendedRounds } : {}),
       ...(enableGraphMemory !== undefined
         ? { enable_graph_memory_update: enableGraphMemory }
         : {}),

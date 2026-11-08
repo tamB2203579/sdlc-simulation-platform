@@ -138,7 +138,10 @@ export function Step2Workspace({
     if (draftInitRef.current || !config) return;
     draftInitRef.current = true;
     setDraft({
-      maxRounds: config.round_config?.max_rounds ?? 10,
+      recommendedRounds: config.round_config?.recommended_rounds ?? 10,
+      convergenceRounds: config.round_config?.convergence_rounds ?? 2,
+      convergenceEpsilon: config.round_config?.convergence_epsilon ?? 0.05,
+      extraRounds: config.round_config?.extra_rounds ?? 3,
       narrative: config.event_config?.narrative_direction ?? "",
       hotTopics: config.event_config?.hot_topics ?? [],
       posts: (config.event_config?.initial_posts ?? []).map((p) => ({
@@ -230,15 +233,20 @@ export function Step2Workspace({
     })();
   }, [appendLog, poll, simId, t]);
 
-  const rounds = draft?.maxRounds ?? config?.round_config?.max_rounds ?? 0;
+  const rounds = draft?.recommendedRounds ?? config?.round_config?.recommended_rounds ?? 0;
   // The system's original estimate; the slider shows "(recommended)" while on it.
-  const recommended = config?.round_config?.max_rounds ?? null;
+  const recommended = config?.round_config?.recommended_rounds ?? null;
 
   const saveDraft = useCallback(async () => {
     if (!simId || !draft) return null;
     const topics = draft.hotTopics.map((s) => s.trim()).filter(Boolean);
     const updated = await updateConfig(simId, {
-      round_config: { max_rounds: draft.maxRounds },
+      round_config: {
+        recommended_rounds: draft.recommendedRounds,
+        convergence_rounds: draft.convergenceRounds,
+        convergence_epsilon: draft.convergenceEpsilon,
+        extra_rounds: draft.extraRounds,
+      },
       event_config: {
         narrative_direction: draft.narrative,
         hot_topics: topics,

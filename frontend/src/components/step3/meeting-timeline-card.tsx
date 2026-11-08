@@ -201,6 +201,11 @@ export function MeetingTimelineCard({
               value={Math.round((stats.consensus_index ?? 0) * 100)}
               suffix="%"
             />
+            {!stats.is_running && stats.end_reason ? (
+              <span className="rounded-md border border-primary/30 bg-primary/5 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide text-primary">
+                {t(`step3.endReason.${stats.end_reason}`)}
+              </span>
+            ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
             {/* Interactive Control Buttons; the run status lives in the phase badge. */}
@@ -266,6 +271,37 @@ export function MeetingTimelineCard({
             style={{ width: `${progress}%` }}
           />
         </div>
+        {stats.metrics_history && stats.metrics_history.length > 1 ? (
+          <details className="border-t border-border/60 px-4 py-2 sm:px-5">
+            <summary className="cursor-pointer font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+              {t("step3.convergence.title", { count: stats.metrics_history.length - 1 })}
+            </summary>
+            <div className="mt-2 max-h-48 overflow-y-auto">
+              <table className="w-full text-right font-mono text-[11px] tabular-nums">
+                <thead className="text-muted-foreground">
+                  <tr>
+                    <th className="text-left font-medium">{t("step3.convergence.round")}</th>
+                    <th className="font-medium">{t("step3.convergence.newReqs")}</th>
+                    <th className="font-medium">{t("step3.convergence.spec")}</th>
+                    <th className="font-medium">{t("step3.convergence.confirmed")}</th>
+                    <th className="font-medium">{t("step3.convergence.agenda")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {stats.metrics_history.slice(1).map((row) => (
+                    <tr key={row.round} className="border-t border-border/40">
+                      <td className="py-0.5 text-left">{row.round}</td>
+                      <td>{row.new_requirements > 0 ? `+${row.new_requirements}` : 0}</td>
+                      <td>{Math.round(row.spec_rate * 100)}%</td>
+                      <td>{Math.round(row.confirm_rate * 100)}%</td>
+                      <td>{Math.round(row.agenda_rate * 100)}%</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        ) : null}
       </header>
       {/* Transcript body: one axis, oldest at the top. */}
       <section

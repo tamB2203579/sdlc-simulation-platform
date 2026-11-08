@@ -232,7 +232,7 @@ export function Step3Workspace({
         if (!mountedRef.current || lastRowidRef.current > 0) return;
         const seeds = cfgRes?.config?.event_config?.initial_posts ?? [];
         const profiles = profRes?.profiles ?? [];
-        const maxRounds = cfgRes?.config?.round_config?.max_rounds ?? 0;
+        const recommendedRounds = cfgRes?.config?.round_config?.recommended_rounds ?? 0;
         if (seeds.length > 0) {
           const seedUtterances: MeetingUtterance[] = seeds
             .filter((s) => s.content?.trim())
@@ -259,7 +259,7 @@ export function Step3Workspace({
             setUtterances((prev) => (prev.length === 0 ? seedUtterances : prev));
             setStats((prev) => ({
               ...prev,
-              total_rounds: prev.total_rounds || maxRounds,
+              total_rounds: prev.total_rounds || recommendedRounds,
               requirements_count: prev.requirements_count || seedUtterances.length,
               active_speakers_count: prev.active_speakers_count || profiles.length || 3,
             }));
@@ -358,6 +358,8 @@ export function Step3Workspace({
             current_speaker: run.speaker,
             raw_phase: run.phase,
             is_starting: run.status === "starting",
+            end_reason: run.end_reason,
+            metrics_history: run.metrics_history ?? prev.metrics_history,
           }));
 
           // Stream logs on key events

@@ -4,6 +4,8 @@
  * and Domain Expert in the OASIS simulation environment.
  */
 
+import type { EndReason, RoundMetrics } from "@/api/simulation";
+
 export type SrsActionType =
   | "propose_requirement"
   | "clarify_question"
@@ -52,6 +54,8 @@ export interface MeetingStats {
   current_speaker?: string | null;
   raw_phase?: string | null;
   is_starting?: boolean;
+  end_reason?: EndReason | null;
+  metrics_history?: RoundMetrics[];
 }
 
 /** Initial clean empty stats before meeting simulation begins or status is fetched. */

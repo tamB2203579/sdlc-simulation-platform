@@ -237,7 +237,7 @@ export function SetupPanel({
                 disabled={!isReady || !draft}
                 onChange={(e) =>
                   setDraft((d) =>
-                    d ? { ...d, maxRounds: Number(e.target.value) } : d,
+                    d ? { ...d, recommendedRounds: Number(e.target.value) } : d,
                   )
                 }
                 style={{ accentColor: "var(--primary)" }}
@@ -250,6 +250,39 @@ export function SetupPanel({
               <p className="text-xs text-muted-foreground">
                 {t("step2.estimate.suggestNote")}
               </p>
+
+              <div className="space-y-2 border-t border-border/60 pt-2.5">
+                <p className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
+                  {t("step2.adaptive.title")}
+                </p>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { key: "k", field: "convergenceRounds", min: 1, max: 5, step: 1, scale: 1 },
+                      { key: "epsilon", field: "convergenceEpsilon", min: 0, max: 50, step: 1, scale: 100 },
+                      { key: "extra", field: "extraRounds", min: 0, max: 10, step: 1, scale: 1 },
+                    ] as const
+                  ).map(({ key, field, min, max, step, scale }) => (
+                    <label key={key} className="space-y-1">
+                      <span className="block text-[11px] text-muted-foreground">{t(`step2.adaptive.${key}`)}</span>
+                      <input
+                        type="number"
+                        min={min}
+                        max={max}
+                        step={step}
+                        disabled={!isReady || !draft}
+                        value={draft ? Math.round(draft[field] * scale) : ""}
+                        onChange={(e) => {
+                          const value = Math.min(max, Math.max(min, Number(e.target.value) || 0));
+                          setDraft((d) => (d ? { ...d, [field]: value / scale } : d));
+                        }}
+                        className="h-8 w-full rounded-md border border-border bg-background px-2 text-sm disabled:opacity-50"
+                      />
+                    </label>
+                  ))}
+                </div>
+                <p className="text-xs text-muted-foreground">{t("step2.adaptive.note", { max: ALLOWED_MAX_ROUNDS })}</p>
+              </div>
             </div>
 
             <div className="flex items-center gap-3">
