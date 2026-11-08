@@ -39,7 +39,7 @@ import { cn } from "@/lib/utils";
 import {
   ALLOWED_MAX_ROUNDS,
   ALLOWED_MIN_ROUNDS,
-  MINUTES_PER_ROUND,
+  SECONDS_PER_ROUND,
   type Draft,
   type DraftPost,
   type Phase,
@@ -49,7 +49,7 @@ import {
 export {
   ALLOWED_MAX_ROUNDS,
   ALLOWED_MIN_ROUNDS,
-  MINUTES_PER_ROUND,
+  SECONDS_PER_ROUND,
   type Draft,
   type DraftPost,
   type Phase,
@@ -208,7 +208,7 @@ export function SetupPanel({
                     <ClockIcon className="size-3.5" />
                     <span className="font-medium text-foreground">
                       {t("step2.estimate.duration", {
-                        minutes: rounds * MINUTES_PER_ROUND,
+                        minutes: Math.ceil((rounds * SECONDS_PER_ROUND) / 60),
                       })}
                     </span>
                   </p>
