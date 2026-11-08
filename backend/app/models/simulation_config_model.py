@@ -13,9 +13,20 @@ from app.utils.timestamps import utc_now_iso
 class RoundConfig:
     """Estimated number of meeting rounds and why."""
 
-    max_rounds: int
+    recommended_rounds: int  # upper bound; the meeting may stop earlier once it converges
     complexity: str = "medium"  # low | medium | high
     reasoning: str = ""
+    # Adaptive stop: converged after k quiet rounds whose rate gains stay under epsilon; when recommended_rounds
+    # ends while the meeting still progresses, up to extra_rounds more run.
+    convergence_rounds: int = 2
+    convergence_epsilon: float = 0.05
+    extra_rounds: int = 3
+
+
+# Allowed ranges of the adaptive-stop settings: (low, high).
+CONVERGENCE_ROUNDS_RANGE = (1, 5)
+CONVERGENCE_EPSILON_RANGE = (0.0, 0.5)
+EXTRA_ROUNDS_RANGE = (0, 10)
 
 
 @dataclass
@@ -40,11 +51,19 @@ def _is_int(value: Any) -> bool:
 def config_type_error(data: Dict[str, Any]) -> Optional[str]:
     """The first wrong type in the editable part of a config, or None when it can run."""
     round_config = data.get("round_config")
-    if not isinstance(round_config, dict) or not _is_int(round_config.get("max_rounds")):
-        return "max_rounds must be an integer"
+    if not isinstance(round_config, dict) or not _is_int(round_config.get("recommended_rounds")):
+        return "recommended_rounds must be an integer"
     for key in ("complexity", "reasoning"):
         if not isinstance(round_config.get(key, ""), str):
             return f"{key} must be a string"
+    for key, (low, high) in (("convergence_rounds", CONVERGENCE_ROUNDS_RANGE), ("extra_rounds", EXTRA_ROUNDS_RANGE)):
+        if key in round_config and not (_is_int(round_config[key]) and low <= round_config[key] <= high):
+            return f"{key} must be an integer between {low} and {high}"
+    if "convergence_epsilon" in round_config:
+        value = round_config["convergence_epsilon"]
+        low, high = CONVERGENCE_EPSILON_RANGE
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
+            return f"convergence_epsilon must be a number between {low} and {high}"
 
     event_config = data.get("event_config")
     if not isinstance(event_config, dict):
@@ -111,9 +130,12 @@ class SimulationParameters:
             graph_id=data.get("graph_id"),
             simulation_requirement=data.get("simulation_requirement", ""),
             round_config=RoundConfig(
-                max_rounds=round_data["max_rounds"],
+                recommended_rounds=round_data["recommended_rounds"],
                 complexity=round_data.get("complexity", "medium"),
                 reasoning=round_data.get("reasoning", ""),
+                convergence_rounds=round_data.get("convergence_rounds", RoundConfig.convergence_rounds),
+                convergence_epsilon=float(round_data.get("convergence_epsilon", RoundConfig.convergence_epsilon)),
+                extra_rounds=round_data.get("extra_rounds", RoundConfig.extra_rounds),
             ),
             event_config=EventConfig(
                 initial_posts=[

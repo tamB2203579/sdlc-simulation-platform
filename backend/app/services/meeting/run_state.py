@@ -47,7 +47,9 @@ class RunState:
     graph_failed_batches: int = 0  # meeting batches Zep refused, so their content never reached the graph
     normalized_items: int = 0
     normalization_error: Optional[str] = None
-    end_reason: Optional[str] = None  # max_rounds | stopped
+    end_reason: Optional[str] = None  # converged | max_rounds | budget | stopped
+    # One convergence snapshot per round (round 0 is the seed baseline), see engine.round_metrics.
+    metrics_history: List[Dict[str, Any]] = field(default_factory=list)
     error: Optional[str] = None
     pid: Optional[int] = None
     started_at: Optional[str] = None

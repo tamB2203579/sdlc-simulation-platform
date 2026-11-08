@@ -199,7 +199,12 @@ class SimulationManager:
         """Return simulation configuration from simulation_config.json, or None."""
         if not cls.is_valid_simulation_id(sim_id):
             return None
-        return read_json(cls._get_config_path(sim_id))
+        config = read_json(cls._get_config_path(sim_id))
+        # Configs saved before the rename call the recommended round count max_rounds.
+        round_config = (config or {}).get("round_config")
+        if isinstance(round_config, dict) and "max_rounds" in round_config:
+            round_config.setdefault("recommended_rounds", round_config.pop("max_rounds"))
+        return config
 
     @classmethod
     def save_config(cls, sim_id: str, config: Dict[str, Any]) -> None:

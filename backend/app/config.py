@@ -51,8 +51,8 @@ class Config:
     # Oasis simulation settings
     OASIS_DEFAULT_MAX_ROUNDS = _int_env('OASIS_DEFAULT_MAX_ROUNDS', 10)
     OASIS_SIMULATION_DATA_DIR = os.path.join(os.path.dirname(__file__), '../uploads/simulations')
-    SIMULATION_MIN_ROUNDS = _int_env('SIMULATION_MIN_ROUNDS', 5)
-    SIMULATION_MAX_ROUNDS = _int_env('SIMULATION_MAX_ROUNDS', 20)
+    SIMULATION_MIN_ROUNDS = _int_env('SIMULATION_MIN_ROUNDS', 10)
+    SIMULATION_MAX_ROUNDS = _int_env('SIMULATION_MAX_ROUNDS', 50)
 
     @classmethod
     def validate(cls) -> list[str]:

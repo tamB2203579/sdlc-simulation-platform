@@ -37,7 +37,7 @@ from app.services.simulation_config_generator import (
     generate_and_save_config,
 )
 from app.services import simulation_runner
-from app.services.simulation_runner import SimulationRunError, SimulationRunner, resolve_max_rounds
+from app.services.simulation_runner import SimulationRunError, SimulationRunner, resolve_recommended_rounds
 from app.utils.llm_client import LLMClient, LLMResponseError
 
 
@@ -265,25 +265,25 @@ class _FakeLLMClient:
 
 
 def test_round_config_clamping():
-    """Verify max_rounds is clamped to [SIMULATION_MIN_ROUNDS, SIMULATION_MAX_ROUNDS]."""
+    """Verify recommended_rounds is clamped to [SIMULATION_MIN_ROUNDS, SIMULATION_MAX_ROUNDS]."""
     fake_llm = _FakeLLMClient([
-        {"max_rounds": 1, "complexity": "low", "reasoning": "Too small"},
-        {"max_rounds": 99, "complexity": "high", "reasoning": "Too large"},
-        {"max_rounds": 7, "complexity": "medium", "reasoning": "Normal"},
+        {"recommended_rounds": 1, "complexity": "low", "reasoning": "Too small"},
+        {"recommended_rounds": 99, "complexity": "high", "reasoning": "Too large"},
+        {"recommended_rounds": 7, "complexity": "medium", "reasoning": "Normal"},
     ])
 
     generator = SimulationConfigGenerator(llm_client=fake_llm)
 
     res1 = generator._generate_round_config("context", "doc text", [])
-    assert res1["max_rounds"] == Config.SIMULATION_MIN_ROUNDS
+    assert res1["recommended_rounds"] == Config.SIMULATION_MIN_ROUNDS
     assert res1["complexity"] == "low"
 
     res2 = generator._generate_round_config("context", "doc text", [])
-    assert res2["max_rounds"] == Config.SIMULATION_MAX_ROUNDS
+    assert res2["recommended_rounds"] == Config.SIMULATION_MAX_ROUNDS
     assert res2["complexity"] == "high"
 
     res3 = generator._generate_round_config("context", "doc text", [])
-    assert res3["max_rounds"] == 7
+    assert res3["recommended_rounds"] == 7
     assert res3["complexity"] == "medium"
 
 
@@ -298,7 +298,7 @@ def test_round_config_fallback_heuristic_on_llm_error():
     generator = SimulationConfigGenerator(llm_client=fake_llm)
 
     short_doc_res = generator._generate_round_config("context", "short text", [])
-    assert Config.SIMULATION_MIN_ROUNDS <= short_doc_res["max_rounds"] <= Config.SIMULATION_MAX_ROUNDS
+    assert Config.SIMULATION_MIN_ROUNDS <= short_doc_res["recommended_rounds"] <= Config.SIMULATION_MAX_ROUNDS
     assert short_doc_res["complexity"] == "low"
     assert "fallback" in short_doc_res["reasoning"].lower()
 
@@ -310,7 +310,7 @@ def test_round_config_fallback_heuristic_on_llm_error():
     generator_large = SimulationConfigGenerator(llm_client=fake_llm_large)
     entities = [{"name": f"Entity_{i}", "type": "Requirement"} for i in range(25)]
     large_doc_res = generator_large._generate_round_config("context", "x" * 9000, entities)
-    assert large_doc_res["max_rounds"] >= 8
+    assert large_doc_res["recommended_rounds"] >= 8
     assert large_doc_res["complexity"] == "high"
 
 
@@ -377,7 +377,7 @@ def test_generate_config_end_to_end_schema():
     """Verify generate_config produces full contract matching simulation_config.json."""
     fake_llm = _FakeLLMClient([
         # Round config response
-        {"max_rounds": 8, "complexity": "medium", "reasoning": "Modular booking and auth system"},
+        {"recommended_rounds": 8, "complexity": "medium", "reasoning": "Modular booking and auth system"},
         # Event config response
         {
             "hot_topics": ["Payment Gateway Integration", "Refund Policy"],
@@ -415,7 +415,7 @@ def test_generate_config_end_to_end_schema():
     assert config.simulation_id == "sim_123456789abc"
     assert config.project_id == "proj_abcdef123456"
     assert config.graph_id == "agora_graph_01"
-    assert config.round_config.max_rounds == 8
+    assert config.round_config.recommended_rounds == 8
     assert config.round_config.complexity == "medium"
     assert config.event_config.hot_topics == ["Payment Gateway Integration", "Refund Policy"]
     assert len(config.event_config.initial_posts) == 2
@@ -429,7 +429,7 @@ def test_generate_config_end_to_end_schema():
 def test_generate_config_uses_round_config_only():
     """Round count lives only in round_config; no OASIS-style time_config is written."""
     fake_llm = _FakeLLMClient([
-        {"max_rounds": 9, "complexity": "high", "reasoning": "Many integrations"},
+        {"recommended_rounds": 9, "complexity": "high", "reasoning": "Many integrations"},
         {
             "initial_posts": [{"content": "Seed", "poster_type": "Customer"}],
             "reasoning": "Seeds expose refund ambiguity",
@@ -447,7 +447,7 @@ def test_generate_config_uses_round_config_only():
         agents=[{"agent_id": 0, "role": "Customer"}],
     )
 
-    assert config.round_config.max_rounds == 9
+    assert config.round_config.recommended_rounds == 9
     assert "time_config" not in config.to_dict()
     assert "Many integrations" in config.generation_reasoning
     assert "Seeds expose refund ambiguity" in config.generation_reasoning
@@ -525,7 +525,7 @@ def test_event_prompt_writes_the_workshop_narrative():
 def test_requests_use_structured_output_schemas():
     """Both LLM calls send a JSON schema; seed posters may be any agent role."""
     fake_llm = _FakeLLMClient([
-        {"max_rounds": 8, "complexity": "medium", "reasoning": "r"},
+        {"recommended_rounds": 8, "complexity": "medium", "reasoning": "r"},
         {"hot_topics": [], "narrative_direction": "", "initial_posts": [{"content": "Seed", "poster_type": "Customer"}], "reasoning": ""},
     ])
     generator = SimulationConfigGenerator(llm_client=fake_llm)
@@ -668,14 +668,14 @@ def test_generate_and_save_config_persists_config_and_marks_ready(simulation_dir
     """The config is saved for the simulation and its state becomes ready."""
     sim_id = _seed_project_and_simulation()
     fake_llm = _FakeLLMClient([
-        {"max_rounds": 8, "complexity": "medium", "reasoning": "Moderate scope"},
+        {"recommended_rounds": 8, "complexity": "medium", "reasoning": "Moderate scope"},
         {"initial_posts": [{"content": "I want hourly booking", "poster_type": "Customer"}]},
     ])
 
     config = generate_and_save_config(sim_id, llm_client=fake_llm)
 
     assert SimulationManager.get_config(sim_id) == config.to_dict()
-    assert config.round_config.max_rounds == 8
+    assert config.round_config.recommended_rounds == 8
     assert config.event_config.initial_posts[0].poster_agent_id == 0
     # The project's entity summary reaches the LLM context.
     assert "Hourly court booking" in fake_llm.messages_history[0][1]["content"]
@@ -691,7 +691,7 @@ def test_generate_and_save_config_marks_failed_on_error(simulation_dirs, monkeyp
     monkeypatch.setattr("app.utils.llm_client.time.sleep", lambda _s: None)
     sim_id = _seed_project_and_simulation()
     fake_llm = _FakeLLMClient([
-        {"max_rounds": 8},
+        {"recommended_rounds": 8},
         LLMResponseError("bad 1"),
         LLMResponseError("bad 2"),
         LLMResponseError("bad 3"),
@@ -712,7 +712,7 @@ def test_simulation_parameters_round_trip_through_dict_and_json():
     import json
 
     fake_llm = _FakeLLMClient([
-        {"max_rounds": 7, "complexity": "medium", "reasoning": "Vừa phải"},
+        {"recommended_rounds": 7, "complexity": "medium", "reasoning": "Vừa phải"},
         {"initial_posts": [{"content": "Tôi muốn đặt sân", "poster_type": "Customer"}]},
     ])
     params = SimulationConfigGenerator(llm_client=fake_llm).generate_config(
@@ -734,12 +734,12 @@ def test_config_with_retired_agent_fields_still_loads():
     """Older configs that still carry retired agent_configs load cleanly without them."""
     params = SimulationParameters.from_dict({
         "simulation_id": "sim_123456789abc", "project_id": "proj_abcdef123456", "graph_id": None,
-        "round_config": {"max_rounds": 5},
+        "round_config": {"recommended_rounds": 5},
         "agent_configs": [{"agent_id": 0, "role": "Customer", "activity_level": 0.9, "stance": "supportive",
                            "sentiment_bias": 0.7, "influence_weight": 1.2}],
     })
 
-    assert params.round_config.max_rounds == 5
+    assert params.round_config.recommended_rounds == 5
     assert "agent_configs" not in params.to_dict()
 
 
@@ -750,7 +750,7 @@ def prepared_sim(tmp_path, monkeypatch):
     """A simulation in READY state with a generated config, stored in a temp directory."""
     monkeypatch.setattr(SimulationManager, "SIMULATIONS_DIR", str(tmp_path / "simulations"))
     state = SimulationManager.create_simulation("proj_abcdef123456", "graph_1")
-    SimulationManager.save_config(state.simulation_id, {"round_config": {"max_rounds": 7}, "event_config": {"initial_posts": []}})
+    SimulationManager.save_config(state.simulation_id, {"round_config": {"recommended_rounds": 7}, "event_config": {"initial_posts": []}})
     state.status = SimulationStatus.READY
     state.config_generated = True
     SimulationManager.save_simulation(state)
@@ -784,15 +784,15 @@ def _wait_for_status(sim_id, expected, timeout=5.0):
 
 def test_resolve_max_rounds_prefers_a_valid_custom_value():
     """A custom value within range wins; otherwise the config's estimate is used."""
-    config = {"round_config": {"max_rounds": 9}}
+    config = {"round_config": {"recommended_rounds": 9}}
 
-    assert resolve_max_rounds(config) == 9
-    assert resolve_max_rounds(config, Config.SIMULATION_MIN_ROUNDS) == Config.SIMULATION_MIN_ROUNDS
+    assert resolve_recommended_rounds(config) == 9
+    assert resolve_recommended_rounds(config, Config.SIMULATION_MIN_ROUNDS) == Config.SIMULATION_MIN_ROUNDS
     for bad in (True, "10", 10.0, Config.SIMULATION_MAX_ROUNDS + 1):
         with pytest.raises(SimulationRunError):
-            resolve_max_rounds(config, bad)
-    with pytest.raises(SimulationRunError, match="no estimated max_rounds"):
-        resolve_max_rounds({})
+            resolve_recommended_rounds(config, bad)
+    with pytest.raises(SimulationRunError, match="no estimated recommended_rounds"):
+        resolve_recommended_rounds({})
 
 
 def test_start_launches_script_and_completes(prepared_sim):
@@ -807,13 +807,13 @@ def test_start_launches_script_and_completes(prepared_sim):
     run = SimulationRunner.start(prepared_sim, popen=fake_popen)
 
     assert run.total_rounds == 7 and run.pid == 4242
-    assert launched["cmd"][-4:] == ["--simulation-id", prepared_sim, "--max-rounds", "7"]
+    assert launched["cmd"][-4:] == ["--simulation-id", prepared_sim, "--recommended-rounds", "7"]
     assert SimulationManager.get_simulation(prepared_sim).status is SimulationStatus.RUNNING
     with pytest.raises(SimulationRunError, match="already running"):
         SimulationRunner.start(prepared_sim, popen=fake_popen)
 
     store = RunStore(launched["cwd"])
-    store.save_state(RunState(prepared_sim, status=RunStatus.COMPLETED, total_rounds=7, end_reason="max_rounds"))
+    store.save_state(RunState(prepared_sim, status=RunStatus.COMPLETED, total_rounds=7, end_reason="recommended_rounds"))
     process.released.set()
 
     assert _wait_for_status(prepared_sim, SimulationStatus.COMPLETED)
@@ -909,7 +909,7 @@ def test_run_status_fails_a_run_whose_process_died(prepared_sim):
 def test_reconcile_syncs_a_session_left_running_by_a_finished_run(prepared_sim):
     """A run that recorded its own end keeps that result; only the stale session status is corrected."""
     store = _mark_running(prepared_sim)
-    store.save_state(RunState(prepared_sim, status=RunStatus.COMPLETED, total_rounds=7, end_reason="max_rounds"))
+    store.save_state(RunState(prepared_sim, status=RunStatus.COMPLETED, total_rounds=7, end_reason="recommended_rounds"))
 
     SimulationRunner.reconcile(prepared_sim)
 
@@ -959,7 +959,7 @@ def test_start_closes_the_environment_a_finished_meeting_kept_open(prepared_sim)
     new.pid = 5151
     SimulationRunner.start(prepared_sim, popen=lambda *a, **k: old)
     store = RunStore(SimulationManager.sim_dir(prepared_sim))
-    store.save_state(RunState(prepared_sim, status=RunStatus.COMPLETED, pid=old.pid, end_reason="max_rounds"))
+    store.save_state(RunState(prepared_sim, status=RunStatus.COMPLETED, pid=old.pid, end_reason="recommended_rounds"))
     store.set_env_status("alive")
 
     def close_on_stop():  # the open environment closes once the stop flag appears
@@ -1030,7 +1030,7 @@ def test_close_env_sends_close_env_and_reports_the_answer(prepared_sim):
 def test_a_finished_run_with_an_open_environment_keeps_its_end(prepared_sim):
     """A completed run whose process still holds the environment syncs the session, and a later non-zero exit keeps it completed."""
     store = RunStore(SimulationManager.sim_dir(prepared_sim))
-    store.save_state(RunState(prepared_sim, status=RunStatus.COMPLETED, end_reason="max_rounds"))
+    store.save_state(RunState(prepared_sim, status=RunStatus.COMPLETED, end_reason="recommended_rounds"))
     state = SimulationManager.get_simulation(prepared_sim)
     state.status = SimulationStatus.RUNNING
     SimulationManager.save_simulation(state)
@@ -1334,7 +1334,7 @@ def _fake_config(sim_id, progress_callback=None, llm_client=None):
     config = {
         "simulation_id": sim_id,
         "project_id": "proj_demo",
-        "round_config": {"max_rounds": 10},
+        "round_config": {"recommended_rounds": 10},
         "event_config": {"initial_posts": []},
     }
     SimulationManager.save_config(sim_id, config)
@@ -1474,7 +1474,7 @@ def test_finish_resets_stale_alive_env_status_to_stopped(prepared_sim):
     import json
 
     store = RunStore(SimulationManager.sim_dir(prepared_sim))
-    store.save_state(RunState(prepared_sim, status=RunStatus.COMPLETED, end_reason="max_rounds"))
+    store.save_state(RunState(prepared_sim, status=RunStatus.COMPLETED, end_reason="recommended_rounds"))
     store.set_env_status("alive")
 
     assert SimulationRunner.finish(prepared_sim, 0) is SimulationStatus.COMPLETED
@@ -1484,9 +1484,9 @@ def test_finish_resets_stale_alive_env_status_to_stopped(prepared_sim):
     assert events[-1]["event"] == "env_closed" and events[-1]["reason"] == "process_exited"
 
 
-def test_event_config_supports_12_agenda_topics_and_validates_seed_agenda_topic():
-    """MAX_HOT_TOPICS is 12; seed agenda_topic is validated against hot_topics or defaulted to 'other'."""
-    assert SimulationConfigGenerator.MAX_HOT_TOPICS == 12
+def test_event_config_supports_8_agenda_topics_and_validates_seed_agenda_topic():
+    """MAX_HOT_TOPICS is 8; seed agenda_topic is validated against hot_topics or defaulted to 'other'."""
+    assert SimulationConfigGenerator.MAX_HOT_TOPICS == 8
     topics = [f"Topic {i}" for i in range(14)]
     fake_llm = _FakeLLMClient([{
         "hot_topics": topics,
@@ -1497,7 +1497,7 @@ def test_event_config_supports_12_agenda_topics_and_validates_seed_agenda_topic(
     }])
     event_cfg = SimulationConfigGenerator(llm_client=fake_llm)._generate_event_config("context")
 
-    assert len(event_cfg["hot_topics"]) == 12
+    assert len(event_cfg["hot_topics"]) == 8
     assert [p["agenda_topic"] for p in event_cfg["initial_posts"]] == ["Topic 2", "other"]
     assigned = SimulationConfigGenerator.assign_initial_post_agents(event_cfg["initial_posts"], [{"agent_id": 0, "role": "Customer"}])
     assert [p["agenda_topic"] for p in assigned] == ["Topic 2", "other"]

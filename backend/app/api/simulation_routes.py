@@ -38,7 +38,9 @@ PREPARED_STATUSES = frozenset({
 })
 
 # Fields the client may edit on a prepared config (round + seed/event settings).
-_EDITABLE_ROUND_KEYS = ("max_rounds", "complexity", "reasoning")
+_EDITABLE_ROUND_KEYS = (
+    "recommended_rounds", "complexity", "reasoning", "convergence_rounds", "convergence_epsilon", "extra_rounds",
+)
 _EDITABLE_EVENT_KEYS = ("initial_posts", "hot_topics", "narrative_direction")
 
 
@@ -210,7 +212,7 @@ def _prepared_info(state: SimulationState) -> dict | None:
         "simulation_id": state.simulation_id,
         "project_id": state.project_id,
         "status": state.status.value,
-        "max_rounds": config.get("round_config", {}).get("max_rounds"),
+        "recommended_rounds": config.get("round_config", {}).get("recommended_rounds"),
         "initial_posts_count": len(config.get("event_config", {}).get("initial_posts", [])),
         "updated_at": config.get("updated_at"),
     }
@@ -349,7 +351,7 @@ def get_simulation_config_realtime(sim_id: str):
     if isinstance(config, dict):
         event_config = config.get("event_config", {})
         summary = {
-            "max_rounds": config.get("round_config", {}).get("max_rounds"),
+            "recommended_rounds": config.get("round_config", {}).get("recommended_rounds"),
             "initial_posts_count": len(event_config.get("initial_posts", [])),
             "hot_topics_count": len(event_config.get("hot_topics", [])),
             "generated_at": config.get("generated_at"),
@@ -386,7 +388,7 @@ def _apply_config_edits(sim_id: str):
     """Save user edits to a prepared simulation config (seed script, rounds...).
 
     Only allowed while the simulation is READY. Merges the editable round/event
-    fields into the existing config, rejects max_rounds outside the configured range,
+    fields into the existing config, rejects recommended_rounds outside the configured range,
     validates the structure, and persists it.
     """
     state = SimulationManager.get_simulation(sim_id)
@@ -422,12 +424,12 @@ def _apply_config_edits(sim_id: str):
     type_error = config_type_error(merged)
     if type_error:
         return jsonify({"success": False, "error": type_error}), 400
-    max_rounds = merged["round_config"]["max_rounds"]
+    recommended_rounds = merged["round_config"]["recommended_rounds"]
     lo, hi = Config.SIMULATION_MIN_ROUNDS, Config.SIMULATION_MAX_ROUNDS
-    if not (lo <= max_rounds <= hi):
+    if not (lo <= recommended_rounds <= hi):
         return jsonify({
             "success": False,
-            "error": f"max_rounds must be between {lo} and {hi}",
+            "error": f"recommended_rounds must be between {lo} and {hi}",
         }), 400
 
     # Validate the full structure by rebuilding the typed model.
@@ -445,7 +447,7 @@ def _apply_config_edits(sim_id: str):
 
 @simulation_bp.post("/start")
 def start_simulation():
-    """Start the meeting in its own process; max_rounds overrides the estimate, enable_graph_memory_update defaults to on, force stops a previous run first."""
+    """Start the meeting in its own process; recommended_rounds overrides the estimate, enable_graph_memory_update defaults to on, force stops a previous run first."""
     data = json_object_body()
     sim_id = str(data.get("simulation_id") or "").strip()
     if not SimulationManager.is_valid_simulation_id(sim_id):
@@ -457,7 +459,7 @@ def start_simulation():
     if not isinstance(force, bool):
         return jsonify({"success": False, "error": "force must be a JSON boolean"}), 400
     try:
-        run = SimulationRunner.start(sim_id, data.get("max_rounds"), enable_graph_memory_update=graph_memory, force=force)
+        run = SimulationRunner.start(sim_id, data.get("recommended_rounds"), enable_graph_memory_update=graph_memory, force=force)
     except SimulationRunError as exc:
         message = str(exc)
         status = 404 if message == "Simulation not found" else 409 if "already running" in message or "still stopping" in message else 400

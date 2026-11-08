@@ -278,7 +278,7 @@ def simulation(tmp_path, monkeypatch):
     monkeypatch.setattr(SimulationManager, "SIMULATIONS_DIR", str(tmp_path / "simulations"))
     state = SimulationManager.create_simulation("proj_abcdef123456", None)
     SimulationManager.save_config(state.simulation_id, {
-        "round_config": {"max_rounds": 3},
+        "round_config": {"recommended_rounds": 3},
         "event_config": {"initial_posts": [{"post_id": "seed_1", "content": "Players book courts by the hour", "poster_type": "Customer", "poster_agent_id": 0}]},
     })
     return state.simulation_id
@@ -521,7 +521,7 @@ def test_closing_writes_one_spec_per_requirement(tmp_path, model, monkeypatch):
     monkeypatch.setattr(SimulationManager, "SIMULATIONS_DIR", str(tmp_path / "simulations"))
     simulation = SimulationManager.create_simulation("proj_abcdef123456", None)
     SimulationManager.save_config(simulation.simulation_id, {
-        "round_config": {"max_rounds": 1},
+        "round_config": {"recommended_rounds": 1},
         "event_config": {"initial_posts": [
             {"post_id": "seed_1", "content": "Players book courts by the hour", "poster_type": "Customer", "poster_agent_id": 0},
             {"post_id": "seed_2", "content": "Players split court fees", "poster_type": "Customer", "poster_agent_id": 0},
@@ -584,7 +584,7 @@ def test_each_turn_performs_a_single_action(simulation, model, monkeypatch):
 
 
 def test_meeting_always_runs_every_round(simulation, model, monkeypatch):
-    """Nothing ends the meeting early: it runs to max_rounds and then closes."""
+    """Nothing ends the meeting early: it runs to recommended_rounds and then closes."""
     _install_fake_astep(monkeypatch)
 
     state = asyncio.run(MeetingRun(simulation, 2, model=model).run())
@@ -1193,10 +1193,10 @@ def test_meeting_run_records_normalization_error_without_failing(simulation, mod
 # ---- Engine guards: skipped turns, stops mid-round, closing fallbacks and service wiring ----
 
 
-def _run_at(tmp_path, max_rounds=1, model=None):
+def _run_at(tmp_path, recommended_rounds=1, model=None):
     sim_dir = str(tmp_path / "run")
     os.makedirs(sim_dir, exist_ok=True)
-    return MeetingRun("sim_000000000001", max_rounds, store=RunStore(sim_dir), model=model)
+    return MeetingRun("sim_000000000001", recommended_rounds, store=RunStore(sim_dir), model=model)
 
 
 class _FakeAgent:
@@ -1723,3 +1723,120 @@ def test_a_rewrite_after_the_closing_review_is_reviewed_again(tmp_path, model, m
 
     assert asyncio.run(run._close(SimpleNamespace(), [_ba(), _customer()])) is True
     assert calls == ["write"] + ["review", "write"] * CLOSING_REVIEW_PASSES
+
+
+# ---- Adaptive stop (S4-07) ----
+
+def test_round_metrics_rates_and_gains():
+    from app.services.meeting.engine import round_metrics
+    from app.services.meeting.transcript import SpecCoverage
+
+    first = round_metrics(SpecCoverage(requirements=0, specified=0), 0, 0, None)
+    assert first["spec_rate"] == 0.0 and first["agenda_rate"] == 1.0  # no division by zero
+    second = round_metrics(SpecCoverage(requirements=4, specified=2, confirmed=1), 4, 2, first)
+    assert second["new_requirements"] == 4
+    assert (second["spec_rate"], second["confirm_rate"], second["agenda_rate"]) == (0.5, 0.25, 0.5)
+    assert (second["d_spec"], second["d_confirm"]) == (0.5, 0.25)
+
+
+def test_convergence_needs_k_quiet_rounds_and_the_whole_agenda():
+    from app.services.meeting.engine import converged, still_improving
+
+    quiet = {"new_requirements": 0, "d_spec": 0.01, "d_confirm": -0.2, "d_agenda": 0.0, "agenda_total": 3, "agenda_covered": 3}
+    busy = {**quiet, "new_requirements": 1}
+    assert not still_improving(quiet, 0.05) and still_improving(busy, 0.05)
+    assert still_improving({**quiet, "d_spec": 0.05}, 0.05)
+    assert converged([busy, quiet, quiet], 2, 0.05)
+    assert not converged([quiet], 2, 0.05)  # not enough rounds yet
+    assert not converged([busy, quiet], 2, 0.05)
+    assert not converged([quiet, {**quiet, "agenda_covered": 2}], 2, 0.05)  # agenda still open
+
+
+def _adaptive_config(simulation, **round_config):
+    config = SimulationManager.get_config(simulation)
+    config["round_config"] = {**config["round_config"], **round_config}
+    SimulationManager.save_config(simulation, config)
+
+
+def _install_quiet_astep(monkeypatch):
+    async def fake_astep(self, user_msg):
+        return SimpleNamespace(info={"tool_calls": []})
+
+    monkeypatch.setattr(MeetingAgent, "astep", fake_astep)
+
+
+def _install_proposing_astep(monkeypatch):
+    counter = iter(range(1000))
+
+    async def fake_astep(self, user_msg):
+        tool = self.tool_dict.get("propose_requirement")
+        if tool is None:
+            return SimpleNamespace(info={"tool_calls": []})
+        params = tool.get_openai_tool_schema()["function"]["parameters"]["properties"]
+        args = {"content": f"Players need feature number {next(counter)}"}
+        if "agenda_topic" in params:
+            args["agenda_topic"] = params["agenda_topic"]["enum"][0]
+        if "priority" in params:
+            args["priority"] = params["priority"]["enum"][0]
+        result = await tool.async_call(**args)
+        return SimpleNamespace(info={"tool_calls": [SimpleNamespace(tool_name="propose_requirement", args=args, result=result)]})
+
+    monkeypatch.setattr(MeetingAgent, "astep", fake_astep)
+
+
+def test_a_quiet_meeting_converges_before_max_rounds(simulation, model, monkeypatch):
+    _adaptive_config(simulation, recommended_rounds=5, convergence_rounds=2, convergence_epsilon=0.05, extra_rounds=0)
+    _install_quiet_astep(monkeypatch)
+
+    state = asyncio.run(MeetingRun(simulation, 5, model=model).run())
+
+    assert state.status is RunStatus.COMPLETED and state.end_reason == "converged"
+    assert state.current_round == 2
+    assert [row["round"] for row in state.metrics_history] == [0, 1, 2]
+    moderator = [e for e in _events(simulation) if e["event"] == "moderator"]
+    assert [e["decision"] for e in moderator] == ["converged"]
+    assert any(e["event"] == "closing_end" for e in _events(simulation))
+
+
+def test_a_meeting_still_progressing_runs_extra_rounds_up_to_the_budget(simulation, model, monkeypatch):
+    _adaptive_config(simulation, recommended_rounds=2, convergence_rounds=2, convergence_epsilon=0.05, extra_rounds=2)
+    _install_proposing_astep(monkeypatch)
+
+    state = asyncio.run(MeetingRun(simulation, 2, model=model).run())
+
+    assert state.end_reason == "budget" and state.current_round == 4 and state.total_rounds == 4
+    decisions = [e["decision"] for e in _events(simulation) if e["event"] == "moderator"]
+    assert decisions == ["extended", "extended", "budget"]
+    assert all(row["new_requirements"] > 0 for row in state.metrics_history[1:])
+
+
+def test_a_stalled_meeting_ends_at_max_rounds_without_extra_rounds(simulation, model, monkeypatch):
+    _adaptive_config(simulation, recommended_rounds=2, convergence_rounds=5, convergence_epsilon=0.05, extra_rounds=3)
+    _install_quiet_astep(monkeypatch)
+
+    state = asyncio.run(MeetingRun(simulation, 2, model=model).run())
+
+    assert state.end_reason == "max_rounds" and state.current_round == 2 and state.total_rounds == 2
+    assert [e["decision"] for e in _events(simulation) if e["event"] == "moderator"] == ["max_rounds"]
+
+
+def test_extra_rounds_never_run_past_the_hard_round_limit(simulation, model, monkeypatch):
+    """Recommended rounds plus extra rounds stop at SIMULATION_MAX_ROUNDS."""
+    monkeypatch.setattr(Config, "SIMULATION_MAX_ROUNDS", 3)
+    _adaptive_config(simulation, recommended_rounds=2, convergence_rounds=2, convergence_epsilon=0.05, extra_rounds=5)
+    _install_proposing_astep(monkeypatch)
+
+    state = asyncio.run(MeetingRun(simulation, 2, model=model).run())
+
+    assert state.end_reason == "budget" and state.current_round == 3
+
+
+def test_a_config_saved_with_max_rounds_reads_as_recommended_rounds(simulation):
+    path = os.path.join(SimulationManager.sim_dir(simulation), "simulation_config.json")
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    data["round_config"] = {"max_rounds": 12}
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f)
+
+    assert SimulationManager.get_config(simulation)["round_config"] == {"recommended_rounds": 12}

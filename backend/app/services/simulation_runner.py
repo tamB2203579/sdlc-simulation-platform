@@ -51,18 +51,18 @@ class SimulationRunError(ValueError):
     """Raised when a simulation cannot be started in its current state."""
 
 
-def resolve_max_rounds(config: Dict[str, Any], custom_rounds: Any = None) -> int:
+def resolve_recommended_rounds(config: Dict[str, Any], custom_rounds: Any = None) -> int:
     """Rounds to run: the user's value within the allowed range if given, else the config's estimate."""
     min_r, max_r = Config.SIMULATION_MIN_ROUNDS, Config.SIMULATION_MAX_ROUNDS
     if custom_rounds is None:
-        estimated = (config.get("round_config") or {}).get("max_rounds")
+        estimated = (config.get("round_config") or {}).get("recommended_rounds")
         if not isinstance(estimated, int) or isinstance(estimated, bool):
-            raise SimulationRunError("Simulation config has no estimated max_rounds")
+            raise SimulationRunError("Simulation config has no estimated recommended_rounds")
         return estimated
     if not isinstance(custom_rounds, int) or isinstance(custom_rounds, bool):
-        raise SimulationRunError("max_rounds must be an integer")
+        raise SimulationRunError("recommended_rounds must be an integer")
     if not min_r <= custom_rounds <= max_r:
-        raise SimulationRunError(f"max_rounds must be between {min_r} and {max_r}")
+        raise SimulationRunError(f"recommended_rounds must be between {min_r} and {max_r}")
     return custom_rounds
 
 
@@ -134,7 +134,7 @@ class SimulationRunner:
     def start(
         cls,
         sim_id: str,
-        max_rounds: Any = None,
+        recommended_rounds: Any = None,
         popen: Callable[..., subprocess.Popen] = subprocess.Popen,
         enable_graph_memory_update: Optional[bool] = None,
         force: bool = False,
@@ -158,13 +158,13 @@ class SimulationRunner:
             config = SimulationManager.get_config(sim_id)
             if state.status not in STARTABLE_STATUSES or not state.config_generated or config is None:
                 raise SimulationRunError("Simulation is not prepared; generate its config first")
-            rounds = resolve_max_rounds(config, max_rounds)
+            rounds = resolve_recommended_rounds(config, recommended_rounds)
 
             store.reset_run_files()
             run = RunState(simulation_id=sim_id, status=RunStatus.STARTING, total_rounds=rounds)
             store.save_state(run)
 
-            command = [sys.executable, SCRIPT_PATH, "--simulation-id", sim_id, "--max-rounds", str(rounds)]
+            command = [sys.executable, SCRIPT_PATH, "--simulation-id", sim_id, "--recommended-rounds", str(rounds)]
             if enable_graph_memory_update is not None:
                 command.append("--graph-memory" if enable_graph_memory_update else "--no-graph-memory")
             log_file = open(store.log_path, "w", encoding="utf-8")

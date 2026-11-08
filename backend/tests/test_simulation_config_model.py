@@ -7,7 +7,7 @@ from app.models.simulation_config_model import config_type_error
 
 def _config():
     return {
-        "round_config": {"max_rounds": 10, "complexity": "low", "reasoning": ""},
+        "round_config": {"recommended_rounds": 10, "complexity": "low", "reasoning": ""},
         "event_config": {
             "hot_topics": ["Booking"],
             "narrative_direction": "",
@@ -40,10 +40,10 @@ def test_topics_and_posts_may_be_empty():
 @pytest.mark.parametrize(
     "section, field, value, message",
     [
-        ("round_config", "max_rounds", "10", "max_rounds"),
-        ("round_config", "max_rounds", True, "max_rounds"),
-        ("round_config", "max_rounds", 10.5, "max_rounds"),
-        ("round_config", "max_rounds", None, "max_rounds"),
+        ("round_config", "recommended_rounds", "10", "recommended_rounds"),
+        ("round_config", "recommended_rounds", True, "recommended_rounds"),
+        ("round_config", "recommended_rounds", 10.5, "recommended_rounds"),
+        ("round_config", "recommended_rounds", None, "recommended_rounds"),
         ("round_config", "complexity", 3, "complexity"),
         ("round_config", "reasoning", ["text"], "reasoning"),
         ("event_config", "narrative_direction", 5, "narrative_direction"),
@@ -83,3 +83,21 @@ def test_a_seed_post_needs_an_integer_poster(value):
     config["event_config"]["initial_posts"][0]["poster_agent_id"] = value
 
     assert "poster_agent_id" in config_type_error(config)
+
+
+@pytest.mark.parametrize(
+    "key, value",
+    [("convergence_rounds", 0), ("convergence_rounds", 6), ("convergence_rounds", 2.5),
+     ("extra_rounds", -1), ("extra_rounds", 11), ("convergence_epsilon", -0.1),
+     ("convergence_epsilon", 0.6), ("convergence_epsilon", True), ("convergence_epsilon", "0.1")],
+)
+def test_adaptive_stop_settings_outside_their_range_are_rejected(key, value):
+    config = _config()
+    config["round_config"][key] = value
+    assert key in config_type_error(config)
+
+
+def test_adaptive_stop_settings_within_range_are_accepted():
+    config = _config()
+    config["round_config"].update(convergence_rounds=3, convergence_epsilon=0.1, extra_rounds=0)
+    assert config_type_error(config) is None

@@ -20,7 +20,7 @@ from app.utils.timestamps import utc_now_iso
 
 logger = logging.getLogger(__name__)
 
-MAX_HOT_TOPICS = 12
+MAX_HOT_TOPICS = 8
 COMPLEXITY_LEVELS = ("low", "medium", "high")
 
 # Context budgets (characters), truncated per generation step.
@@ -56,16 +56,16 @@ def role_group(normalized: str) -> Optional[str]:
     return None
 
 
-def _round_config_schema(min_rounds: int, max_rounds: int) -> Dict[str, Any]:
+def _round_config_schema(min_rounds: int, limit_rounds: int) -> Dict[str, Any]:
     """Structured-output schema for the round estimate."""
     return {
         "type": "object",
         "additionalProperties": False,
-        "required": ["max_rounds", "complexity", "reasoning"],
+        "required": ["recommended_rounds", "complexity", "reasoning"],
         "properties": {
-            "max_rounds": {
+            "recommended_rounds": {
                 "type": "integer",
-                "description": f"Deliberation rounds needed, from {min_rounds} to {max_rounds}.",
+                "description": f"Deliberation rounds needed, from {min_rounds} to {limit_rounds}.",
             },
             "complexity": {"type": "string", "enum": list(COMPLEXITY_LEVELS)},
             "reasoning": {
@@ -221,7 +221,7 @@ class SimulationConfigGenerator:
 
             # The schema fixes the shape; the range and enum are still enforced here
             # because not every provider applies schema constraints strictly.
-            rounds = res.get("max_rounds")
+            rounds = res.get("recommended_rounds")
             if not isinstance(rounds, int) or isinstance(rounds, bool):
                 rounds = Config.OASIS_DEFAULT_MAX_ROUNDS
             complexity = res.get("complexity")
@@ -229,7 +229,7 @@ class SimulationConfigGenerator:
                 complexity = "medium"
 
             return {
-                "max_rounds": max(min_r, min(max_r, rounds)),
+                "recommended_rounds": max(min_r, min(max_r, rounds)),
                 "complexity": complexity,
                 "reasoning": str(res.get("reasoning") or "").strip()
                 or "Estimated by LLM requirements complexity analysis.",
@@ -261,7 +261,7 @@ class SimulationConfigGenerator:
             rounds = max(min_r, 5)
 
         return {
-            "max_rounds": rounds,
+            "recommended_rounds": rounds,
             "complexity": comp,
             "reasoning": (
                 f"Heuristic fallback estimation based on document size ({text_len} chars) "

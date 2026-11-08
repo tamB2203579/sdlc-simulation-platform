@@ -1,7 +1,7 @@
 """Run one requirements-analysis meeting simulation in its own process.
 
 Started by SimulationRunner; usage from the backend directory:
-    python scripts/run_meeting_simulation.py --simulation-id sim_xxxxxxxxxxxx --max-rounds 8
+    python scripts/run_meeting_simulation.py --simulation-id sim_xxxxxxxxxxxx --recommended-rounds 8
 """
 
 import argparse
@@ -22,7 +22,7 @@ from app.services.meeting.run_state import RunStatus, RunStore
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run a requirements-analysis meeting simulation.")
     parser.add_argument("--simulation-id", required=True)
-    parser.add_argument("--max-rounds", type=int, required=True)
+    parser.add_argument("--recommended-rounds", type=int, required=True)
     parser.add_argument(
         "--graph-memory",
         action=argparse.BooleanOptionalAction,
@@ -48,7 +48,7 @@ def main() -> int:
 
     try:
         state = asyncio.run(run_meeting(
-            args.simulation_id, args.max_rounds, store=store, graph_memory=args.graph_memory,
+            args.simulation_id, args.recommended_rounds, store=store, graph_memory=args.graph_memory,
             wait_for_commands=args.wait_for_commands,
         ))
     except Exception:
