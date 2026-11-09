@@ -21,5 +21,4 @@ if __name__ == "__main__":
         )
     # Stop running meetings and record them as stopped when the server shuts down.
     SimulationRunner.register_cleanup()
-    # The Werkzeug debugger runs arbitrary code, so debug mode never listens beyond this machine.
-    app.run(host="127.0.0.1" if Config.DEBUG else Config.HOST, port=5000, debug=Config.DEBUG)
+    app.run(host="0.0.0.0", port=5000, debug=Config.DEBUG, use_debugger=False)

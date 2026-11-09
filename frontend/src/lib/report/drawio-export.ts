@@ -1,7 +1,7 @@
 /** Convert diagrams with the Draw.io embed in the browser, which refuses headless Chromium. */
 
 import { listDiagrams, updateDiagram, type Diagram } from "@/api/report";
-import { DRAWIO_EMBED_URL, DRAWIO_ORIGIN } from "@/lib/constants";
+import { DRAWIO_EMBED_URL } from "@/lib/constants";
 
 const STEP_TIMEOUT_MS = 30_000;
 const SVG_DATA_PREFIX = "data:image/svg+xml;base64,";
@@ -35,7 +35,7 @@ function nextMessage(frame: HTMLIFrameElement, event: string): Promise<DrawioMes
     };
     const timer = setTimeout(() => finish(() => reject(new Error(`Draw.io sent no ${event} reply`))), STEP_TIMEOUT_MS);
     function onMessage(evt: MessageEvent) {
-      if (evt.origin !== DRAWIO_ORIGIN || evt.source !== frame.contentWindow || typeof evt.data !== "string") return;
+      if (evt.origin !== window.location.origin || evt.source !== frame.contentWindow || typeof evt.data !== "string") return;
       let msg: DrawioMessage;
       try {
         msg = JSON.parse(evt.data);
@@ -50,7 +50,7 @@ function nextMessage(frame: HTMLIFrameElement, event: string): Promise<DrawioMes
 
 function ask(frame: HTMLIFrameElement, event: string, action: Record<string, unknown>): Promise<DrawioMessage> {
   const reply = nextMessage(frame, event);
-  frame.contentWindow?.postMessage(JSON.stringify(action), DRAWIO_ORIGIN);
+  frame.contentWindow?.postMessage(JSON.stringify(action), window.location.origin);
   return reply;
 }
 

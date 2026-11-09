@@ -1,7 +1,5 @@
 /** Server-side Flask client with envelope unwrapping and a timeout so a hung backend cannot hang a turn. */
 
-import { API_BASE_URL } from "@/lib/constants";
-
 /** A backend call that failed or returned no data. */
 export class BackendError extends Error {
   readonly status: number;
@@ -34,7 +32,8 @@ export async function callBackend<T>(
   path: string,
   { method = "GET", json, timeoutMs = DEFAULT_TIMEOUT_MS }: CallBackendOptions = {},
 ): Promise<T> {
-  const url = `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`;
+  const baseUrl = process.env.BACKEND_INTERNAL_URL?.trim().replace(/\/$/, "") || "http://localhost:5000";
+  const url = `${baseUrl}${path.startsWith("/") ? path : `/${path}`}`;
 
   let response: Response;
   try {

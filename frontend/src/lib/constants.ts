@@ -4,26 +4,14 @@ export const APP_NAME = "Agora";
 export const APP_DESCRIPTION =
   "Autonomous multi-agent SDLC simulation platform for software requirements specification.";
 
-/** Base URL of the Flask backend. Override via NEXT_PUBLIC_API_BASE_URL. */
-export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") ??
-  "http://localhost:5000";
-
-/** Draw.io server; defaults to the local container, NEXT_PUBLIC_DRAWIO_URL overrides it. */
-export const DRAWIO_URL =
-  process.env.NEXT_PUBLIC_DRAWIO_URL?.replace(/\/$/, "") ??
-  "http://localhost:8081";
+/** Same-origin prefix for Flask routes. */
+export const API_BASE_URL = "/flask";
 
 /** Draw.io in embed mode, talking JSON over postMessage. */
-export const DRAWIO_EMBED_URL = `${DRAWIO_URL}/?embed=1&proto=json&spin=1&ui=min&noSaveBtn=1&noExitBtn=1&libraries=0`;
+export const DRAWIO_EMBED_URL = "/drawio/?embed=1&proto=json&spin=1&ui=min&noSaveBtn=1&noExitBtn=1&libraries=0";
 
-/** The only origin diagram messages are sent to or accepted from. */
-export const DRAWIO_ORIGIN = new URL(DRAWIO_URL).origin;
-
-/** PlantUML server; defaults to the local container, NEXT_PUBLIC_PLANTUML_URL overrides it. */
-export const PLANTUML_URL =
-  process.env.NEXT_PUBLIC_PLANTUML_URL?.replace(/\/$/, "") ??
-  "http://localhost:8080";
+/** Same-origin prefix for PlantUML SVG requests. */
+export const PLANTUML_URL = "/plantuml";
 
 /** Accepted upload formats; keep in sync with ALLOWED_EXTENSION in backend/app/config.py. */
 export const ALLOWED_EXTENSIONS = ["txt", "md", "pdf", "docx"] as const;

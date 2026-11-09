@@ -29,8 +29,6 @@ class Config:
     # Flask debugging for developing
     DEBUG = os.environ.get('FLASK_DEBUG', 'False').lower() == 'true'
 
-    # Network exposure: listen on this machine only unless FLASK_HOST says otherwise (e.g. 0.0.0.0 for Docker).
-    HOST = os.environ.get('FLASK_HOST', '127.0.0.1').strip() or '127.0.0.1'
     # Browser origins allowed to call the API (comma-separated).
     FRONTEND_ORIGINS = [
         o.strip().rstrip('/')

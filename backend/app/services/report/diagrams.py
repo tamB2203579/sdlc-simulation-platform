@@ -270,7 +270,7 @@ def _validate_plantuml(source: str) -> None:
     if re.search(r"^\s*(?:!|@)|<img\b|%\w+\s*\(", source.split("\n", 1)[1].rsplit("\n", 1)[0],
                  flags=re.IGNORECASE | re.MULTILINE):
         raise _InvalidDiagramSource("Generated PlantUML contains unsupported directives.")
-    base_url = os.getenv("PLANTUML_URL") or os.getenv("NEXT_PUBLIC_PLANTUML_URL") or "http://localhost:8080"
+    base_url = os.getenv("PLANTUML_URL") or "http://localhost:8080"
     try:
         response = httpx.post(f"{base_url.rstrip('/')}/svg", content=source.encode("utf-8"),
                               headers={"Content-Type": "text/plain; charset=utf-8"},

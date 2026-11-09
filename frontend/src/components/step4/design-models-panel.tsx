@@ -34,7 +34,7 @@ import type {
   PanelShellProps,
   ZoomPanProps,
 } from "@/components/step4/types";
-import { DRAWIO_EMBED_URL, DRAWIO_ORIGIN, PLANTUML_URL } from "@/lib/constants";
+import { DRAWIO_EMBED_URL, PLANTUML_URL } from "@/lib/constants";
 import { decodeDrawioSvg } from "@/lib/report/drawio-export";
 import { useSrsSync } from "@/components/step4/srs-sync-context";
 import { useT } from "@/lib/i18n";
@@ -485,7 +485,7 @@ function DrawioEditor({
     function onMessage(evt: MessageEvent) {
       if (
         typeof evt.data !== "string" ||
-        evt.origin !== DRAWIO_ORIGIN ||
+        evt.origin !== window.location.origin ||
         !frameRef.current ||
         evt.source !== frameRef.current.contentWindow
       )
@@ -503,7 +503,7 @@ function DrawioEditor({
               ? { action: "load", autosave: 0, xml: diagram.drawio_xml }
               : { action: "load", autosave: 0, descriptor: { format: diagram.format ?? "mermaid", data: diagram.mermaid } },
           ),
-          DRAWIO_ORIGIN,
+          window.location.origin,
         );
       } else if (msg.event === "load") {
         if (msg.error) onError(t("step4.diagrams.drawioLoadFailed"));
@@ -527,7 +527,7 @@ function DrawioEditor({
 
   const handleSave = () => {
     setSaving(true);
-    frameRef.current?.contentWindow?.postMessage(JSON.stringify({ action: "export", format: "xmlsvg" }), DRAWIO_ORIGIN);
+    frameRef.current?.contentWindow?.postMessage(JSON.stringify({ action: "export", format: "xmlsvg" }), window.location.origin);
   };
 
   return (

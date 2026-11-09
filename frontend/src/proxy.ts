@@ -1,4 +1,4 @@
-/** Reject cross-site writes to the LLM routes: a no-cors POST would still spend LLM budget. */
+/** Reject cross-site writes to the Next.js and Flask APIs. */
 
 import { NextResponse, type NextRequest } from "next/server";
 
@@ -20,5 +20,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: "/api/:path*",
+  matcher: ["/api/:path*", "/flask/api/:path*"],
 };
