@@ -10,7 +10,7 @@ const dockerBuild = process.env.DOCKER_BUILD === "1";
 const flask = process.env.BACKEND_INTERNAL_URL?.trim().replace(/\/$/, "") ||
   (dockerBuild ? "http://backend:5000" : "http://localhost:5000");
 const plantuml = dockerBuild ? "http://plantuml:8080" : "http://localhost:8080";
-const drawio = dockerBuild ? "http://drawio:8080/drawio" : "http://localhost:8081";
+const drawio = dockerBuild ? "http://drawio:8080/drawio" : "http://localhost:8081/drawio";
 
 const nextConfig: NextConfig = {
   ...(dockerBuild && {
