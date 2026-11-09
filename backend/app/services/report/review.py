@@ -55,6 +55,7 @@ def _empty_reviews() -> Dict[str, Any]:
         "approved_at": None,
         "approved_version": None,
         "approved_by": None,
+        "baseline_versions": [],
         "items": {},
     }
 
@@ -63,7 +64,17 @@ def _read(report_id: str) -> Dict[str, Any]:
     data = read_json(_reviews_path(report_id))
     if not isinstance(data, dict):
         return _empty_reviews()
-    return {**_empty_reviews(), **data, "items": data.get("items") or {}}
+    reviews = {**_empty_reviews(), **data, "items": data.get("items") or {}}
+    baselines = set(reviews["baseline_versions"] or [])
+    if reviews["review_status"] == "approved" and reviews["approved_version"] is not None:
+        baselines.add(reviews["approved_version"])
+    reviews["baseline_versions"] = sorted(baselines)
+    return reviews
+
+
+def get_baseline_versions(report_id: str) -> set[int]:
+    """Read the signed-off versions without reconciling the current review."""
+    return set(_read(report_id)["baseline_versions"])
 
 
 def _requirements(report_id: str) -> List[Dict[str, Any]]:
@@ -184,6 +195,8 @@ def set_requirement_review(
             reviews["review_status"] = "in_review"
             reviews["submitted_at"] = utc_now_iso()
         if reviews["review_status"] == "approved" and status != "approved":
+            if reviews["approved_version"] == base_version:
+                reviews["baseline_versions"].remove(base_version)
             reviews.update(review_status="in_review", approved_at=None, approved_version=None, approved_by=None)
         write_json_atomic(_reviews_path(report_id), reviews)
         return _public_state(reviews, requirements)
@@ -225,5 +238,6 @@ def approve(report_id: str, base_version: int, *, approver: Optional[str] = None
             approved_version=state.version,
             approved_by=approver or "reviewer",
         )
+        reviews["baseline_versions"] = sorted({*reviews["baseline_versions"], state.version})
         write_json_atomic(_reviews_path(report_id), reviews)
         return _public_state(reviews, requirements)

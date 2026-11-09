@@ -9,7 +9,7 @@ what the document currently says:
   actors and Given/When/Then criteria from the block, and inherits traceability (graph nodes, meeting
   rowids, thread, priority) from the requirement it was split from — the nearest earlier requirement on
   the same meeting thread, else the one just before it in the same chapter (``derived_from``);
-* the records that remain keep their structured attributes, with their statement refreshed from the text.
+* the records that remain keep their provenance and refresh editable attributes from the text.
 
 Ids are never reused. A new block keeps the id it was written with when that id is well-formed and unused
 (its prefix also sets the kind: NFR-… is a quality requirement); a block with no usable id, or a duplicate
@@ -31,7 +31,7 @@ from app.services.report.identifiers import (
     kind_id,
     srs_id,
 )
-from app.services.report.templates.base import _CRITICALITY, _VERIFICATION, LABELS
+from app.services.report.templates.base import _VERIFICATION, LABELS, truncate
 
 _REQ_ID = re.compile(rf"\[({REQ_ID_PATTERN})\]")
 _ID_NUMBER = re.compile(r"-(\d+)$")
@@ -39,7 +39,8 @@ _HIGHER_HEADING = re.compile(r"^#{1,3}\s")
 _BOLD = re.compile(r"\*\*")
 # The rendered obligation lead-in the templates prepend; stripped to recover the core statement.
 _LEAD_IN = re.compile(r"^(the system|hệ thống)\s+(shall|must|phải|cần)\s+", re.IGNORECASE)
-_STORY = re.compile(r"^as\b", re.IGNORECASE)
+_STORY = re.compile(r"^\*\*As\*\* (.+?), \*\*I want\*\* (.+?)(?: \*\*so that\*\* (.+?))?\.$", re.IGNORECASE)
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 
 
 def _labels(key: str) -> str:
@@ -48,9 +49,11 @@ def _labels(key: str) -> str:
 
 
 # The attribute lines the templates render (see templates/base.py), parsed back from an edited block.
-_FIELD = r"^\s*-\s*\*\*(?:{})(?::\*\*|\*\*:)\s*(.*)$"
+_FIELD = r"^[ \t]*-[ \t]*\*\*(?:{})(?::\*\*|\*\*:)[ \t]*(.*)$"
 _RATIONALE_LINE = re.compile(_FIELD.format(_labels("rationale")), re.IGNORECASE | re.MULTILINE)
 _ACTORS_LINE = re.compile(_FIELD.format(_labels("actors")), re.IGNORECASE | re.MULTILINE)
+_CONSTRAINT_LINE = re.compile(_FIELD.format(_labels("constraint")), re.IGNORECASE | re.MULTILINE)
+_INTERFACE_LINE = re.compile(_FIELD.format(_labels("interface")), re.IGNORECASE | re.MULTILINE)
 _KIND = re.compile(rf"\*\*(?:{_labels('kind')}):\*\*\s*([a-z]+)", re.IGNORECASE)
 _VERIFICATION_VALUE = re.compile(rf"\*\*(?:{_labels('verification')}):\*\*\s*([^·\n]+)", re.IGNORECASE)
 _THREAD = re.compile(rf"\*\*(?:{_labels('traceability')}):\*\*\s*(?:{_labels('thread')})\s+(T-\d+)", re.IGNORECASE)
@@ -64,9 +67,28 @@ _UNSUPPORTED = re.compile(r"^\W*(unsupported|không có căn cứ|chưa xác min
 _VERIFICATION_BY_LABEL = {
     label.lower(): method for table in _VERIFICATION.values() for method, label in table.items()
 }
+_VERIFICATION_HEADERS = {
+    (lb["reqCol"].casefold(), lb["verifCol"].casefold()) for lb in LABELS.values()
+}
 # Fields a split-off requirement takes from the requirement it came from.
 _INHERITED = ("thread_id", "graph_node_ids", "source_rowids", "priority", "status", "categories", "rationale",
               "verification_method", "actors", "states_modes", "data_entities")
+
+
+def _unfenced_lines(markdown: str) -> Iterator[str]:
+    """Mask fenced examples without changing the line numbers used to rewrite headings."""
+    fence = ""
+    for line in markdown.split("\n"):
+        match = _FENCE.match(line)
+        if fence:
+            if match and match[1][0] == fence[0] and len(match[1]) >= len(fence) and not match[2].strip():
+                fence = ""
+            yield ""
+        elif match and (match[1][0] == "~" or "`" not in match[2]):
+            fence = match[1]
+            yield ""
+        else:
+            yield line
 
 
 def _iter_requirement_blocks(markdown: str) -> Iterator[Tuple[str, str, int]]:
@@ -74,7 +96,7 @@ def _iter_requirement_blocks(markdown: str) -> Iterator[Tuple[str, str, int]]:
     heading: Optional[str] = None
     body: List[str] = []
     chapter = 0
-    for line in (markdown or "").splitlines():
+    for line in _unfenced_lines(markdown or ""):
         if line.startswith("#### "):
             if heading is not None:
                 yield heading, "\n".join(body), chapter
@@ -105,6 +127,16 @@ def _block_fields(body: str) -> Dict[str, Any]:
     m = _ACTORS_LINE.search(body)
     if m:
         fields["actors"] = [a.strip() for a in m.group(1).split(",") if a.strip()]
+    constraints = [{"text": text.strip()} for text in _CONSTRAINT_LINE.findall(body) if text.strip()]
+    if constraints:
+        fields["constraints"] = constraints
+    interfaces = []
+    for value in _INTERFACE_LINE.findall(body):
+        name, _, purpose = value.partition(" — ")
+        if name.strip():
+            interfaces.append({"name": name.strip(), "purpose": purpose.strip()})
+    if interfaces:
+        fields["interfaces"] = interfaces
     m = _KIND.search(body)
     if m and m.group(1).lower() in KIND_PREFIX:
         fields["kind"] = m.group(1).lower()
@@ -122,6 +154,24 @@ def _block_fields(body: str) -> Dict[str, Any]:
     if criteria:
         fields["acceptance_criteria"] = criteria
     return fields
+
+
+def _verification_rows(markdown: str) -> Tuple[bool, Dict[str, str]]:
+    """Read the bilingual two-column verification matrix rendered by the templates."""
+    found = in_matrix = False
+    methods: Dict[str, str] = {}
+    for line in _unfenced_lines(markdown):
+        if not line.lstrip().startswith("|"):
+            in_matrix = False
+            continue
+        cells = [cell.strip().casefold() for cell in line.strip().strip("|").split("|")]
+        if tuple(cells) in _VERIFICATION_HEADERS:
+            found = in_matrix = True
+        elif in_matrix and len(cells) == 2:
+            match = _REQ_ID.fullmatch(cells[0].upper())
+            if match:
+                methods[match.group(1)] = _VERIFICATION_BY_LABEL.get(cells[1], "")
+    return found, methods
 
 
 def _parent_of(out: List[Dict[str, Any]], chapters: List[int], chapter: int,
@@ -145,6 +195,8 @@ def _derived_record(req_id: str, statement: str, kind: Optional[str], fields: Di
             if parent.get(key):
                 record[key] = parent[key]
         record["derived_from"] = parent.get("derived_from") or parent.get("req_id")
+        if parent.get("traceability_needs_review"):
+            record["traceability_needs_review"] = True
     record.update({k: v for k, v in fields.items() if k != "kind"})
     return record
 
@@ -155,9 +207,10 @@ def _statement_from(body: str, heading_title: str) -> str:
         s = raw.strip()
         if not s or s.startswith(("- ", "#", "|", ">")):
             continue
+        story = _STORY.fullmatch(s)
+        if story:
+            return _BOLD.sub("", story.group(2))
         s = _BOLD.sub("", s)
-        if _STORY.match(s):  # Agile "As a ... I want ... so that ..." story line
-            return s
         return _LEAD_IN.sub("", s).strip() or s
     return heading_title
 
@@ -184,7 +237,7 @@ def _new_record(req_id: str, statement: str, kind: str = "functional") -> Dict[s
         "statement": statement,
         "kind": kind,
         "priority": "unknown",
-        "verification_method": "inspection",
+        "verification_method": "",
         "rationale": "",
         "actors": [],
         "categories": [],
@@ -201,7 +254,8 @@ def _new_record(req_id: str, statement: str, kind: str = "functional") -> Dict[s
 
 
 def sync_requirements(
-    markdown: str, prior: List[Dict[str, Any]], domain: str, issued: Iterable[str] = ()
+    markdown: str, prior: List[Dict[str, Any]], domain: str, issued: Iterable[str] = (),
+    *, previous_markdown: str = "", reading_legacy: bool = False,
 ) -> List[Dict[str, Any]]:
     """Reconcile the requirement records against the edited markdown (see module docstring).
 
@@ -211,9 +265,17 @@ def sync_requirements(
     prior_by_id = {str(r.get("req_id")): r for r in prior if r.get("req_id")}
     used = set(prior_by_id)
     ever = used | set(issued)
-    legacy = any(rid.startswith("SRS-") for rid in used)
+    legacy_ids = sorted(rid for rid in (used or ever) if rid.startswith("SRS-"))
+    legacy = bool(legacy_ids)
     if legacy and not domain:  # older content has no stored domain; the ids carry it
-        domain = id_prefix(next(rid for rid in used if rid.startswith("SRS-")))[4:]
+        domain = id_prefix(legacy_ids[0])[4:]
+    previous_fields = {}
+    for heading, body, _ in _iter_requirement_blocks(previous_markdown):
+        match = _REQ_ID.search(heading)
+        if match:
+            previous_fields[match.group(1)] = _block_fields(body)
+    has_matrix, methods = _verification_rows(markdown)
+    had_matrix, _ = _verification_rows(previous_markdown)
     numbers = _next_number(ever)
     out: List[Dict[str, Any]] = []
     chapters: List[int] = []
@@ -223,25 +285,54 @@ def sync_requirements(
         title = _REQ_ID.sub("", heading).strip()
         statement = _statement_from(body, title)
         rid = match.group(1) if match else None
+        fields = _block_fields(body)
+        if rid in methods:
+            fields.setdefault("verification_method", methods[rid])
         if rid and rid in prior_by_id and rid not in seen:
             record = dict(prior_by_id[rid])
-            if statement:
+            old_statement = record.get("statement") or ""
+            plain_old = _BOLD.sub("", old_statement).strip()
+            if statement and statement not in (plain_old, _LEAD_IN.sub("", plain_old).strip()):
                 record["statement"] = statement
+                if record.get("graph_node_ids") or record.get("source_rowids"):
+                    record["traceability_needs_review"] = True
             # Acceptance criteria written into the block replace the stored ones; a criterion left
             # unchanged keeps its stored record (and its source rows).
-            written = _block_fields(body).get("acceptance_criteria")
-            if written:
-                stored = {_criterion_key(ac): ac for ac in record.get("acceptance_criteria") or []}
-                record["acceptance_criteria"] = [stored.get(_criterion_key(ac), ac) for ac in written]
+            stored = {_criterion_key(ac): ac for ac in record.get("acceptance_criteria") or []}
+            record["acceptance_criteria"] = [
+                stored.get(_criterion_key(ac), ac) for ac in fields.get("acceptance_criteria", [])
+            ]
+            prior_fields = previous_fields.get(rid, {})
+            if _RATIONALE_LINE.search(body) or "rationale" in prior_fields or reading_legacy:
+                rationale = fields.get("rationale", "")
+                rendered = _BOLD.sub("", truncate(record.get("rationale") or "", 220))
+                if rationale != rendered:
+                    record["rationale"] = rationale
+            if "actors" in fields or "actors" in prior_fields:
+                record["actors"] = fields.get("actors", [])
+            story = next((_STORY.fullmatch(line.strip()) for line in body.splitlines() if line.startswith("**As** ")), None)
+            if story and "actors" not in fields and story.group(1) != (record.get("actors") or ["a user"])[0]:
+                record["actors"] = [story.group(1)]
+            if "constraints" in fields or "constraints" in prior_fields:
+                original = {truncate(c.get("text", ""), 200): c for c in record.get("constraints") or []}
+                record["constraints"] = [original.get(c["text"], c) for c in fields.get("constraints", [])]
+            if "interfaces" in fields or "interfaces" in prior_fields:
+                original = {(i.get("name", ""), truncate(i.get("purpose", ""), 120)): i
+                            for i in record.get("interfaces") or []}
+                record["interfaces"] = [
+                    original.get((i["name"], i["purpose"]), i) for i in fields.get("interfaces", [])
+                ]
+            if "verification_method" in fields or has_matrix or had_matrix or "verification_method" in prior_fields:
+                record["verification_method"] = fields.get("verification_method", "")
             seen.add(rid)
             out.append(record)
             chapters.append(chapter)
             continue
-        fields = _block_fields(body)
         parent = _parent_of(out, chapters, chapter, fields.get("thread_id"))
+        reserved = used if reading_legacy else ever
         if legacy:
             written = rid if rid and rid.startswith("SRS-") else None
-            if written and written not in used:
+            if written and written not in reserved:
                 new_id = written
             else:
                 new_id = srs_id(domain, next(numbers))
@@ -252,7 +343,7 @@ def sync_requirements(
             written = rid if rid and id_prefix(rid) in PREFIX_KIND else None
             kind = PREFIX_KIND[id_prefix(written)] if written else (
                 fields.get("kind") or (parent or {}).get("kind") or PREFIX_KIND[DEFAULT_PREFIX])
-            if written and written not in used:
+            if written and written not in reserved:
                 new_id = written
             else:
                 prefix = KIND_PREFIX.get(kind, DEFAULT_PREFIX)
@@ -272,9 +363,9 @@ def current_requirements(content: Dict[str, Any], domain: str) -> List[Dict[str,
     otherwise the stored records are authoritative and returned unchanged.
     """
     requirements = content.get("requirements") or []
-    if content.get("source") == "edited" and content.get("markdown_content"):
-        return sync_requirements(content["markdown_content"], requirements, domain,
-                                 content.get("issued_req_ids") or ())
+    if content.get("source") == "edited" and not content.get("requirements_synced"):
+        return sync_requirements(content.get("markdown_content") or "", requirements, domain,
+                                 content.get("issued_req_ids") or (), reading_legacy=True)
     return requirements
 
 
@@ -340,7 +431,7 @@ def fold_attribute_blocks(markdown: str) -> str:
     lines = (markdown or "").split("\n")
     blocks: List[List[int]] = []  # [heading line, end line (exclusive), chapter]
     chapter = 0
-    for i, line in enumerate(lines):
+    for i, line in enumerate(_unfenced_lines(markdown or "")):
         if line.startswith("#### ") or _HIGHER_HEADING.match(line):
             if blocks and blocks[-1][1] == -1:
                 blocks[-1][1] = i
@@ -409,15 +500,16 @@ def fold_attribute_blocks(markdown: str) -> str:
 
 
 def stamp_requirement_ids(
-    markdown: str, prior: List[Dict[str, Any]], domain: str, issued: Iterable[str] = ()
+    markdown: str, prior: List[Dict[str, Any]], domain: str, issued: Iterable[str] = (),
+    *, previous_markdown: str = "",
 ) -> Tuple[str, List[Dict[str, Any]]]:
     """Write each block's synced id into its ``####`` heading, so an id given to a hand-added
     requirement stays with it in later versions instead of being re-derived from its position."""
     markdown = fold_attribute_blocks(markdown)
-    records = sync_requirements(markdown, prior, domain, issued)
+    records = sync_requirements(markdown, prior, domain, issued, previous_markdown=previous_markdown)
     ids = iter(r["req_id"] for r in records)  # one record per ``#### `` heading, in document order
     lines = (markdown or "").split("\n")
-    for i, line in enumerate(lines):
+    for i, line in enumerate(_unfenced_lines(markdown or "")):
         if not line.startswith("#### "):
             continue
         req_id = next(ids)

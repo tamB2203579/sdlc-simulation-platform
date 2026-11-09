@@ -60,7 +60,7 @@ export function ReviewTopbarActions({
   const [verifying, setVerifying] = useState(false);
   const [pending, setPending] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const [errorsOpen, setErrorsOpen] = useState(false);
+  const [findingsOpen, setFindingsOpen] = useState(false);
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => () => {
@@ -70,6 +70,8 @@ export function ReviewTopbarActions({
   const approved = reviews.counts.approved ?? 0;
   const verified = verification?.version === version;
   const errorCount = verified ? Number(verification?.metrics.error_count ?? 0) : 0;
+  const warningCount = verified ? Number(verification?.metrics.warning_count ?? 0) : 0;
+  const pairCheck = verified ? verification?.pair_check : undefined;
   const canBaseline =
     !locked && reviews.total > 0 && approved === reviews.total && verified && errorCount === 0;
 
@@ -81,7 +83,19 @@ export function ReviewTopbarActions({
         try {
           const task = await verificationStatus(reportId, task_id);
           if (task.status === "completed") {
-            onVerification(await getVerification(reportId));
+            const result = await getVerification(reportId);
+            onVerification(result);
+            if (result) {
+              const description = result.pair_check ? t("step5.verify.pairCoverage", result.pair_check) : undefined;
+              const summary = t("step5.verify.finished", {
+                errors: result.metrics.error_count ?? 0,
+                warnings: result.metrics.warning_count ?? 0,
+              });
+              if (result.pair_check?.status === "partial") toast.warning(summary, { description });
+              else toast.info(summary, { description });
+            } else {
+              toast.info(t("step5.verify.noCurrentResult"));
+            }
             setVerifying(false);
           } else if (task.status === "failed") {
             toast.error(task.error || t("step5.verify.failed"));
@@ -121,7 +135,9 @@ export function ReviewTopbarActions({
       ? t("step5.verify.stale", { version: verification.version })
       : errorCount > 0
         ? t("step5.verify.errors", { count: errorCount })
-        : t("step5.verify.clean");
+        : warningCount > 0
+          ? t("step5.verify.warnings", { count: warningCount })
+          : t("step5.verify.clean");
 
   return (
     <div className="flex min-w-0 items-center gap-3">
@@ -132,35 +148,47 @@ export function ReviewTopbarActions({
         <Progress value={reviews.total ? (approved / reviews.total) * 100 : 0} aria-label={t("step5.progressAria")} />
       </div>
 
-      {verified && errorCount > 0 ? (
-        <div className="relative hidden md:block">
+      {verified && verification && (verification.findings.length > 0 || pairCheck) ? (
+        <div className="relative">
           <button
             type="button"
-            aria-expanded={errorsOpen}
-            onClick={() => setErrorsOpen((open) => !open)}
-            className="inline-flex items-center gap-1 rounded-md border border-destructive/30 bg-destructive/5 px-2 py-1 font-mono text-[10px] font-medium text-destructive transition-colors hover:bg-destructive/10"
+            aria-expanded={findingsOpen}
+            aria-label={verifyLabel}
+            title={verifyLabel}
+            onClick={() => setFindingsOpen((open) => !open)}
+            className={cn(
+              "inline-flex items-center gap-1 rounded-md border px-2 py-1 font-mono text-[10px] font-medium transition-colors hover:bg-muted",
+              errorCount > 0 ? "border-destructive/30 text-destructive" : "border-border text-muted-foreground",
+            )}
           >
-            <TriangleAlert className="size-3" aria-hidden />
-            {verifyLabel}
-            <ChevronDown className={cn("size-3 transition-transform", errorsOpen && "rotate-180")} aria-hidden />
+            {errorCount > 0 || warningCount > 0
+              ? <TriangleAlert className="size-3" aria-hidden />
+              : <ShieldCheck className="size-3" aria-hidden />}
+            <span className="hidden lg:inline">{verifyLabel}</span>
+            <ChevronDown className={cn("size-3 transition-transform", findingsOpen && "rotate-180")} aria-hidden />
           </button>
-          {errorsOpen ? (
+          {findingsOpen ? (
             <>
-              <div className="fixed inset-0 z-40" aria-hidden onClick={() => setErrorsOpen(false)} />
-              <div className="absolute right-0 top-full z-50 mt-2 w-96 overflow-hidden rounded-xl border border-border bg-card shadow-xl ring-1 ring-foreground/10">
+              <div className="fixed inset-0 z-40" aria-hidden onClick={() => setFindingsOpen(false)} />
+              <div className="fixed inset-x-2 top-14 z-50 overflow-hidden rounded-xl border border-border bg-card shadow-xl ring-1 ring-foreground/10 md:absolute md:inset-x-auto md:right-0 md:top-full md:mt-2 md:w-96">
                 <p className="border-b border-border/70 px-3 py-2 font-mono text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
                   {t("step5.verify.listTitle")}
                 </p>
+                {pairCheck && (
+                  <div className="border-b border-border/70 px-3 py-2 text-xs text-muted-foreground">
+                    {pairCheck.status === "partial" && <p className="font-medium">{t("step5.verify.partial")}</p>}
+                    <p>{t("step5.verify.pairCoverage", pairCheck)}</p>
+                  </div>
+                )}
                 <ul className="max-h-80 overflow-y-auto p-1">
-                  {verification!.findings
-                    .filter((f) => f.severity === "error")
+                  {verification.findings
                     .map((finding, index) => (
                       <li key={`${finding.req_id}-${finding.code}-${index}`}>
                         <button
                           type="button"
                           disabled={!finding.req_id}
                           onClick={() => {
-                            setErrorsOpen(false);
+                            setFindingsOpen(false);
                             if (finding.req_id) onOpenFinding(finding.req_id);
                           }}
                           className="flex w-full flex-col gap-0.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-muted/70 disabled:cursor-default"
@@ -168,8 +196,12 @@ export function ReviewTopbarActions({
                           <span className="flex items-center gap-2">
                             <span className="font-mono text-[11px] font-semibold text-primary">
                               {finding.req_id ?? t("step5.verify.document")}
+                              {finding.related_req_id ? ` ↔ ${finding.related_req_id}` : ""}
                             </span>
-                            <span className="rounded bg-destructive/10 px-1 font-mono text-[9px] uppercase text-destructive">
+                            <span className={cn(
+                              "rounded px-1 font-mono text-[9px] uppercase",
+                              finding.severity === "error" ? "bg-destructive/10 text-destructive" : "bg-muted text-muted-foreground",
+                            )}>
                               {finding.code}
                             </span>
                           </span>
@@ -178,13 +210,13 @@ export function ReviewTopbarActions({
                       </li>
                     ))}
                 </ul>
-                {onFixAll && !locked ? (
+                {errorCount > 0 && onFixAll && !locked ? (
                   <div className="border-t border-border/70 p-2">
                     <Button
                       size="sm"
                       className="w-full"
                       onClick={() => {
-                        setErrorsOpen(false);
+                        setFindingsOpen(false);
                         onFixAll();
                       }}
                     >
@@ -201,7 +233,7 @@ export function ReviewTopbarActions({
         <span
           className={cn(
             "hidden font-mono text-[10px] md:inline",
-            verified ? "text-chart-3" : "text-muted-foreground",
+            verified && pairCheck?.status !== "partial" ? "text-chart-3" : "text-muted-foreground",
           )}
         >
           {verifyLabel}

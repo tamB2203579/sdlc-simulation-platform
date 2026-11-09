@@ -502,6 +502,7 @@
     "loading": "Đang tải phiên bản…",
     "empty": "Chưa có phiên bản nào được lưu.",
     "current": "hiện tại",
+    "baseline": "Baseline",
     "source": {
      "compiled": "Bản biên dịch",
      "edited": "Bản chỉnh sửa"
@@ -648,8 +649,8 @@
    "scopeSelection": "Đoạn đã chọn",
    "scopePassage": "Đoạn trích",
    "diff": "Thay đổi",
-   "before": "Trước",
-   "after": "Sau",
+   "reject": "Từ chối",
+   "rejected": "Đã từ chối đề xuất",
    "apply": "Áp dụng",
    "applyAnyway": "Vẫn áp dụng",
    "applied": "Đã áp dụng",
@@ -716,8 +717,13 @@
    "stale": "Đã kiểm tra v{version} (cũ)",
    "errors": "{count} lỗi kiểm tra",
    "clean": "Kiểm tra không có lỗi",
+   "warnings": "{count} cảnh báo kiểm tra",
+   "finished": "Kiểm tra xong với {errors} lỗi và {warnings} cảnh báo",
+   "noCurrentResult": "Phiên bản này chưa có kết quả. Hãy chạy lại kiểm tra.",
+   "partial": "Kiểm tra cặp yêu cầu chưa đầy đủ",
+   "pairCoverage": "Đã phân loại {classified}/{candidates} cặp ứng viên. Có {inconclusive} cặp chưa kết luận và {skipped} cặp chưa xét.",
    "failed": "Kiểm tra thất bại",
-   "listTitle": "Lỗi verification",
+   "listTitle": "Kết quả kiểm tra",
    "document": "Tài liệu",
    "fixAll": "Sửa tất cả với Agent"
   },

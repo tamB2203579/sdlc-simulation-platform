@@ -201,11 +201,11 @@ def test_stamped_ids_stay_with_hand_added_requirements():
     from app.services.report.requirements_sync import stamp_requirement_ids
     prior = [{"req_id": "FR-001", "statement": "book a court", "kind": "functional"}]
     blk = lambda head, text: f"#### {head}\nThe system SHALL {text}.\n"
-    v2, _ = stamp_requirement_ids(blk("[FR-001] book", "book a court") + blk("New A", "send a receipt"), prior, "X")
+    v2, v2_records = stamp_requirement_ids(blk("[FR-001] book", "book a court") + blk("New A", "send a receipt"), prior, "X")
     assert "#### [FR-002] New A" in v2
 
     # Another hand-added block above it no longer shifts New A's id.
-    v3, records = stamp_requirement_ids(blk("New Z", "log bookings") + v2, prior, "X", ["FR-002"])
+    v3, records = stamp_requirement_ids(blk("New Z", "log bookings") + v2, v2_records, "X", ["FR-002"])
     assert [r["req_id"] for r in records] == ["FR-003", "FR-001", "FR-002"]
     assert v3.splitlines()[0] == "#### [FR-003] New Z"
 
@@ -346,7 +346,8 @@ def _clean_report() -> str:
     state = ReportManager.create_report(sim_id, project_id, None, "nasa")
     state.status = ReportStatus.COMPLETED
     ReportManager.save_state(state)
-    sections = "\n\n".join(f"## {i}. Chapter" for i in range(1, 9))
+    from app.services.report.templates import get_template
+    sections = "\n\n".join(f"## {section.title}\n\nSection content." for section in get_template("nasa").sections())
     ReportManager.save_content(state.report_id, {
         "report_id": state.report_id, "domain": "CLEAN", "standard": "nasa",
         "markdown_content": sections + "\n\n#### [SRS-CLEAN-001] book\nThe system shall book a court.\n",
@@ -394,6 +395,31 @@ def test_review_resets_when_statement_changes(report_dirs):
     st = get_review_state(rid)
     assert st["requirements"][0]["status"] == "pending"  # changed requirement goes back to pending
     assert st["review_status"] != "approved"  # the sign-off no longer holds
+
+
+def test_version_history_keeps_a_legacy_baseline_after_a_new_save(report_dirs):
+    from app.services.report.review import approve, get_review_state, set_requirement_review
+    from app.services.report.verify import run_verification
+    from app.services.report.versions import list_versions, save_edited_version
+    from app.utils.json_store import read_json, write_json_atomic
+
+    rid = _clean_report()
+    run_verification(rid)
+    set_requirement_review(rid, "SRS-CLEAN-001", "approved", 1)
+    approve(rid, 1)
+    assert list_versions(rid)[0]["is_baseline"] is True
+
+    # An approval saved by an earlier release has only approved_version.
+    path = os.path.join(ReportManager.report_dir(rid), "reviews.json")
+    reviews = read_json(path)
+    reviews.pop("baseline_versions")
+    write_json_atomic(path, reviews)
+
+    content = ReportManager.get_content(rid)
+    markdown = content["markdown_content"].replace("book a court.", "cancel a booking.")
+    save_edited_version(rid, markdown, 1)
+    assert get_review_state(rid)["approved_version"] is None
+    assert [(v["version"], v["is_baseline"]) for v in list_versions(rid)] == [(2, False), (1, True)]
 
 
 def test_export_shows_draft_then_approved_signoff(report_dirs):
@@ -650,16 +676,23 @@ def test_by_simulation_404_without_report(report_client):
 
 # ---- diagram engine ----
 
+@pytest.fixture
+def diagram_renderer(monkeypatch):
+    monkeypatch.setattr("app.services.report.diagrams._validate_source", lambda *_: None)
+
 class _FakeDiagramLLM:
     model = "fake-diagram"
 
     def chat_json(self, messages, json_schema=None, schema_name="", max_tokens=None):
-        return {"title": "Use Cases", "mermaid": "flowchart LR\n  Player-->Book", "linked_req_ids": ["SRS-X-001", "bogus"]}
+        source = "@startuml\nactor Player\n@enduml" if "PLANTUML" in messages[0]["content"] else "flowchart TB\nPlayer-->Book"
+        return {"title": "Use Cases", "mermaid": source, "linked_req_ids": ["SRS-X-001", "bogus"]}
 
 
 def _report_with_requirements() -> str:
     sim_id, project_id = _finished_simulation()
     state = ReportManager.create_report(sim_id, project_id, None, "nasa")
+    state.status = ReportStatus.COMPLETED
+    ReportManager.save_state(state)
     ReportManager.save_content(state.report_id, {
         "report_id": state.report_id,
         "title": "Court Booking SRS",
@@ -671,7 +704,7 @@ def _report_with_requirements() -> str:
     return state.report_id
 
 
-def test_generate_diagram_stores_mermaid_and_validates_links(report_dirs):
+def test_generate_diagram_stores_mermaid_and_validates_links(report_dirs, diagram_renderer):
     from app.services.report.diagrams import generate_diagram
 
     report_id = _report_with_requirements()
@@ -682,7 +715,7 @@ def test_generate_diagram_stores_mermaid_and_validates_links(report_dirs):
     assert ReportManager.get_diagrams(report_id)[0]["diagram_id"] == rec["diagram_id"]
 
 
-def test_generate_diagram_keeps_every_request_in_type_order(report_dirs):
+def test_generate_diagram_keeps_every_request_in_type_order(report_dirs, diagram_renderer):
     from app.services.report.diagrams import generate_diagram
 
     report_id = _report_with_requirements()
@@ -710,7 +743,7 @@ def test_use_case_direction_is_on_its_own_line(source):
     assert lines == ["@startuml", "left to right direction", "actor A", "@enduml"]
 
 
-def test_generate_diagram_stores_a_left_to_right_use_case(report_dirs):
+def test_generate_diagram_stores_a_left_to_right_use_case(report_dirs, diagram_renderer):
     from app.services.report.diagrams import generate_diagram
 
     class _SameLineLLM(_FakeDiagramLLM):
@@ -721,7 +754,7 @@ def test_generate_diagram_stores_a_left_to_right_use_case(report_dirs):
     assert record["mermaid"].startswith("@startuml\nleft to right direction\nactor A")
 
 
-def test_delete_diagram_removes_only_that_diagram(report_dirs):
+def test_delete_diagram_removes_only_that_diagram(report_dirs, diagram_renderer):
     from app.services.report.diagrams import generate_diagram
 
     report_id = _report_with_requirements()
@@ -765,7 +798,7 @@ def test_every_diagram_type_has_a_spec():
 
 
 @pytest.mark.parametrize("dtype", ["class", "activity", "state", "component", "deployment", "er"])
-def test_generate_software_design_diagram_types(report_dirs, dtype):
+def test_generate_software_design_diagram_types(report_dirs, diagram_renderer, dtype):
     from app.services.report.diagrams import generate_diagram
     rec = generate_diagram(_report_with_requirements(), dtype, llm_client=_FakePlantumlLLM())
     assert rec["type"] == dtype and rec["format"] == "plantuml"
@@ -783,7 +816,7 @@ def test_grounding_includes_data_for_structural_types():
     assert "Booking" not in _grounding(reqs, "use_case")  # use-case view ignores structural data
 
 
-def _fake_gen_diagram(report_id, diagram_type, progress_callback=None, llm_client=None):
+def _fake_gen_diagram(report_id, diagram_type, progress_callback=None, llm_client=None, *, expected_version=None):
     rec = {"diagram_id": "diag_000000000000", "report_id": report_id, "type": diagram_type,
            "title": "T", "mermaid": "flowchart LR\n A-->B", "linked_req_ids": [],
            "drawio_xml": "", "svg": "", "png": ""}
@@ -895,12 +928,15 @@ def test_export_zip_bundles_md_docx_and_manifest(report_dirs):
         assert manifest["standard"] == "nasa" and manifest["version"] == 1
 
 
-def test_export_zip_gives_each_diagram_four_files(report_dirs):
+def test_export_zip_gives_each_diagram_four_files(report_dirs, monkeypatch):
     import base64
     import io
     import json
     import zipfile
+    from app.services.report import export
     from app.services.report.export import export_zip
+
+    monkeypatch.setattr(export, "_render_pdf", lambda document: b"%PDF")  # no Chromium needed
 
     rid = _completed_report_with_content()
     png = "data:image/png;base64," + base64.b64encode(b"png-bytes").decode()
@@ -964,6 +1000,11 @@ def test_export_unsupported_and_generating(report_dirs):
     with pytest.raises(ExportError, match="compil"):
         export_report(gen.report_id, "md")
 
+
+def test_report_rtm_lists_the_diagrams_linked_to_each_requirement(report_client):
+    rid = _completed_report_with_content()
+    rtm = report_client.get(f"/api/report/{rid}").get_json()["data"]["rtm"]
+    assert rtm[0]["diagram_ids"] == ["diag_000000000000"]
 
 def test_export_route_md_and_errors(report_client):
     rid = _completed_report_with_content()
@@ -1296,8 +1337,8 @@ def test_acceptance_criteria_added_to_an_existing_requirement_are_synced():
     criteria = sync_requirements(md, stored, "X")[0]["acceptance_criteria"]
     assert criteria[0]["source_rowids"] == [7]  # an unchanged criterion keeps its stored record
     assert criteria[1]["then"] == "hệ thống giữ slot 10 phút"
-    # A block without criteria lines keeps the stored ones.
-    assert sync_requirements("#### [FR-001] Giữ slot\nHệ thống phải giữ slot.\n", stored, "X")[0]["acceptance_criteria"] == stored[0]["acceptance_criteria"]
+    # Removing the acceptance block removes the stored criteria.
+    assert sync_requirements("#### [FR-001] Giữ slot\nHệ thống phải giữ slot.\n", stored, "X")[0]["acceptance_criteria"] == []
 
 
 class _RelinkingNormalizer(_FakeNormalizer):
@@ -1334,3 +1375,31 @@ def test_compiling_relinks_a_set_saved_by_an_older_link_method_once(report_dirs,
     assert _RelinkingNormalizer.relinked == 1
     assert [r["req_id"] for r in again["requirements"]] == [r["req_id"] for r in first["requirements"]]
     assert all(r["graph_node_ids"] == ["fresh-node"] for r in again["requirements"])
+
+
+def test_verify_discloses_failed_and_skipped_pair_classifications(monkeypatch):
+    from app.services.report import verify
+
+    class Unavailable:
+        def chat(self, *args, **kwargs):
+            raise ConnectionError("provider unavailable")
+
+    reqs = [{"req_id": f"FR-{i:03}", "statement": f"Requirement {i}"} for i in range(14)]
+    monkeypatch.setattr(verify, "similar_pairs", lambda *_a, **_k: [(0, i, 0.99) for i in range(1, 14)])
+    coverage = {}
+    findings = verify._duplicate_findings(reqs, Unavailable(), coverage)
+
+    assert coverage == {"status": "partial", "candidates": 13, "classified": 0, "inconclusive": 12, "skipped": 1}
+    assert {f["code"] for f in findings} == {"pair_check_incomplete", "possible_duplicate"}
+
+
+def test_verify_structure_ignores_headings_in_code_and_rejects_empty_chapters():
+    from app.services.report.templates import get_template
+    from app.services.report.verify import _structure_findings
+
+    titles = [section.title for section in get_template("nasa").sections()]
+    fake = "  ~~~\n" + "\n".join(f"## {title}" for title in titles) + "\n  ~~~"
+    assert len(_structure_findings(fake, "nasa")) == len(titles)
+    real = "\n\n".join(f"## {title}\n\nBody text." for title in titles[1:])
+    findings = _structure_findings(f"## {titles[0]}\n\n{real}", "nasa")
+    assert [f["section"] for f in findings] == titles[:1]

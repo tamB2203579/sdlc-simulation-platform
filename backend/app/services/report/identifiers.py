@@ -161,9 +161,9 @@ def build_rtm(requirements: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return [
         {
             "req_id": r["req_id"],
-            "thread_id": r["thread_id"],
-            "graph_node_ids": list(r["graph_node_ids"]),
-            "source_rowids": list(r["source_rowids"]),
+            "thread_id": r.get("thread_id"),
+            "graph_node_ids": list(r.get("graph_node_ids") or []),
+            "source_rowids": list(r.get("source_rowids") or []),
             "diagram_ids": [],
         }
         for r in requirements

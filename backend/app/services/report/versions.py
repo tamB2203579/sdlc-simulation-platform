@@ -14,8 +14,9 @@ from typing import Any, Dict, List, Optional
 from app.models.report_model import ReportManager, ReportState, ReportStatus, snapshot_meta
 from app.models.task_model import task_manager
 from app.services.report.generator import outline_from_markdown
-from app.services.report.identifiers import REQ_ID_PATTERN
-from app.services.report.requirements_sync import stamp_requirement_ids
+from app.services.report.identifiers import REQ_ID_PATTERN, build_rtm
+from app.services.report.requirements_sync import current_requirements, stamp_requirement_ids
+from app.services.report.review import get_baseline_versions
 from app.utils.timestamps import utc_now_iso
 
 # Longest markdown accepted from the editor.
@@ -55,6 +56,14 @@ def _version_info(content: Dict[str, Any], version: int, is_current: bool) -> Di
     return {**snapshot_meta(content, version), "is_current": is_current}
 
 
+def _freeze_version(state: ReportState, content: Dict[str, Any]) -> None:
+    ReportManager.save_version_snapshot(state.report_id, state.version, {
+        **content,
+        "version": state.version,
+        "diagrams": ReportManager.get_diagrams(state.report_id),
+    })
+
+
 def save_edited_version(report_id: str, markdown: str, base_version: int) -> Dict[str, Any]:
     """Save edited markdown as a new version and return the new document; unchanged text is not re-versioned."""
     if not isinstance(markdown, str):
@@ -72,14 +81,17 @@ def save_edited_version(report_id: str, markdown: str, base_version: int) -> Dic
             raise VersionConflict(state.version)
 
         content = ReportManager.get_content(report_id) or {}
-        compiled = content.get("requirements") or []
-        issued = (set(content.get("issued_req_ids") or ()) | {str(r["req_id"]) for r in compiled if r.get("req_id")}
+        domain = content.get("domain") or ""
+        prior = current_requirements(content, domain)
+        issued = (set(content.get("issued_req_ids") or ()) | {r["req_id"] for r in prior}
+                  | {r["req_id"] for r in content.get("requirements") or [] if r.get("req_id")}
                   | set(_REQ_ID.findall(content.get("markdown_content") or "")))  # ids of blocks this save folds or drops
-        markdown, synced = stamp_requirement_ids(markdown, compiled, content.get("domain") or "", issued)
+        markdown, synced = stamp_requirement_ids(markdown, prior, domain, issued,
+                                                 previous_markdown=content.get("markdown_content") or "")
         if content.get("markdown_content", "") == markdown:
             return {**content, "version": state.version}
 
-        ReportManager.save_version_snapshot(report_id, state.version, {**content, "version": state.version})
+        _freeze_version(state, content)
 
         now = utc_now_iso()
         new_version = state.version + 1
@@ -87,6 +99,9 @@ def save_edited_version(report_id: str, markdown: str, base_version: int) -> Dic
             **content,
             "markdown_content": markdown,
             "sections": outline_from_markdown(markdown, content.get("sections")),
+            "requirements": synced,
+            "requirements_synced": True,
+            "rtm": build_rtm(synced),
             "traceability_drift": traceability_drift(markdown, synced),
             "issued_req_ids": sorted(issued | {r["req_id"] for r in synced}),
             "version": new_version,
@@ -120,8 +135,8 @@ def begin_recompile(report_id: str, graph_id: Optional[str] = None, generate_tas
             raise ReportNotFound("Report not found")
 
         content = ReportManager.get_content(report_id) or {}
-        if content.get("markdown_content"):
-            ReportManager.save_version_snapshot(report_id, state.version, {**content, "version": state.version})
+        if content.get("markdown_content") or content.get("source") == "edited":
+            _freeze_version(state, content)
             state.version += 1
         ReportManager.save_content(report_id, {"report_id": report_id, "markdown_content": "", "sections": [],
                                                "requirements": [], "rtm": [], "open_items": []})
@@ -138,7 +153,7 @@ def begin_recompile(report_id: str, graph_id: Optional[str] = None, generate_tas
 
 
 def list_versions(report_id: str) -> List[Dict[str, Any]]:
-    """Every version of a report, newest first; the current one is flagged."""
+    """Every version of a report, newest first, with current and baseline flags."""
     state = ReportManager.get_state(report_id)
     if state is None:
         raise ReportNotFound("Report not found")
@@ -154,7 +169,8 @@ def list_versions(report_id: str) -> List[Dict[str, Any]]:
         snapshot = ReportManager.get_version_snapshot(report_id, number)  # snapshot missing from the index
         if snapshot is not None:
             versions.append(_version_info(snapshot, number, False))
-    return versions
+    baselines = get_baseline_versions(report_id)
+    return [{**entry, "is_baseline": entry["version"] in baselines} for entry in versions]
 
 
 def get_version(report_id: str, version: int) -> Optional[Dict[str, Any]]:

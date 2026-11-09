@@ -14,6 +14,7 @@ from app.services.report.diagrams import DIAGRAM_TYPES, diagram_patch_error, gen
 from app.services.report.export import ExportError, ExportFormatError, ExportNotReady, ExportUnavailable, export_report
 from app.services.report.generator import generate_and_save_report
 from app.services.report.graph_sync import sync_in_background
+from app.services.report.identifiers import build_rtm
 from app.services.report.requirements_sync import current_requirements
 from app.services.report.review import (
     ReviewConflict,
@@ -182,7 +183,7 @@ def reports_by_simulation(sim_id: str):
     return jsonify({"success": True, "data": [_summary(s) for s in ReportManager.list_by_simulation(sim_id)]})
 
 
-def _diagram_task(report_id: str, diagram_type: str, task_id: str) -> None:
+def _diagram_task(report_id: str, diagram_type: str, task_id: str, version: int) -> None:
     """Background diagram generation; surfaces failures to the task."""
     try:
         task_manager.update(task_id, status=TaskStatus.PROCESSING, message="Generating diagram...", progress=10)
@@ -190,6 +191,7 @@ def _diagram_task(report_id: str, diagram_type: str, task_id: str) -> None:
             report_id,
             diagram_type,
             progress_callback=lambda msg, pct: task_manager.update(task_id, message=msg, progress=pct),
+            expected_version=version,
         )
         task_manager.complete(task_id, result={"diagram_id": record["diagram_id"], "type": diagram_type})
     except Exception as exc:  # noqa: BLE001
@@ -212,11 +214,11 @@ def generate_diagram_route(report_id: str):
         return jsonify({"success": False, "error": f"type must be one of {list(DIAGRAM_TYPES)}"}), 400
 
     content = ReportManager.get_content(report_id)
-    if not content or not content.get("requirements"):
+    if not content or not current_requirements(content, content.get("domain") or ""):
         return jsonify({"success": False, "error": "Report has no requirements yet"}), 409
 
     task = task_manager.create("diagram_generate")
-    threading.Thread(target=_diagram_task, args=(report_id, diagram_type, task.task_id), daemon=True).start()
+    threading.Thread(target=_diagram_task, args=(report_id, diagram_type, task.task_id, state.version), daemon=True).start()
     return jsonify({"success": True, "data": {"task_id": task.task_id, "type": diagram_type}}), 202
 
 
@@ -418,8 +420,17 @@ def _document_payload(state, content: Dict[str, Any], version: int) -> Dict[str,
     """A report document as the report UI reads it (current or a saved version)."""
     markdown = content.get("markdown_content") or ""
     synced = current_requirements(content, content.get("domain") or "")
+    historical = version != state.version
+    diagrams = (content.get("diagrams") or []) if historical else ReportManager.get_diagrams(state.report_id)
+    rows = build_rtm(synced) if content.get("source") == "edited" else content.get("rtm") or []
+    rtm = [
+        {**row, "diagram_ids": [d["diagram_id"] for d in diagrams if row.get("req_id") in (d.get("linked_req_ids") or [])]}
+        for row in rows
+    ]
     return {
-        **content,
+        **{k: v for k, v in content.items() if k != "diagrams"},
+        "diagram_history_unavailable": historical and "diagrams" not in content,
+        "rtm": rtm,
         "requirements": synced,  # the records of the text as it reads, so every id links to its graph nodes
         "traceability_drift": traceability_drift(markdown, synced) if content.get("source") == "edited" else None,
         "report_id": state.report_id,
@@ -485,11 +496,12 @@ def report_version(report_id: str, version: int):
     """The SRS document as it was at one saved version."""
     if not ReportManager.is_valid_report_id(report_id):
         return jsonify({"success": False, "error": "Invalid report ID"}), 404
-    try:
-        content = get_version(report_id, version)
-    except ReportNotFound as exc:
-        return jsonify({"success": False, "error": str(exc)}), 404
-    if content is None:
-        return jsonify({"success": False, "error": f"Version {version} not found"}), 404
-    state = ReportManager.get_state(report_id)
-    return jsonify({"success": True, "data": _document_payload(state, content, version)})
+    with ReportManager.report_lock(report_id):
+        try:
+            content = get_version(report_id, version)
+        except ReportNotFound as exc:
+            return jsonify({"success": False, "error": str(exc)}), 404
+        if content is None:
+            return jsonify({"success": False, "error": f"Version {version} not found"}), 404
+        state = ReportManager.get_state(report_id)
+        return jsonify({"success": True, "data": _document_payload(state, content, version)})

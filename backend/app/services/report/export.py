@@ -13,6 +13,7 @@ import base64
 import html
 import io
 import json
+import os
 import re
 import zipfile
 from typing import Any, Dict, List, Optional, Tuple
@@ -78,20 +79,25 @@ class ExportResult:
 
 def _load(report_id: str, version: Optional[int]) -> Tuple[Any, Dict[str, Any], List[Dict[str, Any]], str]:
     """Return (state, content, diagrams, base_filename) or raise ExportError (404/409 intent)."""
-    state = ReportManager.get_state(report_id)
-    if state is None:
-        raise ExportError("Report not found")
-    if state.status == ReportStatus.GENERATING:
-        raise ExportNotReady("The SRS is still being compiled")
+    with ReportManager.report_lock(report_id):
+        state = ReportManager.get_state(report_id)
+        if state is None:
+            raise ExportError("Report not found")
+        if state.status == ReportStatus.GENERATING:
+            raise ExportNotReady("The SRS is still being compiled")
 
-    if version is not None and version != state.version:
-        content = ReportManager.get_version_snapshot(report_id, version)
-        if content is None:
-            raise ExportError(f"Version {version} not found")
-    else:
-        content = ReportManager.get_content(report_id) or {}
-
-    diagrams = ReportManager.get_diagrams(report_id)
+        if version is not None and version != state.version:
+            content = ReportManager.get_version_snapshot(report_id, version)
+            if content is None:
+                raise ExportError(f"Version {version} not found")
+            diagrams = content.get("diagrams") or []
+            if "diagrams" not in content:
+                note = "Diagram history is unavailable for this saved version."
+                content = {**content, "markdown_content": f"> {note}\n\n{content.get('markdown_content', '')}",
+                           "diagram_history_unavailable": True}
+        else:
+            content = ReportManager.get_content(report_id) or {}
+            diagrams = ReportManager.get_diagrams(report_id)
     project = ProjectManager.get_project(state.project_id) if state.project_id else None
     name = (project.name if project else None) or content.get("domain") or "SRS"
     base = f"{_SLUG.sub('-', name).strip('-') or 'SRS'}_SRS_v{version or state.version}"
@@ -305,6 +311,17 @@ def _markdown_to_html(md: str, title: str, diagrams: List[Dict[str, Any]]) -> st
     )
 
 
+def pdf_renderer_available() -> bool:
+    """True when Playwright and its Chromium binary are installed, so PDF export works."""
+    try:
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as p:
+            return os.path.exists(p.chromium.executable_path)
+    except Exception:  # noqa: BLE001 - any failure means PDF export will not work either
+        return False
+
+
 def _render_pdf(document: str) -> bytes:
     """Print HTML to PDF in a browser with JavaScript off and no network, so the document cannot reach any service."""
     try:
@@ -371,7 +388,9 @@ def _missing_note(extensions: List[str]) -> str:
 
 def export_drawio(report_id: str, version: Optional[int] = None, diagram_id: Optional[str] = None) -> ExportResult:
     """One diagram's .drawio when diagram_id is given, else a .zip of every converted diagram's .drawio."""
-    _, _content, diagrams, base = _load(report_id, version)
+    _, content, diagrams, base = _load(report_id, version)
+    if content.get("diagram_history_unavailable"):
+        raise ExportError("Diagram history is unavailable for this saved version.")
     if not diagrams:
         raise ExportError("No diagrams to export")
 

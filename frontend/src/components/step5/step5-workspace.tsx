@@ -444,6 +444,7 @@ function Step5WorkspaceBody({ simulationId }: { simulationId: string }) {
             <ExportArtifactsDropdown
               reportId={reportId}
               version={reviews.approved_version ?? undefined}
+              historical={reviews.approved_version != null && reviews.approved_version !== version}
               label={
                 reviews.approved_version
                   ? t("step5.export.baseline", { version: reviews.approved_version })

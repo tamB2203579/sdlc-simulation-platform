@@ -25,7 +25,7 @@ const FORMATS: { fmt: ExportFormat; Icon: LucideIcon }[] = [
   { fmt: "zip", Icon: Package },
 ];
 
-export function ExportArtifactsDropdown({ reportId, version, label }: ExportArtifactsDropdownProps) {
+export function ExportArtifactsDropdown({ reportId, version, historical, label }: ExportArtifactsDropdownProps) {
   const { t } = useT();
   const [open, setOpen] = useState(false);
   const [preparing, setPreparing] = useState(false);
@@ -68,7 +68,7 @@ export function ExportArtifactsDropdown({ reportId, version, label }: ExportArti
   const download = async (fmt: ExportFormat) => {
     if (!reportId) return;
     setOpen(false);
-    if ((fmt === "drawio" || fmt === "zip") && !(await prepareDiagrams(reportId, fmt))) return;
+    if (!historical && (fmt === "drawio" || fmt === "zip") && !(await prepareDiagrams(reportId, fmt))) return;
     const a = document.createElement("a");
     a.href = exportUrl(reportId, fmt, { version });
     a.rel = "noopener";

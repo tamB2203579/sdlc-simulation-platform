@@ -106,6 +106,7 @@ export interface ReportVersionInfo {
   saved_at: string | null;
   chars: number;
   is_current: boolean;
+  is_baseline?: boolean;
 }
 
 export interface ReportSummary {
@@ -203,8 +204,14 @@ export function saveReport(
 }
 
 /** Every saved version of the SRS, newest first. */
-export function listReportVersions(reportId: string): Promise<ReportVersionInfo[]> {
-  return apiData<ReportVersionInfo[]>(`/api/report/${reportId}/versions`);
+export async function listReportVersions(reportId: string): Promise<ReportVersionInfo[]> {
+  const versions = await apiData<ReportVersionInfo[]>(`/api/report/${reportId}/versions`);
+  if (!versions.length || versions.some((entry) => entry.is_baseline !== undefined)) return versions;
+
+  // A backend started before baseline flags were added still exposes the latest sign-off.
+  const review = await getReviews(reportId).catch(() => null);
+  if (review?.review_status !== "approved") return versions;
+  return versions.map((entry) => ({ ...entry, is_baseline: entry.version === review.approved_version }));
 }
 
 /** The SRS document as it was at one saved version. */
@@ -298,12 +305,20 @@ export interface VerificationFinding {
   severity: "error" | "warning" | string;
   message: string;
   req_id?: string | null;
+  related_req_id?: string | null;
 }
 
 export interface Verification {
   version: number;
-  metrics: { error_count?: number; [key: string]: unknown };
+  metrics: { error_count?: number; warning_count?: number; [key: string]: unknown };
   findings: VerificationFinding[];
+  pair_check?: {
+    status: "complete" | "partial";
+    candidates: number;
+    classified: number;
+    inconclusive: number;
+    skipped: number;
+  };
   generated_at?: string;
 }
 

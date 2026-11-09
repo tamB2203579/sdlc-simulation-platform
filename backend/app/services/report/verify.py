@@ -18,7 +18,9 @@ import os
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.models.report_model import ReportManager
+import mistune
+
+from app.models.report_model import ReportManager, ReportStatus
 from app.services.report.requirements_sync import current_requirements
 from app.services.report.templates import get_template
 from app.utils.embeddings import similar_pairs
@@ -34,6 +36,8 @@ _SIM_THRESHOLD = 0.86
 _LEXICAL_THRESHOLD = 0.72
 # Cap the pairs sent to the LLM for confirmation so a large SRS cannot fan out into many calls.
 _MAX_LLM_PAIRS = 12
+# Reasoning models spend completion tokens before writing the visible verdict.
+_PAIR_CLASSIFICATION_TOKENS = 1536
 
 # Vague, unverifiable wording, in both document languages. Deliberately short — only clearly vague terms,
 # and only flagged when the requirement has no acceptance criteria, to keep false positives low.
@@ -95,6 +99,9 @@ def _requirement_findings(reqs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         if not (req.get("graph_node_ids") or req.get("source_rowids")):
             findings.append(_finding("missing_traceability", "error",
                                      "Requirement has no link to meeting evidence or a graph node.", rid))
+        elif req.get("traceability_needs_review"):
+            findings.append(_finding("traceability_needs_review", "warning",
+                                     "The statement changed. Check whether the existing evidence still supports it.", rid))
         if (req.get("verification_method") or "") not in ("test", "demonstration", "inspection", "analysis"):
             findings.append(_finding("missing_verification", "warning",
                                      "Requirement has no verification method.", rid))
@@ -117,19 +124,31 @@ def _requirement_findings(reqs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return findings
 
 
-def _structure_findings(markdown: str, standard: str) -> List[Dict[str, Any]]:
-    """Findings for mandated top-level chapters of the standard that the document is missing.
+def _heading_text(token: Dict[str, Any]) -> str:
+    if "children" in token:
+        return "".join(_heading_text(child) for child in token["children"])
+    return token.get("raw", "")
 
-    Checked by chapter number ("## 3.") so the check is independent of document language. Subsections are
-    not flagged — a standard subsection with no requirement is expected and is collapsed by the template.
-    """
-    text = markdown or ""
+
+def _structure_findings(markdown: str, standard: str) -> List[Dict[str, Any]]:
+    """Check real, nonempty top-level chapters against the template's chapter titles."""
+    parse = mistune.create_markdown(renderer="ast")
+    populated = set()
+    heading = None
+    for token in parse(markdown or ""):
+        kind = token["type"]
+        if kind == "heading":
+            level = token["attrs"]["level"]
+            if level <= 2:
+                heading = " ".join(_heading_text(token).casefold().split()) if level == 2 else None
+        elif heading and kind not in ("blank_line", "thematic_break", "block_html"):
+            if kind != "block_code" or token.get("raw", "").strip():
+                populated.add(heading)
     findings: List[Dict[str, Any]] = []
     for section in get_template(standard).sections():
-        number = section.title.split(".", 1)[0].strip()
-        if number.isdigit() and f"## {number}." not in text:
+        if " ".join(section.title.casefold().split()) not in populated:
             findings.append(_finding("missing_section", "error",
-                                     f"Mandated section '{section.title}' is missing.", None, section=section.title))
+                                     f"Required chapter '{section.title}' is missing or empty.", None, section=section.title))
     return findings
 
 
@@ -153,9 +172,9 @@ def _lexical_pairs(statements: List[str], threshold: float) -> List[Tuple[int, i
 
 
 def _classify_pair(llm: Any, a: str, b: str) -> str:
-    """Ask the LLM whether two requirements are duplicate/conflict/distinct; distinct on any failure."""
+    """Return the classification, or inconclusive if it could not be obtained."""
     if llm is None:
-        return "duplicate"  # similarity already high; without an LLM, flag as a possible duplicate
+        return "inconclusive"
     prompt = (
         "Two software requirements are below. Answer with one word: 'duplicate' if they state the same "
         "requirement, 'conflict' if they contradict each other, or 'distinct' otherwise.\n\n"
@@ -166,31 +185,37 @@ def _classify_pair(llm: Any, a: str, b: str) -> str:
             [{"role": "system", "content": "You classify requirement pairs. Reply with one word only."},
              {"role": "user", "content": prompt}],
             temperature=0.0,
-            max_tokens=8,
-        ).strip().lower()
+            max_tokens=_PAIR_CLASSIFICATION_TOKENS,
+        ).strip().lower().rstrip(".")
     except Exception as exc:  # noqa: BLE001 - dedup must never break verification
         logger.warning("Requirement pair classification failed: %s", exc)
-        return "distinct"
-    if "conflict" in answer:
-        return "conflict"
-    if "duplicate" in answer or "same" in answer:
-        return "duplicate"
-    return "distinct"
+        return "inconclusive"
+    return answer if answer in ("conflict", "duplicate", "distinct") else "inconclusive"
 
 
-def _duplicate_findings(reqs: List[Dict[str, Any]], llm: Any) -> List[Dict[str, Any]]:
+def _duplicate_findings(reqs: List[Dict[str, Any]], llm: Any,
+                        coverage: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
     """Duplicate/conflict findings from embedding (or lexical) similarity confirmed by the LLM."""
     statements = [str(r.get("statement") or "") for r in reqs]
+    if coverage is None:
+        coverage = {}
+    coverage.update(status="complete", candidates=0, classified=0, inconclusive=0, skipped=0)
     if len(statements) < 2:
         return []
     pairs = similar_pairs(statements, threshold=_SIM_THRESHOLD)
-    confirmable = pairs is not None  # embeddings worked -> we can trust the LLM confirmation
+    confirmable = pairs is not None and llm is not None
     if pairs is None:
         pairs = _lexical_pairs(statements, _LEXICAL_THRESHOLD)
+    coverage.update(candidates=len(pairs), skipped=max(0, len(pairs) - _MAX_LLM_PAIRS))
     pairs = sorted(pairs, key=lambda p: p[2], reverse=True)[:_MAX_LLM_PAIRS]
     findings: List[Dict[str, Any]] = []
     for i, j, sim in pairs:
-        verdict = _classify_pair(llm, statements[i], statements[j]) if confirmable else "possible_duplicate"
+        verdict = _classify_pair(llm, statements[i], statements[j]) if confirmable else "inconclusive"
+        if verdict == "inconclusive":
+            coverage["inconclusive"] += 1
+            verdict = "possible_duplicate"
+        else:
+            coverage["classified"] += 1
         a_id, b_id = reqs[i].get("req_id"), reqs[j].get("req_id")
         if verdict == "conflict":
             findings.append(_finding("conflict", "error",
@@ -201,6 +226,10 @@ def _duplicate_findings(reqs: List[Dict[str, Any]], llm: Any) -> List[Dict[str, 
             findings.append(_finding("duplicate" if verdict == "duplicate" else "possible_duplicate", sev,
                                      f"Requirements {a_id} and {b_id} look like duplicates.",
                                      a_id, related_req_id=b_id, similarity=round(sim, 3)))
+    if not confirmable or coverage["inconclusive"] or coverage["skipped"]:
+        coverage["status"] = "partial"
+        findings.append(_finding("pair_check_incomplete", "warning",
+                                 "Duplicate and conflict checks were incomplete. Review similar requirements manually."))
     return findings
 
 
@@ -208,8 +237,9 @@ def _metrics(reqs: List[Dict[str, Any]], findings: List[Dict[str, Any]], rtm: Li
     """Aggregate quality metrics from the findings."""
     total = len(reqs)
     errored_ids = {f["req_id"] for f in findings if f["severity"] == "error" and f.get("req_id")}
-    traced = sum(1 for r in reqs if r.get("graph_node_ids") or r.get("source_rowids"))
-    grounded = sum(1 for r in reqs if r.get("source_rowids"))
+    traced = sum(1 for r in reqs if not r.get("traceability_needs_review")
+                 and (r.get("graph_node_ids") or r.get("source_rowids")))
+    grounded = sum(1 for r in reqs if not r.get("traceability_needs_review") and r.get("source_rowids"))
     testable = sum(1 for r in reqs if _acceptance_problem(r) is None)
     by_code: Dict[str, int] = {}
     for f in findings:
@@ -245,10 +275,13 @@ def _verify_path(report_id: str, version: int) -> str:
 
 def run_verification(report_id: str, *, llm_client: Any = None) -> Dict[str, Any]:
     """Verify the report's current version and persist the result; returns the stored result."""
-    state = ReportManager.get_state(report_id)
-    if state is None:
-        raise ValueError(f"Report not found: {report_id}")
-    content = ReportManager.get_content(report_id) or {}
+    with ReportManager.report_lock(report_id):
+        state = ReportManager.get_state(report_id)
+        if state is None:
+            raise ValueError(f"Report not found: {report_id}")
+        if state.status == ReportStatus.GENERATING:
+            raise ValueError("The SRS is still being compiled")
+        content = ReportManager.get_content(report_id) or {}
     domain = content.get("domain") or ""
     reqs = current_requirements(content, domain)
     markdown = content.get("markdown_content") or ""
@@ -264,7 +297,8 @@ def run_verification(report_id: str, *, llm_client: Any = None) -> Dict[str, Any
 
     findings = _requirement_findings(reqs)
     findings += _structure_findings(markdown, standard)
-    findings += _duplicate_findings(reqs, llm_client)
+    pair_check: Dict[str, Any] = {}
+    findings += _duplicate_findings(reqs, llm_client, pair_check)
     # Minimal RTM view for the empty-row metric; tolerant of hand-edited records missing full attributes.
     rtm = [{"req_id": r.get("req_id"), "graph_node_ids": r.get("graph_node_ids") or [],
             "source_rowids": r.get("source_rowids") or []} for r in reqs]
@@ -275,6 +309,7 @@ def run_verification(report_id: str, *, llm_client: Any = None) -> Dict[str, Any
         "standard": standard,
         "language": detect_document_language(content.get("markdown_content") or "", [r.get("statement", "") for r in reqs]),
         "metrics": _metrics(reqs, findings, rtm),
+        "pair_check": pair_check,
         "findings": sorted(findings, key=lambda f: 0 if f["severity"] == "error" else 1),
         "generated_at": utc_now_iso(),
     }
@@ -289,4 +324,5 @@ def load_verification(report_id: str) -> Optional[Dict[str, Any]]:
         return None
     path = os.path.join(ReportManager.report_dir(report_id), VERIFY_SUBDIR, f"{int(state.version):04d}.json")
     data = read_json(path)
-    return data if isinstance(data, dict) else None
+    # Earlier results cannot tell whether the pair check ran or whether chapter headings were real.
+    return data if isinstance(data, dict) and isinstance(data.get("pair_check"), dict) else None

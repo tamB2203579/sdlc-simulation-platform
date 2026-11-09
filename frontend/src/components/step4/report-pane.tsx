@@ -191,7 +191,11 @@ export function ReportPane({ className, inert }: ReportPaneProps) {
             <SrsTemplateSwitcher onCompile={openPicker} />
           ) : null}
           {showEditor ? <SrsVersionDropdown /> : null}
-          <ExportArtifactsDropdown reportId={report.reportId} />
+          <ExportArtifactsDropdown
+            reportId={report.reportId}
+            version={report.openedVersion ?? undefined}
+            historical={report.openedVersion !== null}
+          />
         </div>
       </header>
 

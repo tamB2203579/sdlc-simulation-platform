@@ -10,7 +10,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, History, Loader2 } from "lucide-react";
+import { Check, ChevronDown, History, Loader2, Lock } from "lucide-react";
 import { toast } from "sonner";
 
 import { useSrsSync } from "@/components/step4/srs-sync-context";
@@ -35,7 +35,13 @@ export function SrsVersionDropdown() {
 
   const disabled = report.phase !== "completed" || !report.document;
   const shown = report.openedVersion ?? report.version;
+  const isShownBaseline = report.versions.some((item) => item.version === shown && item.is_baseline);
+  const { refreshVersions, version } = report;
   const locale = lang === "vi" ? "vi-VN" : "en-GB";
+
+  useEffect(() => {
+    if (!disabled) void refreshVersions();
+  }, [disabled, refreshVersions, version]);
 
   useEffect(() => {
     if (!open) return;
@@ -82,6 +88,15 @@ export function SrsVersionDropdown() {
       >
         <History className="size-3.5" aria-hidden />
         <span className="font-mono">v{shown}</span>
+        {isShownBaseline && (
+          <span
+            className="inline-flex items-center gap-1 rounded bg-chart-3/10 px-1 text-[10px] font-semibold text-chart-3"
+            title={t("step4.report.versions.baseline")}
+          >
+            <Lock className="size-3" aria-hidden />
+            <span>{t("step4.report.versions.baseline")}</span>
+          </span>
+        )}
         {report.dirty ? (
           <span
             className="size-1.5 rounded-full bg-amber-500"
@@ -131,13 +146,19 @@ export function SrsVersionDropdown() {
                       v{item.version}
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium text-foreground">
-                        {t(`step4.report.versions.source.${item.source}`)}
+                      <span className="flex flex-wrap items-center gap-1 font-medium text-foreground">
+                        <span>{t(`step4.report.versions.source.${item.source}`)}</span>
                         {item.is_current ? (
-                          <span className="ml-1.5 rounded bg-primary/10 px-1 py-px text-[10px] font-semibold text-primary">
+                          <span className="rounded bg-primary/10 px-1 py-px text-[10px] font-semibold text-primary">
                             {t("step4.report.versions.current")}
                           </span>
                         ) : null}
+                        {item.is_baseline && (
+                          <span className="inline-flex items-center gap-1 rounded bg-chart-3/10 px-1 py-px text-[10px] font-semibold text-chart-3">
+                            <Lock className="size-3" aria-hidden />
+                            {t("step4.report.versions.baseline")}
+                          </span>
+                        )}
                       </span>
                       {savedAt ? (
                         <span className="block truncate text-[11px] text-muted-foreground">

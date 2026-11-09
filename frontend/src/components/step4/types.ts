@@ -29,6 +29,7 @@ export type TranslateFn = (
 /** A message part read loosely: tool parts are typed per tool by the AI SDK. */
 export interface LoosePart {
   type: string;
+  toolCallId?: string;
   text?: string;
   state?: string;
   input?: unknown;
@@ -40,6 +41,8 @@ export interface ChatMessageProps {
   message: UIMessage;
   /** Replaces the Agora mark on assistant turns (a stakeholder's avatar). */
   avatar?: ReactNode;
+  rejectedProposals?: ReadonlySet<string>;
+  onRejectProposal?: (id: string) => void;
 }
 
 export type ToolState =
@@ -68,6 +71,8 @@ export interface ReportChatPaneProps {
   inert?: boolean;
   /** Show generated starter questions in an empty chat (default true). */
   suggestions?: boolean;
+  /** Minimum number of ready proposals needed to offer Apply all. */
+  minApplyAllProposals?: number;
 }
 
 export interface SuggestionContext {
@@ -84,6 +89,7 @@ export interface ChatSessionProps {
   graphId?: string;
   initialMessages: UIMessage[];
   suggestions: boolean;
+  minApplyAllProposals: number;
   onBusyChange: (busy: boolean) => void;
   /** Called once the assistant answer has finished streaming. */
   onFinished: () => void;
@@ -296,6 +302,8 @@ export interface ExportArtifactsDropdownProps {
   reportId: string | null;
   /** Saved version to export, such as the signed-off baseline; the current version when absent. */
   version?: number;
+  /** Saved history uses the diagram files frozen with that version. */
+  historical?: boolean;
   /** Button text in place of the default "Export". */
   label?: string;
 }
