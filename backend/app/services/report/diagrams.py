@@ -9,11 +9,17 @@ filled in when the user saves the diagram in the embedded Draw.io editor, or exp
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
 import re
 import uuid
 from typing import Any, Dict, List, Optional
 
-from app.models.report_model import ReportManager
+import httpx
+from playwright.sync_api import Error as PlaywrightError, sync_playwright
+
+from app.models.report_model import ReportManager, ReportStatus
+from app.services.report.requirements_sync import current_requirements
 from app.utils.llm_client import LLMClient
 from app.utils.logger import get_logger
 from app.utils.timestamps import utc_now_iso
@@ -228,8 +234,6 @@ def _diagram_schema(req_ids: List[str]) -> Dict[str, Any]:
 _STRUCTURAL_TYPES = {"architecture", "sequence", "class", "component", "deployment", "er"}
 _FLOW_TYPES = {"sequence", "activity"}
 _STATE_TYPES = {"state", "activity"}
-# Views that depict the whole system, so their default coverage is every requirement.
-_SYSTEM_WIDE_TYPES = {"architecture", "class", "component", "deployment", "er"}
 
 
 def _grounding(requirements: List[Dict[str, Any]], diagram_type: str) -> str:
@@ -252,20 +256,73 @@ def _grounding(requirements: List[Dict[str, Any]], diagram_type: str) -> str:
     return "\n".join(lines) or "No requirements available."
 
 
-def _fallback_linked_ids(requirements: List[Dict[str, Any]], diagram_type: str) -> List[str]:
-    """Default coverage when the model gives none: every requirement for system-wide views, else functional."""
-    if diagram_type in _SYSTEM_WIDE_TYPES:
-        return [r["req_id"] for r in requirements]
-    functional = [r["req_id"] for r in requirements if r.get("kind") == "functional"]
-    return functional or [r["req_id"] for r in requirements]
-
-
 class DiagramGenerationError(RuntimeError):
-    """The LLM produced no usable diagram, so nothing was added."""
+    """Generation failed, so nothing was added."""
+
+
+class _InvalidDiagramSource(DiagramGenerationError):
+    """The model can correct the generated source in another attempt."""
 
 
 MAX_DIAGRAM_FIELD_CHARS = 10_000_000
+_MAX_GENERATED_SOURCE_CHARS = 100_000
+_MAX_GENERATION_ATTEMPTS = 3
+_MAX_REPAIR_CONTEXT_CHARS = 12_000
+_MERMAID_BUNDLE = Path(__file__).resolve().parents[4] / "frontend/node_modules/mermaid/dist/mermaid.min.js"
 _DIAGRAM_TEXT_FIELDS = ("mermaid", "drawio_xml", "svg", "png", "title")
+
+
+def _validate_plantuml(source: str) -> None:
+    if not re.fullmatch(r"@startuml[^\S\n]*\n(?s:.+)\n@enduml", source):
+        raise _InvalidDiagramSource("Expected one PlantUML diagram between @startuml and @enduml.")
+    # Generated diagrams need neither PlantUML preprocessing nor external images.
+    if re.search(r"^\s*(?:!|@)|<img\b|%\w+\s*\(", source.split("\n", 1)[1].rsplit("\n", 1)[0],
+                 flags=re.IGNORECASE | re.MULTILINE):
+        raise _InvalidDiagramSource("Generated PlantUML contains unsupported directives.")
+    base_url = os.getenv("PLANTUML_URL") or os.getenv("NEXT_PUBLIC_PLANTUML_URL") or "http://localhost:8080"
+    try:
+        response = httpx.post(f"{base_url.rstrip('/')}/svg", content=source.encode("utf-8"),
+                              headers={"Content-Type": "text/plain; charset=utf-8"},
+                              timeout=10, trust_env=False)
+    except httpx.HTTPError as exc:
+        raise DiagramGenerationError("The PlantUML renderer is unavailable.") from exc
+    if response.status_code == 400:
+        raise _InvalidDiagramSource("The PlantUML renderer rejected the generated syntax.")
+    if response.status_code != 200 or "image/svg+xml" not in response.headers.get("content-type", ""):
+        raise DiagramGenerationError("The PlantUML renderer is unavailable.")
+
+
+def _validate_mermaid(source: str, diagram_type: str) -> None:
+    header = r"^sequenceDiagram\b" if diagram_type == "sequence" else r"^flowchart[ \t]+(?:TB|TD|BT|RL|LR)\b"
+    if not re.match(header, source):
+        raise _InvalidDiagramSource("The model returned the wrong Mermaid diagram header.")
+    expected = {"sequence"} if diagram_type == "sequence" else {"flowchart", "flowchart-v2"}
+    try:
+        with sync_playwright() as playwright:
+            with playwright.chromium.launch(timeout=10_000) as browser:
+                page = browser.new_page()
+                page.route("**/*", lambda route: route.abort())
+                page.add_script_tag(path=str(_MERMAID_BUNDLE))
+                parsed = page.evaluate(
+                    """async (source) => {
+                        mermaid.initialize({ startOnLoad: false, securityLevel: 'strict' });
+                        return await mermaid.parse(source, { suppressErrors: true });
+                    }""",
+                    source,
+                )
+    except (OSError, PlaywrightError) as exc:
+        raise DiagramGenerationError("Mermaid validation needs the frontend dependencies and Playwright Chromium.") from exc
+    if not parsed or parsed.get("diagramType") not in expected:
+        raise _InvalidDiagramSource("The model returned invalid Mermaid syntax or the wrong diagram type.")
+
+
+def _validate_source(source: str, fmt: str, diagram_type: str) -> None:
+    if len(source) > _MAX_GENERATED_SOURCE_CHARS:
+        raise _InvalidDiagramSource("The generated diagram is too large.")
+    if fmt == "plantuml":
+        _validate_plantuml(source)
+    else:
+        _validate_mermaid(source, diagram_type)
 
 
 def diagram_patch_error(data: Dict[str, Any]) -> Optional[str]:
@@ -283,20 +340,36 @@ def diagram_patch_error(data: Dict[str, Any]) -> Optional[str]:
     return None
 
 
+def _check_generation_version(report_id: str, version: int) -> None:
+    """Check under the report lock that a generation task still targets the current SRS."""
+    latest = ReportManager.get_state(report_id)
+    if latest is None or latest.version != version or latest.status == ReportStatus.GENERATING:
+        raise DiagramGenerationError("The SRS changed. Generate a diagram for the new version.")
+
+
 def generate_diagram(
     report_id: str,
     diagram_type: str,
     llm_client: Any = None,
+    *,
+    expected_version: Optional[int] = None,
+    progress_callback: Optional[Any] = None,
 ) -> Dict[str, Any]:
     """Generate one diagram of a type and add it beside the existing ones; raises DiagramGenerationError on failure."""
     if diagram_type not in DIAGRAM_TYPES:
         raise ValueError(f"Unknown diagram type: {diagram_type}")
 
-    content = ReportManager.get_content(report_id)
-    if not content:
-        raise ValueError("Report has no compiled content yet")
+    with ReportManager.report_lock(report_id):
+        state = ReportManager.get_state(report_id)
+        if state is None or state.status == ReportStatus.GENERATING:
+            raise DiagramGenerationError("The report is unavailable or still compiling.")
+        if expected_version is not None and state.version != expected_version:
+            raise DiagramGenerationError("The SRS changed. Generate a diagram for the new version.")
+        content = ReportManager.get_content(report_id) or {}
 
-    requirements = content.get("requirements") or []
+    requirements = current_requirements(content, content.get("domain") or "")
+    if not requirements:
+        raise DiagramGenerationError("The report has no requirements to diagram.")
     req_ids = [r["req_id"] for r in requirements]
     spec = _SPEC[diagram_type]
     fmt = spec["format"]
@@ -319,29 +392,49 @@ def generate_diagram(
         f"# Requirements\n{_grounding(requirements, diagram_type)}"
     )
 
-    title = spec["title"]
-    source = ""
-    linked_ids: List[str] = []
-    try:
-        res = llm.chat_json(
-            messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
-            json_schema=_diagram_schema(req_ids),
-            schema_name="diagram",
-            max_tokens=12288,  # headroom for reasoning models + large diagrams (avoid truncation)
-        )
-        source = str(res.get("mermaid") or "").strip()
-        title = str(res.get("title") or spec["title"]).strip() or spec["title"]
-        linked_ids = [rid for rid in (res.get("linked_req_ids") or []) if rid in req_ids]
-    except Exception as exc:  # noqa: BLE001 - the task reports it and the existing diagrams stay as they are
-        logger.warning("Diagram generation failed for %s/%s: %s", report_id, diagram_type, exc)
-        raise DiagramGenerationError("The model could not generate this diagram. Try again.") from exc
+    schema = _diagram_schema(req_ids)
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+    repair_messages: List[Dict[str, str]] = []
+    for attempt in range(1, _MAX_GENERATION_ATTEMPTS + 1):
+        try:
+            res = llm.chat_json(
+                messages=messages + repair_messages,
+                json_schema=schema,
+                schema_name="diagram",
+                max_tokens=12288,  # headroom for reasoning models + large diagrams
+            )
+            raw_source = res.get("mermaid")
+            source = raw_source.replace("\r\n", "\n").strip() if isinstance(raw_source, str) else ""
+            title = str(res.get("title") or spec["title"]).strip() or spec["title"]
+            linked_ids = list(dict.fromkeys(rid for rid in (res.get("linked_req_ids") or []) if rid in req_ids))
+        except Exception as exc:  # noqa: BLE001 - keep provider errors out of the task response
+            logger.warning("Diagram generation failed for %s/%s: %s", report_id, diagram_type, exc)
+            raise DiagramGenerationError("The model could not generate this diagram. Try again.") from exc
 
-    if not source:
-        raise DiagramGenerationError("The model returned an empty diagram. Try again.")
-    if diagram_type == "use_case":
-        source = _left_to_right(source)
-    if not linked_ids:
-        linked_ids = _fallback_linked_ids(requirements, diagram_type)
+        try:
+            if not source:
+                raise _InvalidDiagramSource("The model returned no diagram source.")
+            if diagram_type == "use_case":
+                source = _left_to_right(source)
+            _validate_source(source, fmt, diagram_type)
+            break
+        except _InvalidDiagramSource as exc:
+            logger.info("Rejected diagram %s/%s on attempt %d/%d: %s",
+                        report_id, diagram_type, attempt, _MAX_GENERATION_ATTEMPTS, exc)
+            if attempt == _MAX_GENERATION_ATTEMPTS:
+                raise DiagramGenerationError(f"No valid diagram after {attempt} attempts. {exc}") from exc
+            with ReportManager.report_lock(report_id):
+                _check_generation_version(report_id, state.version)
+            if progress_callback:
+                progress_callback(f"Correcting diagram syntax (attempt {attempt + 1}/{_MAX_GENERATION_ATTEMPTS})...",
+                                  20 + 20 * attempt)
+            # Include only the latest invalid output, and bound its size so repeated failures cannot grow the prompt.
+            repair_messages = [
+                {"role": "assistant", "content": source[:_MAX_REPAIR_CONTEXT_CHARS] or "(no diagram source)"},
+                {"role": "user", "content": f"Validation failed: {exc} "
+                 "Correct the previous diagram or regenerate it from the requirements. "
+                 "Return a complete replacement in the original JSON schema."},
+            ]
 
     record = {
         "diagram_id": f"diag_{uuid.uuid4().hex[:12]}",
@@ -354,12 +447,14 @@ def generate_diagram(
         "svg": "",
         "png": "",
         "linked_req_ids": linked_ids,
+        "source_version": state.version,
         "model": getattr(llm, "model", "") or "default",
         "created_at": utc_now_iso(),
         "updated_at": utc_now_iso(),
     }
 
     with ReportManager.report_lock(report_id):
+        _check_generation_version(report_id, state.version)
         diagrams = ReportManager.get_diagrams(report_id)
         diagrams.append(record)
         diagrams.sort(key=lambda d: DIAGRAM_TYPES.index(d["type"]) if d.get("type") in DIAGRAM_TYPES else 99)
@@ -372,11 +467,14 @@ def generate_and_save_diagram(
     diagram_type: str,
     progress_callback: Optional[Any] = None,
     llm_client: Any = None,
+    *,
+    expected_version: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Task-friendly wrapper around generate_diagram with coarse progress reporting."""
     if progress_callback:
         progress_callback(f"Generating {diagram_type} diagram...", 20)
-    record = generate_diagram(report_id, diagram_type, llm_client=llm_client)
+    record = generate_diagram(report_id, diagram_type, llm_client=llm_client,
+                              expected_version=expected_version, progress_callback=progress_callback)
     if progress_callback:
         progress_callback("Diagram ready.", 100)
     return record

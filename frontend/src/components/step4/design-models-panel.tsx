@@ -57,6 +57,7 @@ const DIAGRAM_TYPES: DiagramType[] = [
   "deployment",
   "er",
 ];
+const DIAGRAM_GENERATION_WAIT_MS = 5 * 60_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** A diagram's title, numbered when several diagrams share it. */
@@ -129,7 +130,8 @@ export function DesignModelsPanel({ reportId, className }: DesignModelsPanelProp
       setError(null);
       try {
         const { task_id } = await generateDiagram(reportId, type);
-        for (let i = 0; i < 60; i++) {
+        const deadline = Date.now() + DIAGRAM_GENERATION_WAIT_MS;
+        while (Date.now() < deadline) {
           if (!mountedRef.current) return;
           const task = await diagramTaskStatus(reportId, task_id);
           if (task.status === "completed") {

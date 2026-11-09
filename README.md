@@ -41,7 +41,7 @@ npm run setup:all
 
 Copy `.env.example` to `.env` at the repository root and fill in your values. Both the backend and the frontend read this file.
 
-PDF export also needs Chromium:
+PDF export and Mermaid validation use Playwright Chromium. Install it after the frontend dependencies:
 
 ```bash
 cd backend && uv run playwright install chromium
