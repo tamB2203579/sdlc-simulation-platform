@@ -13,15 +13,29 @@ services:
     volumes:
       - mongodb_data:/data/db
       - mongodb_config:/data/configdb
-  
+    healthcheck:
+      test: [ "CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
   plantuml:
     image: plantuml/plantuml-server:jetty
     container_name: agora_plantuml
     restart: always
     ports:
       - "8080:8080"
+    environment:
+      PLANTUML_SECURITY_PROFILE: SANDBOX
     volumes:
       - plantuml_temp:/tmp/jetty
+    healthcheck:
+      test: [ "CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8080/" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
 
   drawio:
     image: jgraph/drawio:32.6.1
@@ -31,6 +45,12 @@ services:
       - "8081:8080"
     environment:
       DRAWIO_BASE_URL: http://localhost:8081
+    healthcheck:
+      test: [ "CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8080/" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
 
 volumes:
   mongodb_data:

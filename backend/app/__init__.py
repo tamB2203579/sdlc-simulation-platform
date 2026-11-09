@@ -19,8 +19,8 @@ def create_app(config_object: type[Config] = Config) -> Flask:
     app.config.from_object(config_object)
     app.config["MAX_CONTENT_LENGTH"] = config_object.MAX_CONTENT_LENGTH
 
-    # Allow the frontend (any origin in dev) to call the JSON API.
-    CORS(app, resources={r"/api/*": {"origins": "*"}})
+    # Only the frontend may call the API from a browser; any other site would read or delete data.
+    CORS(app, resources={r"/api/*": {"origins": config_object.FRONTEND_ORIGINS}})
 
     os.makedirs(config_object.UPLOAD_FOLDER, exist_ok=True)
 

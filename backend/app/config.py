@@ -29,6 +29,15 @@ class Config:
     # Flask debugging for developing
     DEBUG = os.environ.get('FLASK_DEBUG', 'False').lower() == 'true'
 
+    # Network exposure: listen on this machine only unless FLASK_HOST says otherwise (e.g. 0.0.0.0 for Docker).
+    HOST = os.environ.get('FLASK_HOST', '127.0.0.1').strip() or '127.0.0.1'
+    # Browser origins allowed to call the API (comma-separated).
+    FRONTEND_ORIGINS = [
+        o.strip().rstrip('/')
+        for o in os.environ.get('FRONTEND_ORIGINS', 'http://localhost:3000,http://127.0.0.1:3000').split(',')
+        if o.strip()
+    ]
+
     # LLM settings
     LLM_API_KEY = os.environ.get('LLM_API_KEY')
     LLM_BASE_URL = os.environ.get('LLM_BASE_URL', 'https://api.openai.com/v1')
