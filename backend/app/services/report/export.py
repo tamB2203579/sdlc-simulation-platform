@@ -7,7 +7,6 @@ import base64
 import html
 import io
 import json
-import os
 import re
 import zipfile
 from typing import Any, Dict, List, Optional, Tuple
@@ -303,12 +302,12 @@ def _markdown_to_html(md: str, title: str, diagrams: List[Dict[str, Any]]) -> st
 
 
 def pdf_renderer_available() -> bool:
-    """True when Playwright and its Chromium binary are installed, so PDF export works."""
+    """True when Playwright can launch the headless Chromium used for PDF export."""
     try:
         from playwright.sync_api import sync_playwright
 
-        with sync_playwright() as p:
-            return os.path.exists(p.chromium.executable_path)
+        with sync_playwright() as p, p.chromium.launch(timeout=5_000):
+            return True
     except Exception:  # noqa: BLE001 - any failure means PDF export will not work either
         return False
 
