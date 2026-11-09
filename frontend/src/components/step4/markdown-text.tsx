@@ -1,14 +1,6 @@
 "use client";
 
-/**
- * Minimal, safe markdown renderer for agent messages.
- *
- * The report agent answers in markdown (bullets, bold anchors, fenced drafts),
- * so raw text would show `**` and `-` markers. `react-markdown` escapes HTML by
- * default — no `rehype-raw` — so tool output can never inject markup. Styling
- * is applied from the wrapper with descendant variants, which keeps the
- * component free of per-tag overrides that would be re-created on every token.
- */
+/** Safe markdown renderer for agent messages; react-markdown escapes HTML, so tool output cannot inject markup. */
 
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";

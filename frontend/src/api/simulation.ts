@@ -245,11 +245,7 @@ export interface TranscriptPage {
   next_rowid: number;
 }
 
-/**
- * Start the meeting run. The chosen recommended_rounds — the estimate or the
- * user's edit — overrides the config's value; graph memory update defaults on.
- * force stops a previous run that is still marked running before starting.
- */
+/** Start the meeting run; recommended_rounds overrides the config, and force stops a run still marked running. */
 export function startSimulation(
   simId: string,
   recommendedRounds?: number,

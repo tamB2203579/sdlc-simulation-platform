@@ -1,9 +1,6 @@
 import { Step3Workspace } from "@/components/step3/step3-workspace";
 
-/**
- * Multi-Agent Negotiation & Meeting Timeline.
- * Route: /simulation/[simId]/start
- */
+/** Multi-Agent Negotiation & Meeting Timeline. */
 export default async function Step3Page({
   params,
 }: {

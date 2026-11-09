@@ -1,10 +1,6 @@
 "use client";
 
-/**
- * One requirement under review: statement, status, its verification findings
- * and the three decisions. Requesting a change or rejecting needs a reason,
- * which is stored as a comment on the requirement.
- */
+/** One requirement under review; requesting a change or rejecting needs a reason, stored as a comment. */
 
 import { useState } from "react";
 import { Check, Loader2, PencilLine, Sparkles, TriangleAlert, Users, X } from "lucide-react";
@@ -102,7 +98,7 @@ export function RequirementReviewCard({
           ) : null}
         </div>
         {requirement?.priority ? (
-          <span className="shrink-0 rounded-md border border-border px-1.5 py-0.5 font-mono text-[10px] uppercase text-muted-foreground">
+          <span className="shrink-0 rounded-md border border-border px-1.5 py-0.5 text-[10px] uppercase text-muted-foreground">
             {requirement.priority}
           </span>
         ) : null}
@@ -131,7 +127,7 @@ export function RequirementReviewCard({
       ) : null}
 
       {review.comments.length > 0 ? (
-        <p className="mt-2 font-mono text-[10px] text-muted-foreground">
+        <p className="mt-2 text-[10px] text-muted-foreground">
           {t("step5.card.comments", { count: review.comments.length })}
         </p>
       ) : null}

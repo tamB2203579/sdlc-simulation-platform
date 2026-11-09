@@ -1,13 +1,6 @@
 "use client";
 
-/**
- * One chip per tool call, shown inside the assistant's message.
- *
- * The chip answers "what did the agent just look up, and did it work?":
- * running / done / failed, plus a one-line label with the result count. A
- * finished call with something to show opens into a readable summary of its
- * result (see tool-summary.tsx); the raw payload is never shown.
- */
+/** One chip per tool call: status, label and an expandable summary; never the raw payload. */
 
 import {
   AlertTriangle,

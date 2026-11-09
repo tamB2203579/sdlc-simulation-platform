@@ -1,12 +1,6 @@
 "use client";
 
-/**
- * Design models panel — the diagram view inside the report pane.
- *
- * Lists the report's diagrams, generates new ones (each request adds one), deletes them, previews them
- * client-side, and embeds Draw.io for drag-and-drop editing. Saving in Draw.io exports the XML
- * + SVG and persists them via PUT so the export and later opens keep the edited drawing.
- */
+/** Design models panel: list, generate, delete and preview diagrams, with Draw.io editing saved via PUT. */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -197,7 +191,7 @@ export function DesignModelsPanel({ reportId, className }: DesignModelsPanelProp
                 onClick={() => handleGenerate(type)}
                 disabled={!!busyType}
                 className={cn(
-                  "inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60",
+                  "inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60",
                   "border-primary/30 bg-primary/5 text-primary hover:bg-primary/10",
                 )}
                 title={t("step4.diagrams.generate")}
@@ -376,10 +370,7 @@ function EmptyHint({ icon, text }: EmptyHintProps) {
   );
 }
 
-/**
- * Renders a diagram: the drawing saved from Draw.io when there is one, since it holds the user's edits;
- * else PlantUML (use-case, real UML) via the PlantUML server, else Mermaid client-side.
- */
+/** Render the saved Draw.io drawing if any, else PlantUML via the server, else Mermaid. */
 function MermaidPreview({ diagram, t }: MermaidPreviewProps) {
   const isPlantuml = diagram.format === "plantuml";
   const [svg, setSvg] = useState<string>("");
@@ -459,7 +450,7 @@ function MermaidPreview({ diagram, t }: MermaidPreviewProps) {
         </ZoomPan>
       )}
       {diagram.linked_req_ids.length > 0 && (
-        <div className="shrink-0 font-mono text-[11px] text-muted-foreground">
+        <div className="shrink-0 text-[11px] text-muted-foreground">
           <button
             type="button"
             onClick={() => setShowList((v) => !v)}

@@ -23,11 +23,7 @@ interface FileDropzoneProps {
   className?: string;
 }
 
-/**
- * Drag-and-drop + click-to-browse file input. Validates each file against the
- * shared whitelist/size cap and surfaces rejects as toasts; only valid files
- * reach `onFilesAccepted`. Reused for both the empty and attached states.
- */
+/** Drag-and-drop file input; invalid files are toasted, only valid ones reach `onFilesAccepted`. */
 export function FileDropzone({
   onFilesAccepted,
   variant = "empty",

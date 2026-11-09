@@ -1,12 +1,4 @@
-/**
- * Keeps tool results inside the model's context budget.
- *
- * Tool payloads come from files that can be large (the sample requirement set
- * is ~145 KB), so every tool runs its result through `fitToBudget`: when the
- * JSON is too long it shortens the biggest list, repeatedly, until it fits or
- * nothing is left to shorten. The result stays valid JSON and carries
- * `truncated: true` so the agent knows it is seeing a partial answer.
- */
+/** Keeps tool results within the context budget by shortening the biggest lists; marks them `truncated: true`. */
 
 /** Character length of the compact JSON encoding of `value`. */
 export function jsonLength(value: unknown): number {
@@ -32,10 +24,7 @@ function longestArray(root: unknown): { items: unknown[] } | null {
   return best.items.length > 0 ? best : null;
 }
 
-/**
- * Return `value` unchanged when it fits, else a copy with its longest arrays
- * halved until it fits (bounded to 60 passes).
- */
+/** Return `value` if it fits, else halve its longest arrays until it does (max 60 passes). */
 export function fitToBudget<T>(value: T, maxChars: number): T {
   if (jsonLength(value) <= maxChars) return value;
 
@@ -55,13 +44,7 @@ export function fitToBudget<T>(value: T, maxChars: number): T {
   return clone as T;
 }
 
-/**
- * Shorten top-level arrays in a fixed priority order until the payload fits.
- *
- * `fields` lists the arrays to sacrifice in order: the first field is emptied
- * before the second one is touched. Prefer this over {@link fitToBudget} when
- * some lists matter more than others (graph entities before graph edges).
- */
+/** Empty top-level arrays in `fields` order until the payload fits; for when some lists matter more. */
 export function trimFieldsToBudget<T extends Record<string, unknown>>(
   value: T,
   fields: readonly string[],

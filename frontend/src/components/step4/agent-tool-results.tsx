@@ -1,15 +1,6 @@
 "use client";
 
-/**
- * Rich renderings for the agent's write-capable tools.
- *
- * `rewrite_srs` returns a word diff that the user can apply or reject.
- * Applying replaces the exact
- * original passage in the editor's working copy, which the user then saves
- * with the editor's Save button. `generate_diagram` already
- * saved a diagram on the backend, so its watcher only tells the Design Models
- * panel to reload.
- */
+/** Renderings for the agent's write tools: `rewrite_srs` diffs to apply or reject, `generate_diagram` reloads. */
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Check, PenLine, X } from "lucide-react";
@@ -51,8 +42,7 @@ type ApplyState = "ready" | "applied" | "missing";
 export function proposalState(markdown: string, proposal: RewriteProposal) {
   const { original, rewritten } = proposal;
   const range = original ? locatePassage(markdown, original) : null;
-  // A rewrite that keeps the original inside it would still be "found" after
-  // applying, so in that case the rewritten text being present means applied.
+  // If the rewrite contains the original, the rewrite being present means applied.
   const hasRewrite = markdown.includes(rewritten);
   const state: ApplyState =
     hasRewrite && (!range || rewritten.includes(original)) ? "applied" : range ? "ready" : "missing";
@@ -71,11 +61,7 @@ export function readyProposalCount(markdown: string, proposals: RewriteProposal[
   return count;
 }
 
-/**
- * Apply every ready proposal, newest first, each original passage at most once: an older proposal
- * for a passage already rewritten no longer matches and is skipped. Proposals that drop requirement
- * ids are left for the user to apply one by one.
- */
+/** Apply ready proposals newest first, each passage once; ones that drop requirement ids are left for the user. */
 export function applyAllProposals(markdown: string, proposals: RewriteProposal[]) {
   let next = markdown;
   let applied = 0;
@@ -232,11 +218,7 @@ function textField(value: unknown, key: string): string | undefined {
   return typeof field === "string" ? field : undefined;
 }
 
-/**
- * Reloads the Design Models panel when a `generate_diagram` call finishes in
- * this session. Calls replayed from chat history are skipped; a job still
- * running when the tool stopped waiting is followed here until it ends.
- */
+/** Reload Design Models when this session's `generate_diagram` finishes; replayed calls are skipped. */
 export function DiagramResultWatcher({ state, output }: { state: ToolState; output: unknown }) {
   const { refreshDiagrams } = useSrsSync();
   const liveRef = useRef(state !== "output-available" && state !== "output-error");

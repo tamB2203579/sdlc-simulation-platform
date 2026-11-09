@@ -1,21 +1,6 @@
 "use client";
 
-/**
- * Client state hook for the SRS document.
- *
- * Loads the report for the simulation from the backend and keeps a working
- * copy of its markdown that the editor, the agent's rewrite proposals and the
- * chat context all share. The working copy reaches the backend only through
- * `save()` (the Save button): each save becomes a new numbered version, and
- * any earlier version can be reopened into the working copy and saved again.
- *
- * Starting a synthesis (first run or Regenerate) creates a new report on the
- * backend and polls it while it compiles, so chapters stream into the editor;
- * a page opened mid-compile resumes the polling.
- *
- * A simulation keeps one report per SRS standard; `reports` lists them and
- * `switchReport` opens another one in the editor.
- */
+/** SRS report hook: loads and polls the report and keeps the shared working copy that `save()` turns into a version. */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
@@ -107,7 +92,6 @@ export interface UseSrsReport {
   document: ReportDocument | null;
   /** Working copy: what the editor shows, including unsaved edits. */
   markdown: string;
-  /** Markdown of the current saved version. */
   savedMarkdown: string;
   /** True when the working copy differs from the current saved version. */
   dirty: boolean;
@@ -117,7 +101,6 @@ export interface UseSrsReport {
   requirements: ReportRequirement[];
   progress: number;
   currentStage: string | null;
-  /** Number of the current saved version. */
   version: number;
   /** An older version loaded into the working copy, or null. */
   openedVersion: number | null;
@@ -344,8 +327,7 @@ export function useSrsReport(simulationId: string): UseSrsReport {
         void refreshReports();
         return true;
       } catch (err) {
-        // 409 also means "this standard is already compiling"; only the
-        // unfinished-meeting case has its own translated message.
+        // 409 also means "already compiling"; only the unfinished-meeting case has its own message.
         setStartError(
           err instanceof ApiError && err.status === 409 && /meeting/i.test(err.message)
             ? "meeting-not-finished"

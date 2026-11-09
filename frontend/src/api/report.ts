@@ -1,9 +1,4 @@
-/**
- * Report types and diagram endpoints (SRS document, design diagrams, export).
- *
- * Compilation is asynchronous: `generateReport` starts it and returns at once,
- * then `getReportRealtime` is polled for progress and the document so far.
- */
+/** Report types and endpoints; compilation is async: `generateReport` starts it, `getReportRealtime` is polled. */
 
 import { apiData, apiFetch } from "@/api/client";
 import { API_BASE_URL } from "@/lib/constants";
@@ -163,11 +158,7 @@ export interface ReportGenerateStart {
   replaced: boolean;
 }
 
-/**
- * Compile the SRS of one standard for a finished simulation. Each standard has
- * one report: a new standard creates it, the same standard recompiles it and
- * keeps the previous text as a version.
- */
+/** Compile one standard's SRS; recompiling the same standard keeps the previous text as a version. */
 export function generateReport(
   simulationId: string,
   standard: ReportStandard,
@@ -188,10 +179,7 @@ export function getReport(reportId: string): Promise<ReportDocument> {
   return apiData<ReportDocument>(`/api/report/${reportId}`);
 }
 
-/**
- * Save edited markdown as a new version. `baseVersion` is the version the edit
- * started from; the backend answers 409 with `current_version` when it is stale.
- */
+/** Save markdown as a new version; the backend answers 409 with `current_version` when `baseVersion` is stale. */
 export function saveReport(
   reportId: string,
   markdown: string,
@@ -310,7 +298,7 @@ export interface VerificationFinding {
 
 export interface Verification {
   version: number;
-  metrics: { error_count?: number; warning_count?: number; [key: string]: unknown };
+  metrics: { error_count?: number; warning_count?: number;[key: string]: unknown };
   findings: VerificationFinding[];
   pair_check?: {
     status: "complete" | "partial";

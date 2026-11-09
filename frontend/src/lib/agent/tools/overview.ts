@@ -1,14 +1,4 @@
-/**
- * Tool: one-shot project overview.
- *
- * Reads the simulation, its config, run status, participant profiles and the
- * project record in parallel and folds them into a short brief. The agent is
- * told to call this once at the start of a conversation, so it should stay
- * cheap: a few hundred characters, not the raw documents.
- *
- * `loadOverview` is also the grounding source for the starter questions in an
- * empty chat, so it returns the full payload and the tool applies the budget.
- */
+/** Tool: short project overview; `loadOverview` returns the full payload for starter questions too. */
 
 import { tool } from "ai";
 import { z } from "zod";

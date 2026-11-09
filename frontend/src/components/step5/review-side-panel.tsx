@@ -1,13 +1,6 @@
 "use client";
 
-/**
- * Right panel of the review step, for the selected requirement:
- *   Evidence  the knowledge-graph nodes it is grounded in (the shared
- *             KnowledgePane, focused through the SRS sync context) and the
- *             meeting statements on its thread;
- *   Comments  reviewer comments, with a box to add one;
- *   History   saved SRS versions and the review milestones.
- */
+/** Review side panel for the selected requirement: evidence, comments and history. */
 
 import { useEffect, useState } from "react";
 import { CheckCircle2, CircleAlert, History, Loader2, MessageSquare, Pin, Quote } from "lucide-react";
@@ -166,7 +159,7 @@ function EvidenceTab({
 
         {pins.length > 0 ? (
           <section>
-            <p className="flex items-center gap-1.5 pb-2 font-mono text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+            <p className="flex items-center gap-1.5 pb-2 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
               <Pin className="size-3" aria-hidden />
               {t("step5.evidence.pinned")}
             </p>
@@ -188,7 +181,7 @@ function EvidenceTab({
         ) : null}
 
         <section>
-          <p className="pb-2 font-mono text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+          <p className="pb-2 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
             {t("step5.evidence.meeting")}
           </p>
           {!requirement ? (
@@ -213,7 +206,7 @@ function EvidenceTab({
                       <span className={cn("font-semibold", role.text)}>{u.speaker}</span>
                       <span className="text-muted-foreground">· {u.role}</span>
                       {action ? (
-                        <span className={cn("ml-auto rounded-md border px-1.5 py-0.5 font-mono text-[10px]", action.badgeClass)}>
+                        <span className={cn("ml-auto rounded-md border px-1.5 py-0.5 text-[10px]", action.badgeClass)}>
                           {t(ACTION_LABEL_KEY[u.action as SrsActionType])}
                         </span>
                       ) : null}
@@ -322,7 +315,7 @@ function HistoryTab({ reviews }: { reviews: ReviewState | null }) {
   return (
     <div className="space-y-4">
       <section>
-        <p className="pb-2 font-mono text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+        <p className="pb-2 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
           {t("step5.history.review")}
         </p>
         <ul className="space-y-1 text-xs">
@@ -337,7 +330,7 @@ function HistoryTab({ reviews }: { reviews: ReviewState | null }) {
         </ul>
       </section>
       <section>
-        <p className="pb-2 font-mono text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+        <p className="pb-2 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
           {t("step5.history.versions")}
         </p>
         <ol className="space-y-1 text-xs">

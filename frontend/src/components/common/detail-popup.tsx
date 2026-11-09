@@ -1,10 +1,6 @@
 "use client";
 
-/**
- * Building blocks shared by the brand-styled detail popups (graph node/edge
- * details, ontology type details): the kind badge, close button, dotted
- * section label, and source → target connection pill.
- */
+/** Building blocks of the brand-styled detail popups (graph node/edge, ontology type). */
 
 import { ArrowRight, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -20,7 +16,7 @@ export function KindBadge({
   return (
     <span
       className={cn(
-        "shrink-0 rounded-md px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wider uppercase shadow-2xs",
+        "shrink-0 rounded-md px-2 py-0.5 text-[10px] font-semibold tracking-wider uppercase shadow-2xs",
         primary
           ? "bg-gradient-brand text-primary-foreground"
           : "border border-brand-secondary/40 bg-brand-secondary/15 text-primary",
@@ -51,7 +47,7 @@ export function PopupCloseButton({
   );
 }
 
-/** Uppercase mono section heading with a colored dot. */
+/** Uppercase section label with a colored dot. */
 export function DetailLabel({
   tone = "secondary",
   className,
@@ -64,7 +60,7 @@ export function DetailLabel({
   return (
     <span
       className={cn(
-        "mb-2 flex items-center gap-1.5 font-mono text-[10px] font-semibold tracking-widest text-primary uppercase",
+        "mb-2 flex items-center gap-1.5 text-[10px] font-semibold tracking-widest text-primary uppercase",
         className,
       )}
     >

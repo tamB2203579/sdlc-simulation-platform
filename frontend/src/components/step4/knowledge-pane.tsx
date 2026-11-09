@@ -1,19 +1,6 @@
 "use client";
 
-/**
- * Left pane — the project's knowledge graph, read-only.
- *
- * Reuses the same `GraphPanel` card as the knowledge base and meeting workspaces (same surface, header and
- * legend); the workspace owns loading and refreshing, this component only
- * renames the panel for the report phase and derives the legend/colours from
- * the project ontology.
- *
- * It is also the graph half of the two-way SRS sync: a requirement badge in the
- * editor asks the panel to zoom to its grounding nodes, and a node's popup can
- * jump back into the document. The reverse lookup is rarely one-to-one — a
- * single entity may ground several requirements — so a node with more than one
- * match opens a small chooser instead of guessing.
- */
+/** Read-only knowledge graph pane and the graph half of the SRS sync; a node grounding several requirements opens a chooser. */
 
 import { useMemo, useState } from "react";
 import { FileText, X } from "lucide-react";
@@ -53,8 +40,7 @@ export function KnowledgePane({
     requirements: ReportRequirement[];
   } | null>(null);
 
-  // Node → requirement is one-to-many: open directly when unambiguous, ask when
-  // not, and say so when the node grounds nothing in the compiled document.
+  // Node → requirement is one-to-many: open when unambiguous, ask when not, say so when none.
   const handleOpenRequirement = (nodeId: string) => {
     const matches = nodeToReqs.get(nodeId) ?? [];
     if (matches.length === 0) {
@@ -78,6 +64,7 @@ export function KnowledgePane({
         onRefresh={onRefresh}
         loading={loading}
         hideLegend={hideLegend}
+        compactLegend
         title={t("step4.graph.title")}
         subtitle={t("step4.graph.subtitle")}
         emptyHint={t("step4.graph.empty")}
@@ -108,7 +95,7 @@ export function KnowledgePane({
                 <p className="font-heading text-sm font-semibold">
                   {t("step4.report.sync.chooserTitle")}
                 </p>
-                <p className="truncate font-mono text-[11px] text-muted-foreground">
+                <p className="truncate text-[11px] text-muted-foreground">
                   {choices.nodeLabel}
                 </p>
               </div>

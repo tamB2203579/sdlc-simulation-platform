@@ -33,19 +33,11 @@ const ACTION_ICONS: Record<SrsActionType, LucideIcon> = {
   confirm_spec: ShieldCheckIcon,
 };
 
-/**
- * Shared grid of one timeline row: [time] [axis] [card]. Kept in one constant
- * so the utterance rows and the trailing "now" marker line up on the same axis.
- */
+/** Grid of one timeline row ([time] [axis] [card]), shared so rows and the "now" marker align. */
 export const TIMELINE_ROW =
   "grid grid-cols-[3.5rem_1.5rem_minmax(0,1fr)] gap-x-2 sm:grid-cols-[4rem_1.5rem_minmax(0,1fr)] sm:gap-x-3";
 
-/**
- * One utterance on the single meeting axis. The time sits in the left gutter,
- * a hairline tick connects the axis to the card, and the card itself is split
- * into header (speaker + action), body (statement + evidence) and a mono
- * footer that anchors the event to its round and turn.
- */
+/** One utterance on the meeting axis: header, statement + evidence, and a round/turn footer. */
 export function TimelineUtteranceCard({
   utterance,
   isLast = false,
@@ -106,7 +98,7 @@ export function TimelineUtteranceCard({
           <div className="flex min-w-0 items-center gap-2.5">
             <span
               className={cn(
-                "flex size-7 shrink-0 items-center justify-center rounded-full font-mono text-[10.5px] font-semibold ring-1",
+                "flex size-7 shrink-0 items-center justify-center rounded-full text-[10.5px] font-semibold ring-1",
                 role.avatar,
               )}
               aria-hidden
@@ -119,7 +111,7 @@ export function TimelineUtteranceCard({
               </h3>
               <p
                 className={cn(
-                  "mt-0.5 truncate font-mono text-[9.5px] font-medium tracking-[0.14em] uppercase",
+                  "mt-0.5 truncate text-[9.5px] font-medium tracking-[0.14em] uppercase",
                   role.text,
                 )}
               >
@@ -130,7 +122,7 @@ export function TimelineUtteranceCard({
 
           <span
             className={cn(
-              "inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[9.5px] font-semibold tracking-[0.06em] uppercase",
+              "inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-[9.5px] font-semibold tracking-[0.06em] uppercase",
               action.badgeClass,
             )}
           >
@@ -155,12 +147,12 @@ export function TimelineUtteranceCard({
           {utterance.evidence && (
             <figure className="mt-3 rounded-r-md border-l-2 border-brand-secondary/60 bg-muted/40 py-2 pr-2.5 pl-3">
               <figcaption className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-                <span className="inline-flex items-center gap-1.5 font-mono text-[9px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+                <span className="inline-flex items-center gap-1.5 text-[9px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
                   <QuoteIcon className="size-3 text-brand-secondary" aria-hidden />
                   {t("step3.timeline.citedEvidence")}
                 </span>
                 {utterance.evidence_verified && (
-                  <span className="inline-flex items-center gap-1 font-mono text-[9.5px] font-medium text-emerald-700 dark:text-emerald-400">
+                  <span className="inline-flex items-center gap-1 text-[9.5px] font-medium text-emerald-700 dark:text-emerald-400">
                     <ShieldCheckIcon className="size-3" aria-hidden />
                     {t("step3.timeline.verifiedInGraph")}
                   </span>
@@ -208,7 +200,7 @@ export function TimelineNowMarker({
 
   return (
     <li className={cn(TIMELINE_ROW, "relative")} aria-live="polite">
-      <span className="pt-3 text-right font-mono text-[9.5px] leading-4 font-semibold tracking-[0.12em] text-emerald-700 uppercase dark:text-emerald-400">
+      <span className="pt-3 text-right text-[9.5px] leading-4 font-semibold tracking-[0.12em] text-emerald-700 uppercase dark:text-emerald-400">
         {t("step3.timeline.now")}
       </span>
       <div className="relative flex justify-center">
@@ -221,7 +213,7 @@ export function TimelineNowMarker({
           <span className="relative size-2 rounded-full bg-brand-tertiary ring-4 ring-card" />
         </span>
       </div>
-      <p className="pt-3 font-mono text-[9.5px] font-medium tracking-[0.12em] text-muted-foreground uppercase">
+      <p className="pt-3 text-[9.5px] font-medium tracking-[0.12em] text-muted-foreground uppercase">
         {hint}
       </p>
     </li>

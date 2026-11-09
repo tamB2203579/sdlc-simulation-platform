@@ -1,17 +1,6 @@
 "use client";
 
-/**
- * Review & Baseline Sign-off workspace (phase 05).
- *
- *   centre  a table of every requirement under review, filtered by review status, verification
- *           errors and criticality; a row opens its review card
- *   right   evidence / comments / history of the selected requirement
- *
- * The document comes from the same `SrsSyncProvider` as the report workspace,
- * so the outline, the markdown and the graph focus behave the same way. Review
- * state lives in the backend (`reviews.json`); every decision sends the version
- * it was made on, and a stale one reloads the document instead of overwriting.
- */
+/** Review & sign-off workspace; every decision sends its version, and a stale one reloads instead of overwriting. */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Image from "next/image";
@@ -297,11 +286,7 @@ function Step5WorkspaceBody({ simulationId }: { simulationId: string }) {
     refine(block, [id], prompt, instruction);
   };
 
-  /**
-   * Send every requirement with verification errors to the report agent, in requests within the
-   * selection limits; the chat pane runs them one after another and each yields one proposal per
-   * requirement for the reviewer to apply.
-   */
+  /** Send requirements with verification errors to the agent in batches; each yields one proposal per requirement. */
   const fixAllErrors = () => {
     const errorsById = new Map<string, string[]>();
     for (const f of verification?.version === version ? verification.findings : []) {
@@ -502,7 +487,7 @@ function Step5WorkspaceBody({ simulationId }: { simulationId: string }) {
               </p>
             ) : null}
 
-            <h2 className="mb-3 font-mono text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+            <h2 className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
               {t("step5.requirementsHeading", { count: allRows.length })}
             </h2>
             {allRows.length ? (
@@ -529,12 +514,12 @@ function Step5WorkspaceBody({ simulationId }: { simulationId: string }) {
                     locked
                       ? undefined
                       : (id, on) =>
-                          setCheckedIds((prev) => {
-                            const next = new Set(prev);
-                            if (on) next.add(id);
-                            else next.delete(id);
-                            return next;
-                          })
+                        setCheckedIds((prev) => {
+                          const next = new Set(prev);
+                          if (on) next.add(id);
+                          else next.delete(id);
+                          return next;
+                        })
                   }
                   renderDetail={(id) => (
                     <RequirementReviewCard

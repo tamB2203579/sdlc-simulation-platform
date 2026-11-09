@@ -5,10 +5,7 @@ import { GlobeIcon, ChevronDownIcon, CheckIcon } from "lucide-react";
 import { LANGS, useT, type Lang } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
-/**
- * Language selector styled as a dropdown: click to open a menu listing the
- * available languages, then pick one. The active language is checked.
- */
+/** Language selector dropdown; the active language is checked. */
 export function LanguageToggle() {
   const { lang, setLang, t } = useT();
   const [open, setOpen] = useState(false);
@@ -47,7 +44,7 @@ export function LanguageToggle() {
         className="flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-sm text-foreground/80 transition-colors hover:bg-accent"
       >
         <GlobeIcon className="size-4" aria-hidden />
-        <span className="font-mono text-xs">{t(`languageToggle.${lang}`)}</span>
+        <span className="text-xs">{t(`languageToggle.${lang}`)}</span>
         <ChevronDownIcon
           className={cn(
             "size-3.5 opacity-60 transition-transform",
@@ -77,7 +74,7 @@ export function LanguageToggle() {
                       : "text-foreground/80 hover:bg-accent/60",
                   )}
                 >
-                  <span className="font-mono text-xs">
+                  <span className="text-xs">
                     {t(`languageToggle.${code}`)}
                   </span>
                   {active && (

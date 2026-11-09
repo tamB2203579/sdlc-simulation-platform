@@ -1,13 +1,6 @@
 "use client";
 
-/**
- * Floating agent dock of the review step, anchored bottom-right so the
- * requirement being reviewed stays visible:
- *   Report Agent  the step-4 report chat (rewrite proposals apply to a draft)
- *   Ask Agents    question the simulated stakeholders from their meeting memory
- * Both modes stay mounted, and so does the dock once opened, so closing it or
- * switching modes never loses a conversation.
- */
+/** Floating agent dock (Report Agent / Ask Agents); both stay mounted so no conversation is lost. */
 
 import { Bot, Users, X } from "lucide-react";
 

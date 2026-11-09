@@ -1,10 +1,6 @@
 import { Step1Workspace } from "@/components/step1/step1-workspace";
 
-/**
- * Project workspace — Prior Knowledge Base Build. Renders the graph
- * topology alongside the build pipeline and system console for the project the
- * intake screen created.
- */
+/** Project workspace: knowledge base build for the project the intake screen created. */
 export default async function ProjectPage({
   params,
 }: {

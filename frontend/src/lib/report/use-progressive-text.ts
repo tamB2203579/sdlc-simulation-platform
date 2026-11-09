@@ -1,13 +1,6 @@
 "use client";
 
-/**
- * Reveal a growing text gradually while it is being written.
- *
- * Text present when following starts (a page opened mid-compile) shows at
- * once; only what arrives afterwards flows in. A text that stops extending
- * the shown one (a regenerate, another version) replaces it immediately, and
- * users who prefer reduced motion always get the full text.
- */
+/** Reveal a growing text gradually; existing text, replacements and reduced motion show at once. */
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 

@@ -1,11 +1,4 @@
-/**
- * Refuse cross-site writes to the LLM routes under `/api`.
- *
- * A page on another site can send a "simple" no-cors POST (text/plain body) without a preflight; it
- * cannot read the answer but would still spend LLM budget. Browsers always send `Origin` on such a
- * request, so a write whose Origin is not this app's own host is rejected. Requests without `Origin`
- * (same-origin GET, curl) pass.
- */
+/** Reject cross-site writes to the LLM routes: a no-cors POST would still spend LLM budget. */
 
 import { NextResponse, type NextRequest } from "next/server";
 

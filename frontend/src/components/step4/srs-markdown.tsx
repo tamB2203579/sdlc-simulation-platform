@@ -1,15 +1,6 @@
 "use client";
 
-/**
- * Preview renderer for the SRS document.
- *
- * Two things differ from the agent's `MarkdownText`: headings carry the anchor
- * ids from the outline so the tree can scroll to them, and requirement ids like
- * `[FR-001]` (or legacy `[SRS-COURTB-001]`) become clickable badges that drive the graph focus.
- *
- * A tiny remark transformer splits text nodes around those ids; no raw HTML is
- * allowed, so document content still cannot inject markup.
- */
+/** SRS preview: outline anchor ids on headings and clickable `[FR-001]` badges; no raw HTML. */
 
 import { memo, type ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";

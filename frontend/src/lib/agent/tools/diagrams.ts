@@ -1,11 +1,4 @@
-/**
- * Tool: generate a new design diagram from the compiled SRS.
- *
- * This is the agent's one tool with a side effect: it starts the same backend
- * job as the Design Models panel, which adds a diagram beside the existing
- * ones. It waits for the job so the agent can describe the result; a job that
- * outlives the wait is reported as still running rather than as a failure.
- */
+/** Tool: generate a design diagram (side effect); a job outlasting the wait is reported as still running. */
 
 import { tool } from "ai";
 import { z } from "zod";

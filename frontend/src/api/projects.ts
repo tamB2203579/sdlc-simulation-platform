@@ -12,10 +12,7 @@
 import { apiData, apiFetch } from "@/api/client";
 import type { CreateProjectInput, Project } from "@/lib/types";
 
-/**
- * Create a new project from a text brief and uploaded documents, generating
- * its ontology. The brief maps to the backend's `simulation_requirement`.
- */
+/** Create a project from a brief (the backend's `simulation_requirement`) and uploaded documents. */
 export function createProject({
   description,
   files,
@@ -42,8 +39,6 @@ export async function deleteProject(projectId: string): Promise<void> {
     method: "DELETE",
   });
 }
-
-// --- Pipeline run mode (S4-09) --------------------------------------------
 
 export type RunMode = "auto" | "step" | "hybrid";
 

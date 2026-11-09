@@ -1,12 +1,6 @@
 "use client";
 
-/**
- * One message bubble. User text is plain; assistant messages interleave text
- * with a chip per tool call, in the order the agent produced them.
- *
- * Every assistant turn is signed with the Agora mark, so a long transcript
- * still reads as one continuous voice.
- */
+/** One message bubble: assistant text interleaved with tool chips, signed with the Agora mark. */
 
 import { Fragment } from "react";
 import Image from "next/image";

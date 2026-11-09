@@ -1,14 +1,7 @@
 "use client";
 
-/**
- * "Ask Agents": question the simulated stakeholders about why the meeting
- * decided something. Each persona keeps its own conversation (sessions stay
- * mounted while another persona is shown); answers are grounded by
- * `/api/stakeholder-chat` in the meeting transcript and the knowledge graph.
- *
- * shortcut: conversations live in memory only and reset on reload; persist them like
- * the report chat (`/api/chat/threads`) if reviewers need them later.
- */
+/** "Ask Agents": question the simulated stakeholders; each persona keeps its own mounted conversation. */
+// shortcut: conversations live in memory only and reset on reload; persist them via `/api/chat/threads` if reviewers need them.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useChat } from "@ai-sdk/react";

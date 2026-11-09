@@ -1,13 +1,6 @@
 "use client";
 
-/**
- * SRS outline: one row per chapter, one indent per subsection.
- *
- * The tree is data-driven — NASA produces six chapters, IEEE and Agile five —
- * and grows as the compiler publishes sections, so it doubles as the progress
- * indicator: the last row carries a spinner while its chapter is being written.
- * Clicking a row scrolls the editor (or preview) to that anchor.
- */
+/** SRS outline tree; doubles as progress, with a spinner on the chapter being written. */
 
 import { Loader2 } from "lucide-react";
 
@@ -30,7 +23,7 @@ export function SrsOutlineTree({
       aria-label={t("step4.report.outline.title")}
       className={cn("min-h-0 overflow-y-auto px-2 py-3", className)}
     >
-      <p className="px-2 pb-2 font-mono text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+      <p className="px-2 pb-2 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
         {t("step4.report.outline.title")}
       </p>
 

@@ -1,10 +1,4 @@
-/**
- * `POST /api/chat` — streaming endpoint for the report agent.
- *
- * The browser sends the UI message history plus the simulation context; the
- * route binds the read-only tools to that context, streams the answer back as
- * an AI SDK UI message stream, and keeps the LLM credentials server-side.
- */
+/** `POST /api/chat`: streams the report agent's answer with read-only tools bound to the request context. */
 
 import { convertToModelMessages, stepCountIs, streamText, type UIMessage } from "ai";
 
@@ -24,10 +18,7 @@ function errorResponse(message: string, status: number): Response {
   return Response.json({ error: message }, { status });
 }
 
-/**
- * The message the browser sees for a stream error. Provider errors can name the model or the
- * endpoint, so they stay in the server log; only our own configuration errors are shown as is.
- */
+/** Browser-facing stream error; provider errors may name the model or endpoint, so they stay in the server log. */
 function streamErrorMessage(error: unknown): string {
   if (error instanceof AgentConfigError) return error.message;
   console.error("agent stream failed", error);
@@ -61,10 +52,7 @@ export async function POST(request: Request): Promise<Response> {
   const { messages, context, threadId } = parsed.data;
   const isFirstTurn = messages.length === 1;
 
-  // Snapshot the turn before the first token streams. The browser already sent
-  // the full history, so replacing the stored copy is idempotent; the reply is
-  // appended when the stream finishes. A MongoDB failure must never break chat,
-  // so it is logged and the answer still streams.
+  // Snapshot the turn before streaming (idempotent); a MongoDB failure is logged and never breaks chat.
   const persistTurn: Promise<void> =
     threadId !== undefined
       ? saveUserTurn(threadId, context.simulationId, messages as UIMessage[]).catch(
@@ -96,8 +84,7 @@ export async function POST(request: Request): Promise<Response> {
           console.error("chat history append failed", error);
         }
 
-        // Name the thread once, after the first answer, like a chat app would.
-        // The derived first-message title stays when generation returns nothing.
+        // Name the thread once after the first answer; the derived title stays when generation returns nothing.
         if (!isFirstTurn) return;
         try {
           const title = await suggestThreadTitle([

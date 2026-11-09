@@ -1,18 +1,4 @@
-/**
- * MongoDB persistence for report-agent conversations.
- *
- * One document per conversation, keyed by the UUID the browser generates:
- *
- *   report_chat_threads {
- *     _id: <uuid>, simulationId, title, createdAt, updatedAt,
- *     messageCount, messages: UIMessage[]
- *   }
- *
- * The connection is configured by MONGODB_URI and MONGODB_DB in the frontend
- * `.env`; when either is missing the store falls back to a local mongod so
- * chat history keeps working without configuration. The client is cached on
- * globalThis so Next.js dev reloads reuse one connection pool.
- */
+/** MongoDB store for report-agent conversations (one document per UUID); falls back to a local mongod. */
 
 import { randomUUID } from "node:crypto";
 
@@ -98,13 +84,7 @@ function deriveTitle(messages: readonly UIMessage[]): string {
   return "";
 }
 
-/**
- * Persist the conversation as it stands before a new answer streams.
- *
- * The browser sends the whole UI history on every turn, so replacing
- * `messages` (rather than appending) is idempotent and makes a regenerate drop
- * the answer it replaced. Ids inside the array keep the client's message keys.
- */
+/** Replace the stored messages before a new answer streams; idempotent, and a regenerate drops the old answer. */
 export async function saveUserTurn(
   threadId: string,
   simulationId: string,
@@ -134,8 +114,7 @@ export async function appendAssistantTurn(
 ): Promise<void> {
   const collection = await threads();
   const now = new Date();
-  // `responseMessage` can arrive without an id; React needs a stable key when
-  // the conversation is replayed on the next visit.
+  // `responseMessage` may lack an id; React needs a stable key on replay.
   const stored: UIMessage = message.id ? message : { ...message, id: randomUUID() };
   await collection.updateOne(
     { _id: threadId, simulationId },
@@ -181,12 +160,7 @@ export async function listChatThreads(
   return docs.map(toSummary);
 }
 
-/**
- * Rename one conversation, scoped to its simulation.
- *
- * `updatedAt` is deliberately left alone: a rename is not activity, so it must
- * not reorder the history list.
- */
+/** Rename a conversation; `updatedAt` stays so a rename does not reorder the list. */
 export async function renameChatThread(
   threadId: string,
   simulationId: string,

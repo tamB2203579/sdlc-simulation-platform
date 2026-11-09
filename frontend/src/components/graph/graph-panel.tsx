@@ -1,11 +1,6 @@
 "use client";
 
-/**
- * Reusable knowledge-graph panel. Hosts the D3 force graph on a dotted canvas,
- * a header with view controls (edge labels, refresh, fullscreen), and a type
- * legend pinned bottom-left. Header/legend labels are configurable so each
- * phase can relabel the same panel (ontology topology, temporal memory, …).
- */
+/** Knowledge-graph panel: force graph, header controls and type legend; labels are configurable per phase. */
 
 import { useMemo, useRef, useState } from "react";
 import { Brain, FileText, Info, Loader2, RefreshCw, Scan, Share2, X } from "lucide-react";
@@ -34,7 +29,6 @@ type SelectedGraphItem =
 
 interface GraphPanelProps {
   graph: GraphData;
-  /** Node types to list in the legend. */
   legendTypes: string[];
   colorForType: GraphColorFn;
   /** Optional refresh handler; the button is hidden when omitted. */
@@ -42,8 +36,9 @@ interface GraphPanelProps {
   title?: string;
   subtitle?: string;
   legendLabel?: string;
-  /** Hide the entity-type legend overlay. */
   hideLegend?: boolean;
+  /** Show the three most common node types in a footer below the canvas. */
+  compactLegend?: boolean;
   /** Shown centered when the graph has no nodes yet. */
   emptyHint?: string;
   /** When the graph is empty and work is in progress, show a waiting spinner. */
@@ -69,6 +64,7 @@ export function GraphPanel({
   subtitle,
   legendLabel,
   hideLegend = false,
+  compactLegend = false,
   emptyHint,
   loading = false,
   liveHint,
@@ -106,18 +102,59 @@ export function GraphPanel({
     null,
   );
 
-  // Pick top 5 entity types ranked by node count in the built graph.
+  // Rank entity types by node count in the built graph.
   const topLegendTypes = useMemo(() => {
     const counts = new Map<string, number>();
     for (const n of graph.nodes) {
       if (n.type) counts.set(n.type, (counts.get(n.type) ?? 0) + 1);
     }
     const base =
-      legendTypes.length > 0 ? [...legendTypes] : Array.from(counts.keys());
+      compactLegend || legendTypes.length === 0
+        ? [...counts.keys()]
+        : [...legendTypes];
     return base
       .sort((a, b) => (counts.get(b) ?? 0) - (counts.get(a) ?? 0))
-      .slice(0, 5);
-  }, [graph.nodes, legendTypes]);
+      .slice(0, compactLegend ? 3 : 5);
+  }, [graph.nodes, legendTypes, compactLegend]);
+
+
+  const legend = !hideLegend && !isEmpty && topLegendTypes.length > 0 && (
+    <div
+      className={cn(
+        compactLegend
+          ? "flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/70 px-3 py-1.5"
+          : "absolute bottom-5 left-5 max-w-[calc(100%-2.5rem)] rounded-xl border border-border/80 bg-card/95 px-4 py-3 shadow-md ring-1 ring-foreground/5",
+      )}
+    >
+      <p className={cn(
+        "text-[10px] font-semibold tracking-wider text-primary",
+        !compactLegend && "mb-2",
+      )}>
+        {(legendLabel ?? t("graphPanel.legendLabel")).toUpperCase()}
+      </p>
+      <ul className={compactLegend
+        ? "flex min-w-0 flex-wrap gap-x-3 gap-y-1"
+        : "grid grid-cols-2 gap-x-5 gap-y-2 sm:grid-cols-3"}>
+        {topLegendTypes.map((type) => (
+          <li
+            key={type}
+            title={type}
+            className={cn(
+              "flex items-center text-[11px]",
+              compactLegend ? "min-w-0 max-w-full gap-1.5" : "gap-2",
+            )}
+          >
+            <span
+              className="size-2 shrink-0 rounded-full shadow-2xs"
+              style={{ backgroundColor: colorForType(type) }}
+              aria-hidden
+            />
+            <span className="truncate font-medium text-foreground">{type}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 
   return (
     <section
@@ -136,7 +173,7 @@ export function GraphPanel({
             <h2 className="font-heading text-sm font-semibold leading-tight">
               {title ?? t("graphPanel.title")}
             </h2>
-            <p className="font-mono text-[11px] tracking-wide text-muted-foreground">
+            <p className="text-[11px] tracking-wide text-muted-foreground">
               {subtitle ?? t("graphPanel.subtitle")}
             </p>
           </div>
@@ -289,33 +326,9 @@ export function GraphPanel({
           </div>
         )}
 
-        {/* Legend: only displayed once the prior knowledge graph has been built (top 5 entity types) */}
-        {!hideLegend && !isEmpty && topLegendTypes.length > 0 && (
-          <div className="absolute bottom-5 left-5 max-w-[calc(100%-2.5rem)] rounded-xl border border-border/80 bg-card/95 px-4 py-3 shadow-md ring-1 ring-foreground/5">
-            <p className="mb-2 font-mono text-[10px] font-semibold tracking-wider text-primary">
-              {(legendLabel ?? t("graphPanel.legendLabel")).toUpperCase()}
-            </p>
-            <ul className="grid grid-cols-2 gap-x-5 gap-y-2 sm:grid-cols-3">
-              {topLegendTypes.map((type) => (
-                <li
-                  key={type}
-                  title={type}
-                  className="flex items-center gap-2 text-[11px]"
-                >
-                  <span
-                    className="size-2 shrink-0 rounded-full shadow-2xs"
-                    style={{ backgroundColor: colorForType(type) }}
-                    aria-hidden
-                  />
-                  <span className="truncate font-medium text-foreground">
-                    {type}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
+        {!compactLegend && legend}
       </div>
+      {compactLegend && legend}
     </section>
   );
 }
@@ -374,7 +387,7 @@ function GraphItemDetailPopup({
         {isNode ? (
           <>
             <div>
-              <span className="mb-1 block font-mono text-[10px] font-semibold tracking-widest text-muted-foreground uppercase">
+              <span className="mb-1 block text-[10px] font-semibold tracking-widest text-muted-foreground uppercase">
                 {t("graphPanel.entityName")}
               </span>
               <p className="font-heading text-sm font-bold text-foreground">

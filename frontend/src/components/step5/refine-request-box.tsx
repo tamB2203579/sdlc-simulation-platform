@@ -1,10 +1,6 @@
 "use client";
 
-/**
- * Inline box for telling the report agent what to change before it rewrites a
- * requirement or a chapter. Leaving it empty keeps the default refine (or the
- * error fix, when there are errors).
- */
+/** What to change before the agent rewrites; empty keeps the default refine or error fix. */
 
 import { useState } from "react";
 import { Sparkles, TriangleAlert } from "lucide-react";

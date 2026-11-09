@@ -1,12 +1,4 @@
-/**
- * Server-side access to the SRS for the agent's document tools.
- *
- * The report is looked up from the simulation bound to the request, never from
- * an id the model chooses. Editor changes are not saved to the backend, so the
- * editor's markdown, when the request carries it, replaces the compiled text.
- * Section helpers work on the raw markdown so a rewrite proposal can quote an
- * exact substring the editor can replace.
- */
+/** Server-side SRS access for the agent, looked up from the request's simulation; editor markdown overrides the compiled text. */
 
 import type { Diagram, DiagramTask, ReportDocument, ReportSummary } from "@/api/report";
 

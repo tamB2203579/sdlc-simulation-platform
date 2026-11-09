@@ -1,16 +1,6 @@
 "use client";
 
-/**
- * Knowledge base workspace shell. Implements the 4-step Optimistic Navigation flow:
- *   1. Home stashes files + requirement in `useProjectStore` and pushes `/project/new`.
- *   2. `Step1Workspace` detects `projectId === "new"` on mount (`handleNewProject`)
- *      or loads an existing project (`loadExistingProject`) on F5 / direct visit.
- *   3. Calls `POST /api/graph/ontology/generate` (`createProject`), then clears the
- *      transient store (`clearPendingUpload`) and updates local state.
- *   4. Calls `router.replace("/project/" + newProject.project_id, { scroll: false })`
- *      so `/project/new` is replaced in the History Stack without reloading the page
- *      or losing in-memory state, then automatically starts the GraphRAG build.
- */
+/** Knowledge base workspace: creates the project for `/project/new`, replaces the URL in place, then starts the graph build. */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -302,9 +292,7 @@ export function Step1Workspace({
     [appendLog, applyProject, currentId, failBuild, loadGraph, pollBuildTask, project?.project_id, t],
   );
 
-  // One-time initialization on mount (mirrors `onMounted(() => initProject())`).
-  // Guarded by `initTriggeredRef` so `router.replace("/project/proj_xxx")`
-  // updating `initialProjectId` does not re-trigger or cancel the active flow.
+  // One-time init; the ref keeps `router.replace` from re-triggering or cancelling the flow.
   useEffect(() => {
     if (initTriggeredRef.current) return;
     initTriggeredRef.current = true;
@@ -336,8 +324,7 @@ export function Step1Workspace({
         applyProject(newProject);
         setIsGeneratingOntology(false);
 
-        // Replace `/project/new` with `/project/proj_xxxx` in History Stack
-        // without reloading the page or losing component state.
+        // Replace `/project/new` with the real id without reloading or losing state.
         router.replace(`/project/${newProject.project_id}`, { scroll: false });
 
         const entityCount = newProject.ontology?.entity_types?.length ?? 0;
@@ -442,8 +429,7 @@ export function Step1Workspace({
     await loadGraph(activeProjectId, true);
   }, [currentId, loadGraph, project?.project_id]);
 
-  // While the graph builds, show entities as Zep extracts them. Silent: no
-  // log line per refresh, and a failed read keeps the graph already shown.
+  // Show entities as Zep extracts them; silent, and a failed read keeps the current graph.
   useEffect(() => {
     const activeProjectId = project?.project_id || currentId;
     if (buildState !== "building" || !activeProjectId || activeProjectId === "new") return;

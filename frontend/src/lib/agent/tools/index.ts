@@ -1,12 +1,4 @@
-/**
- * The report agent's tool set.
- *
- * The lookup tools are read-only. `rewrite_srs` only proposes text — the user
- * applies it from the chat — and `generate_diagram` is the single tool with a
- * side effect (it saves a diagram, like the Design Models panel does). All of
- * them are bound to one request's context so the model cannot choose a
- * different simulation, report or graph.
- */
+/** Report agent tools, bound to the request context; only `generate_diagram` has a side effect. */
 
 import type { AgentContext } from "../context";
 import { generateDiagramTool } from "./diagrams";

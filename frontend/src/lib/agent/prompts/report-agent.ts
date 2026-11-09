@@ -1,10 +1,4 @@
-/**
- * System prompt of the report agent.
- *
- * One prompt covers both answering questions and writing a draft in chat: the
- * agent is a requirements analyst reading a finished meeting, not a chatbot.
- * The grounding rules are the important part — everything else is style.
- */
+/** System prompt of the report agent; the grounding rules matter most. */
 
 import type { AgentLang, AgentSelection } from "../context";
 

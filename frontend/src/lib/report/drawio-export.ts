@@ -1,9 +1,4 @@
-/**
- * Converts a report's diagrams with the Draw.io embed and saves the files on the report.
- *
- * This runs before a Draw.io or bundle export because only a real browser can do it: the embed
- * host refuses headless Chromium, so the backend cannot convert diagrams while it builds a file.
- */
+/** Convert diagrams with the Draw.io embed in the browser, which refuses headless Chromium. */
 
 import { listDiagrams, updateDiagram, type Diagram } from "@/api/report";
 import { DRAWIO_EMBED_URL, DRAWIO_ORIGIN } from "@/lib/constants";

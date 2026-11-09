@@ -1,27 +1,16 @@
-/** Helpers shared by the agent tools. */
 
 import { z } from "zod";
 
 import { BackendError } from "../backend";
 
-/**
- * A readable failure string for the model to report honestly.
- *
- * Tools never throw: an exception would abort the whole stream. They return
- * `{ error }` instead, and the prompt requires the agent to say the lookup
- * failed rather than invent an answer.
- */
+/** Readable failure for the model; tools return `{ error }` instead of throwing, which would abort the stream. */
 export function describeError(error: unknown, fallback: string): string {
   if (error instanceof BackendError) return error.message || fallback;
   if (error instanceof Error && error.message) return error.message;
   return fallback;
 }
 
-/**
- * Models routinely fill unused optional fields with `""` (or `null`) instead of
- * omitting them. Treat those as "not provided" so a stray empty string does not
- * fail schema validation and kill the tool call.
- */
+/** Treat `""`/`null` as not provided; models fill unused optional fields with them. */
 export const blankToUndefined = (value: unknown) =>
   value === null || (typeof value === "string" && value.trim() === "")
     ? undefined
@@ -36,13 +25,7 @@ export function optionalText<T extends z.ZodType>(schema: T) {
 export const blankIdToUndefined = (value: unknown) =>
   value === 0 || value === "0" ? undefined : blankToUndefined(value);
 
-/**
- * An integer bounded to `[min, max]`, clamped rather than rejected.
- *
- * Language models regularly ignore numeric bounds (asking for `limit: 50` on a
- * 20-max tool) and a rejection costs the whole call; clamping keeps the intent
- * and only trims the page size.
- */
+/** Integer clamped to `[min, max]`; models ignore bounds and a rejection costs the whole call. */
 export function boundedInt(min: number, max: number, fallback: number) {
   return z.preprocess((value) => {
     const num = typeof value === "string" ? Number(value) : value;

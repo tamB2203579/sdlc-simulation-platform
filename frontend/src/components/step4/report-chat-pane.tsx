@@ -1,20 +1,6 @@
 "use client";
 
-/**
- * Middle pane — the conversation with the report agent.
- *
- * Same card surface as every other workspace panel, without a header: the
- * transcript starts straight away and the agent is signed by the Agora mark on
- * each reply (see `ChatMessage`), which is the only logo in the pane.
- *
- * Conversations are saved in MongoDB by `/api/chat` (one document per
- * UUID generated when a chat starts). The small toolbar in the corner opens the
- * saved chats for this simulation or starts a new one.
- *
- * The transport keeps a ref to the latest context (simulation, project, graph,
- * language) so switching EN/VI mid-conversation changes the agent's answer
- * language without resetting the message history.
- */
+/** Report agent chat pane; conversations are saved via `/api/chat` and the context ref lets language switch mid-chat. */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useChat } from "@ai-sdk/react";
@@ -58,10 +44,7 @@ import type {
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
-/**
- * Suggestion buttons shown when the model cannot write starters (no overview
- * yet, gateway down). The normal path is `/api/chat/suggestions`.
- */
+/** Fallback starters for when the model cannot write them; normally `/api/chat/suggestions`. */
 const FALLBACK_SUGGESTIONS = ["topics", "summary", "constraints"] as const;
 
 /** Longest editor SRS sent with a turn; matches AGENT_LIMITS.maxSrsChars on the server. */
@@ -182,8 +165,7 @@ export function ReportChatPane({
   // History edits wait while an answer streams or another edit is in flight.
   const actionsDisabled = busy || openingThread || rowBusy;
 
-  // Open with the newest conversation for this simulation (ChatGPT-style), or
-  // an empty draft when there is nothing saved yet.
+  // Open the newest conversation for this simulation, or an empty draft.
   useEffect(() => {
     let cancelled = false;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- a new simulation starts from an empty draft while its history loads.
@@ -275,8 +257,7 @@ export function ReportChatPane({
     setRenamingId(null);
     setRenameDraft("");
     setRowBusy(true);
-    // Optimistic: the popover updates immediately, the server is reconciled
-    // below (or the list is reloaded if the PATCH fails).
+    // Optimistic rename; the list reloads if the PATCH fails.
     setThreads((prev) =>
       prev.map((thread) => (thread.id === id ? { ...thread, title } : thread)),
     );
@@ -370,7 +351,7 @@ export function ReportChatPane({
 
         {historyOpen ? (
           <div className="absolute right-3 top-full z-20 mt-1 w-72 overflow-hidden rounded-xl bg-card shadow-lg ring-1 ring-foreground/10">
-            <p className="px-3 pb-1 pt-2.5 font-mono text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+            <p className="px-3 pb-1 pt-2.5 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
               {t("step4.chat.history")}
             </p>
             {threads.length === 0 ? (
@@ -569,8 +550,7 @@ function ChatSession({
 
   const contextRef = useRef({ simulationId, projectId, graphId, lang });
 
-  // Editor changes stay in the browser, so every turn carries the current text
-  // for the agent's SRS tools; an oversized document falls back to the compiled copy.
+  // Send the current editor text each turn; an oversized document falls back to the compiled copy.
   const srsMarkdownRef = useRef(report.markdown);
   // The agent works on the template open in the editor, not just the latest one.
   const reportIdRef = useRef<string | null>(report.reportId);
@@ -581,8 +561,7 @@ function ChatSession({
     reportIdRef.current = report.reportId;
   });
 
-  // A selection-triggered turn carries its passage once, on the request it
-  // starts; the transport reads and clears it so later turns stay plain.
+  // A selection's passage rides only on the request it starts; the transport then clears it.
   const selectionRef = useRef<AgentSelection | null>(null);
 
   const transport = useMemo(
@@ -626,16 +605,14 @@ function ChatSession({
 
   const isBusy = status === "submitted" || status === "streaming";
   const isEmpty = messages.length === 0;
-  // Until the agent's first token arrives, the transcript is still the user's
-  // own message: show a quiet "thinking" line where the reply will appear.
+  // Show a quiet "thinking" line until the agent's first token.
   const awaitingReply = isBusy && messages[messages.length - 1]?.role === "user";
 
   useEffect(() => {
     onBusyChange(isBusy);
   }, [isBusy, onBusyChange]);
 
-  // Selections from the SRS editor arrive as finished prompts. While the agent is
-  // answering, they wait here and are sent one at a time, oldest first.
+  // Queue editor selections while the agent answers and send them oldest first.
   const [queued, setQueued] = useState<{ prompt: string; selection: AgentSelection }[]>([]);
   // Set between sending a request and the agent turning busy, so the next one waits for it.
   const sendingRef = useRef(false);
@@ -664,8 +641,7 @@ function ChatSession({
     void sendMessage({ text: next.prompt });
   }, [isBusy, queued, sendMessage]);
 
-  // Starter questions are generated from the run overview, so they follow the
-  // simulation and the interface language, never the conversation.
+  // Starters follow the simulation and interface language, never the conversation.
   useEffect(() => {
     if (!isEmpty || !showSuggestions) return;
     const controller = new AbortController();
@@ -735,8 +711,7 @@ function ChatSession({
     void sendMessage({ text: trimmed });
   };
 
-  // `null` while the model writes the starters; the translations are only the
-  // safety net for when generation fails.
+  // `null` while the model writes the starters; translations are the fallback.
   const starterSuggestions =
     suggestions ??
     (suggestionsFailed

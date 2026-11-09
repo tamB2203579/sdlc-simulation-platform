@@ -1,10 +1,6 @@
 "use client";
 
-/**
- * Export menu for the report topbar. Each item downloads one format from the backend
- * export endpoint; the browser handles the download via the Content-Disposition header.
- * Draw.io and the bundle first convert the diagrams, which only the browser can do.
- */
+/** Export menu; Draw.io and the bundle first convert diagrams, which only the browser can do. */
 
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";

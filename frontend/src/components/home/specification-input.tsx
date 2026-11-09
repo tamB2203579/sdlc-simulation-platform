@@ -70,9 +70,9 @@ export function SpecificationInput() {
             {t("specInput.title")}
           </h2>
         </div>
-        <Badge className="gap-1.5 bg-brand-secondary/15 text-brand-secondary">
+        <Badge className="gap-1.5 bg-brand-secondary/15 font-mono text-brand-secondary">
           <span className="size-1.5 animate-pulse rounded-full bg-brand-secondary" />
-          <span className="font-mono text-xs">{t("specInput.readyBadge")}</span>
+          <span className="text-xs">{t("specInput.readyBadge")}</span>
         </Badge>
       </div>
 
@@ -91,11 +91,11 @@ export function SpecificationInput() {
         value={description}
         onChange={(e) => setDescription(e.target.value)}
         placeholder={t("specInput.placeholder")}
-        className="mt-2 h-28 min-h-24 flex-none resize-y bg-muted/40 font-mono text-sm"
+        className="mt-2 h-28 min-h-24 flex-none resize-y bg-muted/40 text-sm"
         disabled={isSubmitting}
       />
 
-      <p className="mt-5 flex-none font-mono text-xs uppercase tracking-widest text-muted-foreground">
+      <p className="mt-5 flex-none text-xs uppercase tracking-widest text-muted-foreground">
         {t("specInput.attachLabel")}
       </p>
 
@@ -113,7 +113,7 @@ export function SpecificationInput() {
               onFilesAccepted={addFiles}
               disabled={isSubmitting}
               trailing={
-                <Badge className="shrink-0 bg-brand-secondary/15 font-mono text-xs text-brand-secondary">
+                <Badge className="shrink-0 bg-brand-secondary/15 text-xs text-brand-secondary">
                   {t("specInput.filesAttached", {
                     count: files.length,
                     plural: files.length > 1 ? "s" : "",
@@ -138,7 +138,7 @@ export function SpecificationInput() {
         type="button"
         onClick={handleSubmit}
         disabled={!canSubmit}
-        className="mt-5 h-11 w-full flex-none justify-between bg-gradient-brand font-mono text-sm text-white shadow-md shadow-brand-primary/20 transition-all hover:shadow-lg hover:brightness-105 disabled:bg-none disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none"
+        className="mt-5 h-11 w-full flex-none justify-between bg-gradient-brand text-sm text-white shadow-md shadow-brand-primary/20 transition-all hover:shadow-lg hover:brightness-105 disabled:bg-none disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none"
       >
         <span className="flex items-center gap-2">
           {isSubmitting ? (

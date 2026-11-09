@@ -1,15 +1,6 @@
 "use client";
 
-/**
- * D3 + SVG force-directed graph for the entity-relation topology.
- *
- * d3-force computes the layout (mutating node x/y in place); React renders the
- * SVG from those positions, re-painting on each simulation tick. d3-zoom drives
- * pan/zoom; pointer handlers drag individual nodes by pinning fx/fy. Nodes are
- * colored by entity type, edges are neutral, and hovering a node highlights its
- * immediate neighborhood (color is never the only cue — labels + a title carry
- * the meaning for assistive tech).
- */
+/** D3 force-directed SVG graph: d3-force layout, d3-zoom pan/zoom, drag pins nodes, hover highlights neighbours. */
 
 import {
   forwardRef,
@@ -59,9 +50,7 @@ function fitTransform(nodes: GraphNode[], width: number, height: number) {
 
   const graphW = Math.max(maxX - minX, 1);
   const graphH = Math.max(maxY - minY, 1);
-  // A narrow pane must be able to show the whole graph, so the fit may zoom
-  // out past the scale a pinch gesture would allow.
-  // The margin shrinks with the viewport: a fixed one took half of a short pane and left the graph tiny.
+  // Fit may zoom out past the pinch limit so a narrow pane shows the whole graph; the margin scales with the viewport.
   const pad = Math.min(NODE_RADIUS + 60, NODE_RADIUS + Math.min(width, height) * 0.05);
   const k = Math.max(0.05, Math.min(MAX_ZOOM, (width - pad * 2) / graphW, (height - pad * 2) / graphH));
   const cx = (minX + maxX) / 2;
@@ -137,10 +126,7 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
   // Compute multi-edge curvature and self-loop flags so parallel edges fan out cleanly.
   const data = useMemo(() => {
     const nodeIds = new Set(nodes.map((n) => n.id));
-    // d3-force throws "node not found" for a link whose endpoint is absent from the
-    // node list, so drop those links before they reach the simulation. Endpoints are
-    // rewritten to ids because d3 replaces them with node objects in place, and a
-    // stale object from the previous payload would pin an edge to the old layout.
+    // Drop links with a missing endpoint (d3-force throws) and reset endpoints to ids so stale objects don't pin edges.
     const linked = links.filter(
       (l) => nodeIds.has(endpoint(l.source).id) && nodeIds.has(endpoint(l.target).id),
     );
@@ -178,8 +164,7 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
     return { nodes, links: processedLinks };
   }, [nodes, links]);
 
-  // Track the container size (SVG scales to fill its panel). The layout does
-  // not depend on it — see the simulation effect below.
+  // Track the container size; the layout does not depend on it.
   useEffect(() => {
     const svg = svgRef.current;
     if (!svg) return;
@@ -192,11 +177,7 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
     return () => observer.disconnect();
   }, []);
 
-  // Run the force simulation; repaint React on every tick.
-  //
-  // One layout per graph payload: showing, hiding or resizing a pane must not
-  // restart it. A restart re-heats the forces and the nodes drift for seconds,
-  // sliding out of the frame that "fit view" just centred on them.
+  // One layout per graph payload: showing, hiding or resizing a pane must not re-heat the forces.
   useEffect(() => {
     const { width, height } = sizeRef.current;
     const sim = forceSimulation(data.nodes)
@@ -214,8 +195,7 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
       .force("x", forceX(width / 2).strength(0.055))
       .force("y", forceY(height / 2).strength(0.055))
       .stop();
-    // Settle the layout before the first paint: animating it repainted every node on each of
-    // ~300 ticks, which kept the page busy for half a minute on a few hundred nodes.
+    // Settle the layout before the first paint; animating ~300 ticks kept the page busy for half a minute.
     sim.tick(Math.ceil(Math.log(sim.alphaMin()) / Math.log(1 - sim.alphaDecay())));
     sim.on("tick", () => forceTick((t) => t + 1));
     forceTick((t) => t + 1);
@@ -252,16 +232,11 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
     };
   }, []);
 
-  // Pan/zoom so the given nodes (with their edges) fit in the viewport, gliding
-  // there over ~0.6s instead of snapping. The target is recomputed on every frame
-  // because the layout keeps moving for a moment after a pane reveals or resizes;
-  // the glide then lands on where the nodes really are.
+  // Glide pan/zoom to fit the given nodes, retargeting each frame since the layout may still be moving.
   const fitNodes = useCallback((subset: GraphNode[]) => {
     const svg = svgRef.current;
     const behavior = zoomRef.current;
-    // Measure live rather than trusting the state: a pane that was just shown or
-    // resized already has its new box in the DOM before `size` catches up. A
-    // hidden pane reports 0×0, and an unplaced graph has no bounds to fit.
+    // Measure live: a just-shown pane has its new box before `size` updates; a hidden pane reports 0×0.
     const rect = svg?.getBoundingClientRect();
     if (!svg || !behavior || !rect?.width || !rect.height) return;
     const width = rect.width;
@@ -311,8 +286,7 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
     limitZoomOut();
   }, [limitZoomOut]);
 
-  // Highlight the focused nodes and zoom them into view. Clearing the focus (an
-  // empty id list) leaves the current viewport alone — only the dimming lifts.
+  // Highlight and zoom to the focused nodes; an empty focus only lifts the dimming.
   const focusSet = useMemo(() => {
     if (!focusNodeIds) return null;
     const ids = new Set(focusNodeIds);
@@ -546,8 +520,8 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
                   textAnchor="middle"
                   className={
                     isSelected
-                      ? "fill-primary font-mono font-semibold"
-                      : "fill-foreground font-mono"
+                      ? "fill-primary font-semibold"
+                      : "fill-foreground"
                   }
                   style={{ fontSize: 9, fontWeight: active ? 600 : 400 }}
                 >

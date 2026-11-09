@@ -1,9 +1,7 @@
 import type { Dispatch, SetStateAction } from "react";
 import type { AgentProfile } from "@/api/simulation";
 
-// Wall-clock seconds per meeting round, everything included (seeding, the three turns, closing,
-// graph ingestion and normalization spread over the rounds). Measured on three runs of 13, 15 and
-// 20 rounds: 384 s, 473 s and 603 s in total, about 30 s per round; one round alone averages 22 s.
+// Wall-clock seconds per meeting round, everything included; measured at about 30 s over three runs.
 export const SECONDS_PER_ROUND = 30;
 // Allowed round bounds — mirrors backend SIMULATION_MIN/MAX_ROUNDS.
 export const ALLOWED_MIN_ROUNDS = 10;

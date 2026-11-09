@@ -1,11 +1,6 @@
 "use client";
 
-/**
- * Pipeline run-mode selector (S4-09): lets a project choose how far the pipeline advances on its own —
- * auto (run to Step 5), step (stop after each step), or hybrid (stop at the ontology and the final SRS).
- * It reads and writes the project's `run_mode` via the backend; the per-step pause/continue behaviour is
- * wired into the step flow separately.
- */
+/** Pipeline run-mode selector (S4-09): auto, step or hybrid, stored as the project's `run_mode`. */
 
 import { useEffect, useState } from "react";
 
@@ -33,7 +28,7 @@ export function RunModeSelector({
       .then((state) => {
         if (active) setMode(state.run_mode);
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       active = false;
     };

@@ -1,8 +1,4 @@
-/**
- * The language model behind the report agent: the OpenAI-compatible gateway
- * already used by the backend (`LLM_BASE_URL`, e.g. the local LiteLLM proxy).
- * Credentials stay on the server — never expose them through NEXT_PUBLIC_*.
- */
+/** Report agent model via the backend's OpenAI-compatible gateway; never expose credentials through NEXT_PUBLIC_*. */
 
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 

@@ -1,10 +1,6 @@
 "use client";
 
-/**
- * Dark console panel streaming build/system events for the active phase.
- * Mono log lines with severity dots; auto-scrolls to the newest line and
- * provides a trash control to clear the buffer.
- */
+/** Console panel of build/system events; auto-scrolls to the newest line and can be cleared. */
 
 import { useEffect, useRef } from "react";
 import { Trash2, Zap } from "lucide-react";

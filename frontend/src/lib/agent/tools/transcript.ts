@@ -1,11 +1,4 @@
-/**
- * Tool: look up what the stakeholders actually said.
- *
- * Wraps `POST /api/agent/tools/lookup_meeting_transcript`, which reads the
- * run's `meeting.db` and filters server-side by role, action, thread or text.
- * Statements and evidence are kept verbatim — they become the `[R:<rowid>]`
- * anchors the report cites.
- */
+/** Tool: verbatim meeting statements and evidence, the `[R:<rowid>]` anchors the report cites. */
 
 import { tool } from "ai";
 import { z } from "zod";

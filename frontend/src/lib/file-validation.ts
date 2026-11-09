@@ -1,8 +1,4 @@
-/**
- * Client-side file validation. Mirrors the backend whitelist + size cap so
- * users get instant feedback; the backend remains the authority. Reused by the
- * file dropzone and anywhere else files are accepted — do not reimplement.
- */
+/** Client-side file validation mirroring the backend whitelist and size cap; the backend stays the authority. */
 
 import {
   ALLOWED_EXTENSIONS,

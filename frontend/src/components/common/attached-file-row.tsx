@@ -9,11 +9,7 @@ interface AttachedFileRowProps {
   onRemove: () => void;
 }
 
-/**
- * One attached-file row: a consistent red document icon (lucide FileText),
- * the file name, its size, and a remove control. The single red icon is used
- * for every file type on purpose, for a unified look.
- */
+/** One attached-file row: icon (red for every type, on purpose), name, size and a remove control. */
 export function AttachedFileRow({ file, onRemove }: AttachedFileRowProps) {
   const { t } = useT();
   return (

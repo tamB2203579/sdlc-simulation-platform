@@ -1,11 +1,4 @@
-/**
- * Find where a passage selected in the rendered preview lives in the markdown.
- *
- * `window.getSelection().toString()` returns rendered text: no `**`, no `#`,
- * no list markers, collapsed whitespace. A rewrite has to replace the source,
- * so this maps the rendered text back to a `[start, end)` range of the
- * markdown by comparing both sides with the markup stripped.
- */
+/** Map a passage selected in the rendered preview back to its `[start, end)` range in the markdown. */
 
 export interface PassageRange {
   start: number;
@@ -17,10 +10,7 @@ const LINE_PREFIX = /^[ \t]*(?:#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+|\d+[.)][ \t]+)*/
 /** Inline markup that never shows up in rendered text. */
 const INLINE_MARKUP = /[*_`|]/;
 
-/**
- * The markdown with its markup stripped, and where every kept character came from. Built in one
- * linear pass and kept for the last document seen, since every proposal card asks about the same one.
- */
+/** Markdown stripped of markup with each kept character's source index; cached for the last document. */
 let projected: { markdown: string; plain: string; origin: number[] } | null = null;
 
 function project(markdown: string) {

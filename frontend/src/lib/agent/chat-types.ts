@@ -1,9 +1,4 @@
-/**
- * Shapes shared by the chat-history API routes and the browser.
- *
- * Type-only above the wire: no MongoDB import here, so the chat pane can use
- * these types without pulling the driver into the client bundle.
- */
+/** Chat-history shapes shared with the browser; no MongoDB import so the driver stays out of the client bundle. */
 
 import type { UIMessage } from "ai";
 

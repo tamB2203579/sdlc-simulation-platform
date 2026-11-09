@@ -5,10 +5,7 @@ import { Card } from "@/components/ui/card";
 import { WORKFLOW_STEPS } from "@/lib/workflow-steps";
 import { useT } from "@/lib/i18n";
 
-/**
- * Left panel listing the 5-step workflow. Fills its grid cell; the step list
- * scrolls internally if the viewport is short. Renders from WORKFLOW_STEPS.
- */
+/** Left panel listing the 5-step workflow from WORKFLOW_STEPS. */
 export function WorkflowPanel() {
   const { t } = useT();
   return (

@@ -1,12 +1,4 @@
-/**
- * Reusable knowledge-graph view. Import the panel/renderer and shared types
- * from here so any phase can drop in a graph:
- *
- *   import { GraphPanel, colorForType, type GraphData } from "@/components/graph";
- *
- * (Import `@/components/graph/types` directly from server/lib code that only
- * needs the types, to avoid pulling in the client components.)
- */
+/** Knowledge-graph view exports; server/lib code that needs only types should import `@/components/graph/types`. */
 
 export { ForceGraph } from "./force-graph";
 export { GraphPanel } from "./graph-panel";

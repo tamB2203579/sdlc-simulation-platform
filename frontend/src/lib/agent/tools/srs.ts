@@ -1,11 +1,4 @@
-/**
- * Tools: read the SRS and propose rewrites of it.
- *
- * `read_srs` returns the outline or one section's markdown. `rewrite_srs` never
- * edits the document: it packages the model's wording as a proposal (original
- * passage + replacement) that the chat pane renders with an Apply button, so
- * the user stays the one who changes the SRS.
- */
+/** Tools: `read_srs`, and `rewrite_srs` which only proposes a replacement for the user to apply. */
 
 import { tool } from "ai";
 import { z } from "zod";

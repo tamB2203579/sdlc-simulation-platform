@@ -1,22 +1,4 @@
-/* =============================================================================
- * theme.css — SINGLE SOURCE OF TRUTH FOR BRAND STYLING
- * -----------------------------------------------------------------------------
- * Edit fonts, colors, and radius HERE. Nothing else in the app hardcodes a
- * brand color or font — everything reads these CSS variables (wired into
- * Tailwind via the `@theme inline` block in globals.css).
- *
- *   • Fonts  → BRAND FONTS below. The real faces are loaded in
- *              src/app/layout.tsx via next/font and bound to --font-sans
- *              (body), --font-heading (titles), --font-mono (labels/UI chrome).
- *              To swap a font: change it in layout.tsx (and the fallback here).
- *   • Colors → edit the BRAND PALETTE tokens. Change --brand-primary (or the
- *              semantic --primary) to re-skin the app. Light = :root, dark = .dark.
- *   • Radius → change --radius once to rescale every rounded corner.
- *
- * Brand palette (from the design system):
- *   Primary #1F5CA9 · Secondary #00AFEF · Tertiary #059669 · Neutral #0F172A
- * You may paste any valid CSS color (hex, rgb, oklch, hsl).
- * ========================================================================== */
+/* Single source of brand styling: fonts, colors (light = :root, dark = .dark) and radius, wired into Tailwind in globals.css. */
 
 :root {
   /* ---- BRAND FONTS (fallback stacks; real faces come from next/font) ------ */

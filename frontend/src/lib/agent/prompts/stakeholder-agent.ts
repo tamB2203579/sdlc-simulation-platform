@@ -1,11 +1,4 @@
-/**
- * System prompt of a stakeholder agent in the review step.
- *
- * The reviewer questions one simulated participant (Customer, BA, Domain
- * Expert) about why the meeting decided something. The agent speaks as that
- * persona, but its memory is only what the tools return: the meeting
- * transcript and the knowledge graph. Nothing is remembered that was not said.
- */
+/** System prompt of a stakeholder persona whose memory is only what the tools return. */
 
 import type { AgentLang } from "../context";
 
@@ -28,11 +21,7 @@ export interface StakeholderPersona {
 /** Vietnamese letters with diacritics never occur in English text. */
 const VIETNAMESE = /[ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]/i;
 
-/**
- * The language to answer in: the reviewer's latest message decides, so a question in Vietnamese
- * gets a Vietnamese answer whatever the interface language; `fallback` covers messages with no
- * letters to judge by.
- */
+/** Answer in the language of the reviewer's latest message; `fallback` when it has no letters. */
 export function replyLanguage(text: string, fallback: AgentLang): AgentLang {
   if (VIETNAMESE.test(text)) return "vi";
   // Requirement ids such as FR-004 say nothing about the language.

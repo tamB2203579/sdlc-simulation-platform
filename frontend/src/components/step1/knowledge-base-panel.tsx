@@ -1,11 +1,6 @@
 "use client";
 
-/**
- * Right panel: the knowledge base build panel. Renders three step cards
- * on the workspace background — ontology generation (type chips), GraphRAG
- * build (stat tiles), and graph verification (proceed CTA). Step statuses come
- * from the project model; the phase title and status live in the top bar.
- */
+/** Knowledge base build panel: ontology, GraphRAG build and verification step cards. */
 
 import { useState } from "react";
 import { CheckCircle2, Circle, Loader2 } from "lucide-react";
@@ -95,7 +90,6 @@ export function KnowledgeBasePanel({
           }
         />
 
-        {/* Ontology Generation */}
         <PhaseStepCard
           index={steps[0].index}
           titleKey={`phase.steps.${steps[0].index}.title`}
@@ -106,7 +100,7 @@ export function KnowledgeBasePanel({
           {ontologyInProgress ? (
             <div className="flex items-center gap-2.5 rounded-lg border border-border/70 bg-muted/40 px-3.5 py-4 text-muted-foreground">
               <Loader2 className="size-4 animate-spin text-primary shrink-0" aria-hidden />
-              <span className="font-mono text-xs">
+              <span className="text-xs">
                 {t("phase.ontology.generating")}
               </span>
             </div>
@@ -122,7 +116,7 @@ export function KnowledgeBasePanel({
                           ? t("phase.ontology.entityBadge")
                           : t("phase.ontology.relationBadge")}
                       </KindBadge>
-                      <span className="font-mono text-sm font-bold tracking-tight text-primary">
+                      <span className="text-sm font-bold tracking-tight text-primary">
                         {selectedItem.name}
                       </span>
                     </div>
@@ -172,7 +166,7 @@ export function KnowledgeBasePanel({
                           {selectedItem.examples.map((ex) => (
                             <span
                               key={ex}
-                              className="rounded-full border border-primary/25 bg-accent/70 px-2.5 py-0.5 font-mono text-[11px] font-medium text-accent-foreground"
+                              className="rounded-full border border-primary/25 bg-accent/70 px-2.5 py-0.5 text-[11px] font-medium text-accent-foreground"
                             >
                               {ex}
                             </span>
@@ -227,7 +221,7 @@ export function KnowledgeBasePanel({
                         key={t}
                         type="button"
                         onClick={() => handleSelectRelation(t)}
-                        className="cursor-pointer rounded-md border border-primary/30 bg-primary/5 px-2.5 py-1 font-mono text-[11px] font-medium tracking-wide text-primary transition-all hover:-translate-y-px hover:border-primary/60 hover:bg-primary/15 hover:shadow-xs"
+                        className="cursor-pointer rounded-md border border-primary/30 bg-primary/5 px-2.5 py-1 text-[11px] font-medium tracking-wide text-primary transition-all hover:-translate-y-px hover:border-primary/60 hover:bg-primary/15 hover:shadow-xs"
                       >
                         {t.toUpperCase()}
                       </button>
@@ -237,7 +231,7 @@ export function KnowledgeBasePanel({
               </div>
             </>
           ) : (
-            <p className="font-mono text-[11px] text-muted-foreground">
+            <p className="text-[11px] text-muted-foreground">
               {t("phase.ontology.ready")}
             </p>
           )}
@@ -263,9 +257,9 @@ export function KnowledgeBasePanel({
             <div className="space-y-3 pt-1">
               {/* Progress bar with smooth animation */}
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between font-mono text-[11px]">
+                <div className="flex items-center justify-between text-[11px]">
                   <span className="truncate pr-2 text-muted-foreground">{buildMessage || t("phase.build.extracting")}</span>
-                  <span className="shrink-0 font-semibold text-amber-500 tabular-nums">{Math.round(buildProgress)}%</span>
+                  <span className="shrink-0 font-mono font-semibold text-amber-500 tabular-nums">{Math.round(buildProgress)}%</span>
                 </div>
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted/60">
                   <div
@@ -275,9 +269,7 @@ export function KnowledgeBasePanel({
                 </div>
               </div>
 
-              {/* 4-Stage Sub-stepper */}
               <div className="divide-y divide-border/40 rounded-lg border border-border/70 bg-card/50 p-2 text-xs">
-                {/* Stage 1: Chunking */}
                 <div className="flex items-center justify-between py-1.5 px-1">
                   <div className="flex items-center gap-2">
                     {buildProgress >= 15 ? (
@@ -289,12 +281,11 @@ export function KnowledgeBasePanel({
                       {t("phase.build.steps.chunking")}
                     </span>
                   </div>
-                  <span className="font-mono text-[10px] text-muted-foreground uppercase">
+                  <span className="text-[10px] text-muted-foreground uppercase">
                     {buildProgress >= 15 ? "Done" : "Active"}
                   </span>
                 </div>
 
-                {/* Stage 2: Ontology */}
                 <div className="flex items-center justify-between py-1.5 px-1">
                   <div className="flex items-center gap-2">
                     {buildProgress >= 20 ? (
@@ -317,12 +308,11 @@ export function KnowledgeBasePanel({
                       {t("phase.build.steps.ontology")}
                     </span>
                   </div>
-                  <span className="font-mono text-[10px] text-muted-foreground uppercase">
+                  <span className="text-[10px] text-muted-foreground uppercase">
                     {buildProgress >= 20 ? "Done" : buildProgress >= 15 ? "Active" : "Wait"}
                   </span>
                 </div>
 
-                {/* Stage 3: Extraction */}
                 <div className="flex items-center justify-between py-1.5 px-1">
                   <div className="flex items-center gap-2">
                     {buildProgress >= 90 ? (
@@ -345,12 +335,11 @@ export function KnowledgeBasePanel({
                       {t("phase.build.steps.extraction")}
                     </span>
                   </div>
-                  <span className="font-mono text-[10px] text-muted-foreground uppercase">
+                  <span className="text-[10px] text-muted-foreground uppercase">
                     {buildProgress >= 90 ? "Done" : buildProgress >= 20 ? "Processing" : "Wait"}
                   </span>
                 </div>
 
-                {/* Stage 4: Topology Assembly */}
                 <div className="flex items-center justify-between py-1.5 px-1">
                   <div className="flex items-center gap-2">
                     {buildProgress >= 100 ? (
@@ -373,13 +362,13 @@ export function KnowledgeBasePanel({
                       {t("phase.build.steps.assembly")}
                     </span>
                   </div>
-                  <span className="font-mono text-[10px] text-muted-foreground uppercase">
+                  <span className="text-[10px] text-muted-foreground uppercase">
                     {buildProgress >= 100 ? "Done" : buildProgress >= 90 ? "Active" : "Wait"}
                   </span>
                 </div>
               </div>
 
-              <p className="font-mono text-[11px] text-muted-foreground">
+              <p className="text-[11px] text-muted-foreground">
                 {t("phase.build.steps.extractionNote")}
               </p>
             </div>
@@ -395,7 +384,7 @@ export function KnowledgeBasePanel({
                   />
                 </div>
               ) : steps[1].status === "pending" ? (
-                <div className="rounded-lg border border-dashed border-border/70 p-3.5 text-center font-mono text-xs text-muted-foreground">
+                <div className="rounded-lg border border-dashed border-border/70 p-3.5 text-center text-xs text-muted-foreground">
                   {t("phase.build.waiting")}
                 </div>
               ) : (
@@ -412,7 +401,7 @@ export function KnowledgeBasePanel({
                 </Button>
               )}
               {buildState === "error" && buildMessage && (
-                <p className="font-mono text-[11px] text-destructive">
+                <p className="text-[11px] text-destructive">
                   {buildMessage}
                 </p>
               )}
@@ -420,7 +409,6 @@ export function KnowledgeBasePanel({
           )}
         </PhaseStepCard>
 
-        {/* Graph Verification & Confirmation */}
         <PhaseStepCard
           index={steps[2].index}
           titleKey={`phase.steps.${steps[2].index}.title`}
@@ -451,7 +439,7 @@ function TypeGroup({
 }) {
   return (
     <div className="rounded-lg border border-border/70 p-3">
-      <p className="mb-2 font-mono text-[11px] font-medium tracking-widest text-muted-foreground">
+      <p className="mb-2 text-[11px] font-medium tracking-widest text-muted-foreground">
         {label.toUpperCase()}
       </p>
       <div className="flex flex-wrap gap-2">{children}</div>
@@ -459,14 +447,14 @@ function TypeGroup({
   );
 }
 
-/** A metric tile: large tabular number over a mono caption. */
+/** A metric tile: large tabular number over a caption. */
 function StatTile({ value, label }: { value: number; label: string }) {
   return (
     <div className="rounded-lg border border-border/70 px-2 py-3 text-center">
       <div className="font-heading text-2xl font-bold tabular-nums text-primary">
         {value}
       </div>
-      <div className="mt-1 font-mono text-[10px] tracking-wide text-muted-foreground">
+      <div className="mt-1 text-[10px] tracking-wide text-muted-foreground">
         {label.toUpperCase()}
       </div>
     </div>

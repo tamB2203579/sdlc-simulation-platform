@@ -1,9 +1,6 @@
 import { Step4Workspace } from "@/components/step4/step4-workspace";
 
-/**
- * Report & Artifacts. The URL carries the simulation id so refreshing
- * reopens the same meeting; the report agent reads it through the chat route.
- */
+/** Report & Artifacts; the URL carries the simulation id so a refresh reopens the same meeting. */
 export default async function ReportPage({
   params,
 }: {

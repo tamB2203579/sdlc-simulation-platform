@@ -1,19 +1,6 @@
 "use client";
 
-/**
- * Lightweight i18n: English / Vietnamese toggle backed by JSON dictionaries in
- * the repo-root `locales/` folder. No URL routing — the choice lives in React
- * context and is persisted to localStorage.
- *
- * SSR note: the server and the first client render both use DEFAULT_LANG, so
- * there is no hydration mismatch. A saved preference is read in an effect after
- * mount, which triggers a normal client re-render.
- *
- * Usage:
- *   const { t, lang, setLang } = useT();
- *   t("hero.title")                      → looks up a dot-path key
- *   t("specInput.filesAttached", { count }) → replaces {count} in the string
- */
+/** EN/VI i18n from repo-root `locales/`; the saved choice loads after mount to avoid hydration mismatch. */
 
 import {
   createContext,

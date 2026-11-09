@@ -1,12 +1,6 @@
 "use client";
 
-/**
- * Template menu for the report topbar: one entry per SRS standard.
- *
- * A simulation keeps one report per standard. Picking a compiled one opens it
- * in the editor; picking one that does not exist yet hands off to the compile
- * dialog with that standard preselected, so nothing is compiled by accident.
- */
+/** Template menu: open a compiled standard, or hand an uncompiled one to the compile dialog. */
 
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, FileStack, Loader2, Plus } from "lucide-react";

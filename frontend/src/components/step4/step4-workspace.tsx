@@ -1,23 +1,6 @@
 "use client";
 
-/**
- * Report & Artifacts workspace.
- *
- * Three independent panes:
- *   left   knowledge graph (read-only)
- *   centre report agent chat (streaming, read-only tools)
- *   right  SRS editor with a switch to the diagram canvas
- *
- * On `xl` and wider all three are side by side; below that the topbar switch
- * shows one pane at a time instead of stacking them vertically. Switching a
- * pane animates the widths (same easing as the other workspaces' track), so picking the
- * middle pane slides both neighbours outward and picking an edge pane expands
- * it across the row. Either outer pane can also be collapsed to give the
- * editor (or the agent) the whole row.
- *
- * The panes share one SRS document through `SrsSyncProvider`, which is also
- * what drives the compile status in the header.
- */
+/** Report workspace: graph, agent chat and SRS editor; side by side on xl, one at a time below. */
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import Image from "next/image";
@@ -61,11 +44,7 @@ const VIEWS: { id: Step4View; Icon: LucideIcon }[] = [
   { id: "report", Icon: FileText },
 ];
 
-/**
- * Split-view proportions as flex-grow weights (30/30/40). flex-grow interpolates
- * between any two values, unlike width:auto, so every pane change animates in CSS.
- * The chat absorbs a collapsed pane's weight; literal classes so Tailwind emits them.
- */
+/** Split weights as flex-grow (30/30/40) so every change animates; literal classes so Tailwind emits them. */
 const SPLIT_WEIGHT = { graph: 3, chat: 3, report: 4 } as const;
 const GROW: Record<number, string> = {
   0: "xl:grow-0",
@@ -250,8 +229,7 @@ function Step4WorkspaceBody({ simulationId, initialProjectId }: Step4WorkspacePr
     const shownBeneathXl = split ? pane === "chat" : view === pane;
     return {
       className: cn(
-        // basis-0: the row is split purely by flex-grow, so the transition covers every change.
-        // contain: one pane's relayout never spills into its neighbours.
+        // basis-0 splits purely by flex-grow; contain keeps one pane's relayout from spilling over.
         "min-w-0 basis-0 overflow-hidden [contain:layout_paint]",
         "transition-[flex-grow,opacity] duration-300 ease-in-out motion-reduce:transition-none",
         shownBeneathXl ? "flex grow" : "hidden",
@@ -301,25 +279,26 @@ function Step4WorkspaceBody({ simulationId, initialProjectId }: Step4WorkspacePr
         >
           {VIEWS.map(({ id, Icon }) => {
             const active = view === id;
+            const label = t(`step4.panes.${id}`);
             return (
               <button
                 key={id}
                 type="button"
                 role="tab"
+                aria-label={label}
                 aria-selected={active}
                 onClick={() =>
                   id === "split" ? setView("split") : showPane(id as Step4Pane)
                 }
-                title={t(`step4.panes.${id}`)}
+                title={label}
                 className={cn(
-                  "inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-all duration-200 active:scale-95",
+                  "inline-flex size-9 cursor-pointer items-center justify-center rounded-lg transition-all duration-200 active:scale-95",
                   active
                     ? "bg-card text-foreground shadow-sm ring-1 ring-foreground/10"
                     : "text-muted-foreground hover:bg-card/50 hover:text-foreground",
                 )}
               >
                 <Icon className="size-4" aria-hidden />
-                <span className="hidden sm:inline">{t(`step4.panes.${id}`)}</span>
               </button>
             );
           })}

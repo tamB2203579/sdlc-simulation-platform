@@ -1,10 +1,4 @@
-/**
- * Where to cut a growing document so it can be revealed a little at a time.
- *
- * The compiler hands over whole chapters; the preview shows them flowing in.
- * A cut never splits a word, and tables and headings appear as whole blocks
- * because a half-written row or heading renders as broken markdown.
- */
+/** Where to cut a growing document for gradual reveal, never mid-word, table row or heading. */
 
 /** Steady reveal speed, in characters per second. */
 const BASE_CHARS_PER_SECOND = 600;

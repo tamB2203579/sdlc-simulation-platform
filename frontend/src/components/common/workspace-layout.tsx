@@ -1,15 +1,6 @@
 "use client";
 
-/**
- * Shared step workspace shell. Owns the pieces every step repeats — the topbar,
- * the graph/split/workbench view state, the draggable split, the left graph
- * panel and the bottom system dashboard — and leaves one slot, `rightPanel`,
- * for the step's own content. A new step renders its panel inside this layout
- * instead of re-implementing the track:
- *
- *   <WorkspaceLayout graph={...} logs={logs} onClearLogs={clear}
- *     rightPanel={<MyStepPanel ... />} />
- */
+/** Step workspace shell (topbar, view modes, draggable split, graph, dashboard); the step fills `rightPanel`. */
 
 import { useState, type CSSProperties, type ReactNode } from "react";
 
@@ -40,6 +31,7 @@ interface WorkspaceLayoutProps {
   graphLiveDoneHint?: string;
   /** Right rail: the step's own content, stacked above the system dashboard. */
   rightPanel: ReactNode;
+  topbarActions?: ReactNode;
   logs: LogLine[];
   onClearLogs: () => void;
   initialView?: WorkspaceView;
@@ -56,6 +48,7 @@ export function WorkspaceLayout({
   graphLiveHint,
   graphLiveDoneHint,
   rightPanel,
+  topbarActions,
   logs,
   onClearLogs,
   initialView = "split",
@@ -74,10 +67,7 @@ export function WorkspaceLayout({
     setPaneWidth(nextPaneWidth);
   }
 
-  /**
-   * Outer slot: animates flex-grow (pure CSS) and clips; the pane inside sits at its
-   * final width, so text, graph and dashboard are laid out once instead of every frame.
-   */
+  /** Outer slot animates flex-grow and clips; the inner pane keeps its final width so it lays out once. */
   const slotClass = (shown: boolean) =>
     cn(
       "flex min-w-0 flex-col lg:basis-0 lg:overflow-hidden lg:[contain:layout_paint]",
@@ -88,7 +78,7 @@ export function WorkspaceLayout({
 
   return (
     <div className="flex min-h-dvh flex-col overflow-x-hidden bg-background lg:h-dvh lg:min-h-0 lg:overflow-hidden">
-      <WorkspaceTopbar view={view} onViewChange={setView} />
+      <WorkspaceTopbar view={view} onViewChange={setView} actions={topbarActions} />
 
       <main className="@container w-full flex-1 overflow-x-hidden lg:min-h-0 lg:overflow-hidden">
         <div className="flex w-full flex-col lg:h-full lg:min-h-0 lg:flex-row lg:items-stretch">

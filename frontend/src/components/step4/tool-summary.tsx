@@ -1,12 +1,6 @@
 "use client";
 
-/**
- * Readable summary of what a tool call returned, shown when its chip is opened.
- *
- * Each tool gets a few labelled blocks (tags or short lines) built from its
- * compacted output, instead of the raw payload. A tool with nothing worth
- * showing yields no blocks, and its chip stays a plain label.
- */
+/** Readable summary blocks of a tool call's result; none when nothing is worth showing. */
 
 import { useT } from "@/lib/i18n";
 

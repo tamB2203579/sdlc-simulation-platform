@@ -1,11 +1,4 @@
-/**
- * `POST /api/stakeholder-chat` — ask one simulated stakeholder why the meeting
- * decided something.
- *
- * Same envelope as `/api/chat` plus the persona (`agentId`) and the requirement
- * in focus. The persona is read from the backend, never from the browser, and
- * the agent only gets the read-only memory tools. Conversations are not saved.
- */
+/** `POST /api/stakeholder-chat`: ask one simulated stakeholder (persona read from the backend) with read-only memory tools. */
 
 import { convertToModelMessages, stepCountIs, streamText, type UIMessage } from "ai";
 import { z } from "zod";

@@ -1,11 +1,4 @@
-/**
- * Session hand-off from the knowledge base to environment setup.
- *
- * Going back to the knowledge base and continuing again must not leave orphan sessions
- * behind, so an existing session is reused while it is still usable: same
- * project, same knowledge graph, and not yet run. READY wins over PREPARING
- * over CREATED, and newer sessions win ties.
- */
+/** Reuse a usable session (same project and graph, not yet run) so going back does not orphan sessions. */
 
 import {
   createSimulation,
@@ -25,11 +18,7 @@ function reuseRank(status: SimulationStatus): number | null {
   return REUSABLE[status] ?? null;
 }
 
-/**
- * Resume the project's usable session, or create a new one when none is left.
- * Pass the project's current `graph_id` so a session built on an older graph is
- * not resumed after the knowledge base was rebuilt.
- */
+/** Resume the project's usable session for `graph_id`, or create a new one. */
 export async function openSimulation(
   projectId: string,
   graphId?: string | null,

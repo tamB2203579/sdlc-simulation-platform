@@ -1,10 +1,4 @@
-/**
- * Shared, phase-agnostic types + presentation helpers for the graph view.
- *
- * These are reused by every phase that renders a knowledge graph (ontology
- * topology, temporal memory, etc.). Pure module — no React, no phase data — so
- * it is safe to import from server components, client components, and libs.
- */
+/** Phase-agnostic graph types and helpers; no React, safe for server and client code. */
 
 /** A node in the force-directed graph (d3-force mutates x/y/vx/vy/fx/fy). */
 export interface GraphNode {
@@ -56,11 +50,7 @@ export const NODE_PALETTE = [
   "var(--chart-4)", // Brand Slate (#64748B)
 ];
 
-/**
- * Build a stable color function for a set of node types: each type is indexed
- * into the categorical palette in the order given, so colors stay consistent
- * across the graph, its legend, and re-renders.
- */
+/** Stable color per node type, in the given order, so the graph and legend agree. */
 export function colorForType(types: string[]): GraphColorFn {
   const order = new Map(types.map((t, i) => [t, i]));
   return (type: string) =>

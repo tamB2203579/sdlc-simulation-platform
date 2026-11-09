@@ -1,8 +1,4 @@
-/**
- * Type definitions and shared styling configurations for the Multi-Agent Negotiation Timeline.
- * Represents an autonomous SDLC requirements meeting between Customer, Business Analyst,
- * and Domain Expert in the OASIS simulation environment.
- */
+/** Types and styling for the meeting timeline (Customer, BA, Domain Expert). */
 
 import type { EndReason, RoundMetrics } from "@/api/simulation";
 

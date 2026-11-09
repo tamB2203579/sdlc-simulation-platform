@@ -1,8 +1,4 @@
-/**
- * The 5-step user-facing workflow shown on the home screen's Workflow panel.
- * Mirrors the platform's module decomposition (SRS §2.2). Single source — the
- * panel renders straight from this list.
- */
+/** The 5-step workflow shown on the home screen (SRS §2.2). */
 
 export interface WorkflowStep {
   /** Two-digit order label, e.g. "01". */

@@ -3,8 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowDownIcon,
-  ArrowLeftIcon,
-  ArrowRightIcon,
   FileTextIcon,
   Loader2Icon,
   RotateCcwIcon,
@@ -63,7 +61,7 @@ const METRICS: {
   { key: "step3.stats.speakers", value: (stats) => stats.active_speakers_count },
 ];
 
-/** One number in the run strip: mono micro-label above, tabular value below. */
+/** One number in the run strip: label above, tabular value below. */
 function Stat({
   label,
   value,
@@ -75,7 +73,7 @@ function Stat({
 }) {
   return (
     <div className="flex flex-col gap-1">
-      <span className="font-mono text-[9px] font-medium tracking-[0.18em] text-muted-foreground uppercase">
+      <span className="text-[9px] font-medium tracking-[0.18em] text-muted-foreground uppercase">
         {label}
       </span>
       <span className="font-mono text-[15px] leading-none font-semibold tabular-nums text-foreground">
@@ -94,24 +92,16 @@ interface MeetingTimelineCardProps {
   simulationId?: string;
   initialUtterances?: MeetingUtterance[];
   initialStats?: MeetingStats;
-  onBack?: () => void;
-  onNextStep?: () => void;
   onStop?: () => void;
   onRerun?: () => void;
   isActionLoading?: boolean;
 }
 
-/**
- * Meeting transcript console. A slim run strip (round + counts) on top, then a
- * single vertical axis: every utterance is one row of [time] [axis] [card],
- * ordered oldest-to-newest, with sticky round dividers.
- */
+/** Meeting transcript console: a run strip, then one time-ordered axis with sticky round dividers. */
 
 export function MeetingTimelineCard({
   initialUtterances = [],
   initialStats = EMPTY_MEETING_STATS,
-  onBack,
-  onNextStep,
   onStop,
   onRerun,
   isActionLoading = false,
@@ -119,8 +109,7 @@ export function MeetingTimelineCard({
   const { t } = useT();
   const stats = initialStats;
   const utterances = initialUtterances;
-  // Sort chronologically first, then group by round, so the axis always reads
-  // top-to-bottom in time order even when a caller passes an unsorted list.
+  // Sort by time before grouping by round, so the axis reads in order even for unsorted input.
   const orderedUtterances = [...utterances].sort(
     (a, b) =>
       a.round_num - b.round_num ||
@@ -142,8 +131,7 @@ export function MeetingTimelineCard({
       ? Math.min(100, (stats.current_round / stats.total_rounds) * 100)
       : 0;
 
-  // Follow the conversation: keep the newest utterance in view while the reader
-  // is at the bottom, and offer a jump back when they scrolled up to read.
+  // Keep the newest utterance in view while at the bottom; offer a jump back after scrolling up.
   const feedRef = useRef<HTMLElement>(null);
   const atBottomRef = useRef(true);
   const seenRef = useRef(0);
@@ -185,7 +173,7 @@ export function MeetingTimelineCard({
   }, [utteranceCount, scrollToLatest, stats.is_running]);
   return (
     <Card className="flex h-full min-h-[640px] flex-col gap-0 overflow-visible bg-card py-0 shadow-sm">
-      <header className="sticky top-16 z-30 shrink-0 rounded-t-xl border-b border-border/60 bg-card/95 backdrop-blur-md shadow-xs lg:top-0">
+      <header className="sticky top-27 z-30 shrink-0 rounded-t-xl border-b border-border/60 bg-card/95 backdrop-blur-md shadow-xs md:top-16 lg:top-0">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 py-3 sm:px-5">
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <Stat
@@ -201,13 +189,8 @@ export function MeetingTimelineCard({
               value={Math.round((stats.consensus_index ?? 0) * 100)}
               suffix="%"
             />
-            {!stats.is_running && stats.end_reason ? (
-              <span className="rounded-md border border-primary/30 bg-primary/5 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide text-primary">
-                {t(`step3.endReason.${stats.end_reason}`)}
-              </span>
-            ) : null}
           </div>
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2.5">
             {/* Interactive Control Buttons; the run status lives in the phase badge. */}
             {stats.is_running && onStop && (
               <Button
@@ -215,7 +198,7 @@ export function MeetingTimelineCard({
                 size="sm"
                 onClick={onStop}
                 disabled={isActionLoading}
-                className="h-8 gap-1 rounded-lg px-2.5 font-mono text-[11px] font-medium text-destructive transition-colors hover:border-destructive/40 hover:bg-destructive/10"
+                className="h-8 gap-1 rounded-lg px-2.5 text-[11px] font-medium text-destructive transition-colors hover:border-destructive/40 hover:bg-destructive/10"
               >
                 <SquareIcon className="size-3 text-destructive" aria-hidden />
                 <span>{t("step3.controls.stop")}</span>
@@ -227,34 +210,17 @@ export function MeetingTimelineCard({
                 size="sm"
                 onClick={onRerun}
                 disabled={isActionLoading}
-                className="h-8 gap-1 rounded-lg px-2.5 font-mono text-[11px] font-medium"
+                className="h-8 gap-1 rounded-lg px-2.5 text-[11px] font-medium"
               >
                 <RotateCcwIcon className="size-3" aria-hidden />
                 <span>{t("step3.controls.rerun")}</span>
               </Button>
             )}
-            {onBack && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={onBack}
-                disabled={isActionLoading}
-                className="h-8 gap-1 rounded-lg px-2.5 font-mono text-[11px] font-medium"
-              >
-                <ArrowLeftIcon className="size-3" aria-hidden />
-                <span>{t("step3.controls.back")}</span>
-              </Button>
-            )}
-            {onNextStep && (
-              <Button
-                onClick={onNextStep}
-                disabled={isActionLoading || stats.is_running}
-                className="gap-1.5 rounded-lg bg-gradient-brand px-3 text-[11px] font-semibold text-primary-foreground shadow-xs transition-opacity hover:opacity-90"
-              >
-                {t("step3.controls.synthesizeSrs")}
-                <ArrowRightIcon className="size-3.5" aria-hidden />
-              </Button>
-            )}
+            {!stats.is_running && stats.end_reason ? (
+              <span className="rounded-md border border-primary/30 bg-primary/5 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide text-primary">
+                {t(`step3.endReason.${stats.end_reason}`)}
+              </span>
+            ) : null}
           </div>
         </div>
         {/* Hairline progress: the only full-bleed rule in the console. */}
@@ -273,11 +239,11 @@ export function MeetingTimelineCard({
         </div>
         {stats.metrics_history && stats.metrics_history.length > 1 ? (
           <details className="border-t border-border/60 px-4 py-2 sm:px-5">
-            <summary className="cursor-pointer font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+            <summary className="cursor-pointer text-[10px] uppercase tracking-widest text-muted-foreground">
               {t("step3.convergence.title", { count: stats.metrics_history.length - 1 })}
             </summary>
             <div className="mt-2 max-h-48 overflow-y-auto">
-              <table className="w-full text-right font-mono text-[11px] tabular-nums">
+              <table className="w-full text-right text-[11px]">
                 <thead className="text-muted-foreground">
                   <tr>
                     <th className="text-left font-medium">{t("step3.convergence.round")}</th>
@@ -287,7 +253,7 @@ export function MeetingTimelineCard({
                     <th className="font-medium">{t("step3.convergence.agenda")}</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody className="font-mono tabular-nums">
                   {stats.metrics_history.slice(1).map((row) => (
                     <tr key={row.round} className="border-t border-border/40">
                       <td className="py-0.5 text-left">{row.round}</td>
@@ -353,10 +319,10 @@ export function MeetingTimelineCard({
                   id={`round-${key}`}
                   className="-mx-4 flex items-center gap-2.5 bg-card/95 px-4 py-2 backdrop-blur-sm sm:-mx-5 sm:px-5"
                 >
-                  <span className="font-mono text-[9.5px] font-semibold tracking-[0.18em] text-primary uppercase">
+                  <span className="text-[9.5px] font-semibold tracking-[0.18em] text-primary uppercase">
                     {t("step3.timeline.round", { n: round })}
                   </span>
-                  <span className="font-mono text-[9.5px] tracking-[0.14em] text-muted-foreground uppercase">
+                  <span className="text-[9.5px] tracking-[0.14em] text-muted-foreground uppercase">
                     {t(PHASE_KEY[phase])}
                   </span>
                   <span className="h-px flex-1 bg-border" aria-hidden />

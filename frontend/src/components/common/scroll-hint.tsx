@@ -10,10 +10,7 @@ interface ScrollHintProps {
   targetId: string;
 }
 
-/**
- * Faint "Scroll down" cue pinned to the bottom of the hero. Clicking it jumps
- * to the target; it fades out once the user starts scrolling.
- */
+/** "Scroll down" cue at the bottom of the hero; fades out once the user scrolls. */
 export function ScrollHint({ targetId }: ScrollHintProps) {
   const { t } = useT();
   const [hidden, setHidden] = useState(false);

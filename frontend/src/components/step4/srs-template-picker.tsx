@@ -1,14 +1,6 @@
 "use client";
 
-/**
- * First-run card of the SRS pane.
- *
- * Nothing is compiled until the user picks a standard and presses Start — the
- * expensive part of the report workspace is an LLM pipeline, so it must be an explicit action
- * rather than a side effect of opening the page. The same card is reused for a
- * deliberate "regenerate with another standard", with an extra warning because
- * that creates a new report id.
- */
+/** First-run card: compiling is an explicit LLM action; reused for regenerate with another standard. */
 
 import { useState } from "react";
 import { Check, FileText, Loader2, Sparkles } from "lucide-react";

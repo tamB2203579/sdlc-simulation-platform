@@ -1,10 +1,6 @@
 import { Step2Workspace } from "@/components/step2/step2-workspace";
 
-/**
- * Simulation session — Setup & Review. The URL carries the session id
- * (`/simulation/sim_…`), so refreshing resumes this session instead of creating
- * a new one under the project.
- */
+/** Simulation setup & review; the URL carries the session id so a refresh resumes it. */
 export default async function SimulationPage({
   params,
 }: {

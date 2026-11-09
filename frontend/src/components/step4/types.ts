@@ -1,10 +1,4 @@
-/**
- * Shared types for the report workspace.
- *
- * Every pane's component file imports its shapes from here so the components
- * only carry implementation; the cross-pane intents (`SelectionIntent`,
- * `AgentInjection`, …) live here too instead of next to the context object.
- */
+/** Shared types and cross-pane intents for the report workspace. */
 
 import type { ReactNode, RefObject } from "react";
 import type { UIMessage } from "ai";

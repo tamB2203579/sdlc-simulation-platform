@@ -1,12 +1,6 @@
 "use client";
 
-/**
- * Floating actions for a selected passage.
- *
- * Provides quick actions ("Proofread", "Comment", "Verify") and an inline
- * AI input box allowing users to type custom instructions to rewrite the selected text.
- * Styled as an elegant floating card popover placed directly relative to the text selection.
- */
+/** Floating toolbar for a selected passage: quick actions and an inline AI rewrite input. */
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowUp, Eye, MessageSquare, ShieldCheck, type LucideIcon } from "lucide-react";
@@ -45,8 +39,7 @@ export function SelectionFloatingToolbar({
     if (!node) return;
 
     const update = () => {
-      // If user is currently typing in the toolbar input or interacting with it,
-      // preserve position and do not dismiss.
+      // Keep the toolbar while the user interacts with its input.
       if (
         isInteractingRef.current ||
         document.activeElement?.closest?.("[data-selection-toolbar]")

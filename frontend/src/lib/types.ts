@@ -1,7 +1,4 @@
-/**
- * Shared domain types mirroring the backend API contracts.
- * These describe the Input Ingestion slice (project create + graph read).
- */
+/** Domain types mirroring the backend API (project create + graph read). */
 
 /** Lifecycle status of a project as reported by the backend. */
 export type ProjectStatus =

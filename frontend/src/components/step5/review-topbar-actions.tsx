@@ -1,11 +1,6 @@
 "use client";
 
-/**
- * Header controls of the review step: approval progress, verification of the
- * current version, submit for review and Baseline & Lock. Baseline is only
- * offered once the backend would accept it (every requirement approved and a
- * clean verification of this version); the backend checks again on approve.
- */
+/** Review header: progress, verification, submit and Baseline & Lock (offered only when the backend would accept it). */
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -142,7 +137,7 @@ export function ReviewTopbarActions({
   return (
     <div className="flex min-w-0 items-center gap-3">
       <div className="hidden w-40 lg:block">
-        <p className="mb-1 font-mono text-[10px] text-muted-foreground">
+        <p className="mb-1 text-[10px] text-muted-foreground">
           {t("step5.progress", { approved, total: reviews.total })}
         </p>
         <Progress value={reviews.total ? (approved / reviews.total) * 100 : 0} aria-label={t("step5.progressAria")} />
@@ -171,7 +166,7 @@ export function ReviewTopbarActions({
             <>
               <div className="fixed inset-0 z-40" aria-hidden onClick={() => setFindingsOpen(false)} />
               <div className="fixed inset-x-2 top-14 z-50 overflow-hidden rounded-xl border border-border bg-card shadow-xl ring-1 ring-foreground/10 md:absolute md:inset-x-auto md:right-0 md:top-full md:mt-2 md:w-96">
-                <p className="border-b border-border/70 px-3 py-2 font-mono text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+                <p className="border-b border-border/70 px-3 py-2 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
                   {t("step5.verify.listTitle")}
                 </p>
                 {pairCheck && (

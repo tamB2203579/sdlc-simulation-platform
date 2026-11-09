@@ -1,10 +1,4 @@
-/**
- * Split a compiled SRS into one chunk per chapter.
- *
- * A 58 KB document re-parsed by `react-markdown` on every stream update is too
- * expensive. Chapters are stable once written, so each becomes a memoized
- * component and only the chapter that is still growing re-renders.
- */
+/** Split the SRS per chapter so only the growing chapter re-renders. */
 
 import type { ReportSection } from "@/api/report";
 
@@ -18,11 +12,7 @@ export interface MarkdownChunk {
 
 const CHAPTER_LINE = /^##\s+(.+?)\s*#*\s*$/;
 
-/**
- * Chapters are located by heading text (the anchors in `sections` are derived
- * from the same headings). When the markdown no longer matches the outline —
- * mid-edit, say — the whole document is returned as a single chunk.
- */
+/** Locate chapters by heading text; if the markdown no longer matches the outline, return one chunk. */
 export function splitBySections(
   markdown: string,
   sections: ReportSection[],

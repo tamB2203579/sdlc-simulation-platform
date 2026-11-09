@@ -1,13 +1,6 @@
 "use client";
 
-/**
- * Right panel — the environment-setup pipeline.
- *
- * Mirrors `KnowledgeBasePanel`: three step cards on the workspace
- * background (personas, meeting setup, rounds & launch) plus the persona detail
- * modal. The phase title and status pill live in the top bar. Session state
- * stays in `Step2Workspace`; this file owns only presentation and modal state.
- */
+/** Environment-setup panel (personas, meeting setup, rounds & launch); state lives in `Step2Workspace`. */
 
 import { useState } from "react";
 import { createPortal } from "react-dom";
@@ -16,6 +9,7 @@ import {
   ArrowLeftIcon,
   ClockIcon,
   Loader2Icon,
+  NotebookTextIcon,
   PlayIcon,
 } from "lucide-react";
 
@@ -32,7 +26,6 @@ import {
 } from "@/components/common/detail-popup";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Textarea } from "@/components/ui/textarea";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -74,6 +67,7 @@ export function SetupPanel({
   const [selected, setSelected] = useState<AgentProfile | null>(null);
 
   const isReady = phase === "ready";
+  const agenda = draft?.narrative.trim();
   const topics = draft ? draft.hotTopics.filter((s) => s.trim()) : [];
 
   // Per-step status for the numbered step cards (mirrors the knowledge base pipeline).
@@ -112,7 +106,6 @@ export function SetupPanel({
           </div>
         )}
 
-          {/* Stakeholder Personas */}
           <PhaseStepCard
             index="01"
             titleKey="step2.steps.1.title"
@@ -136,7 +129,6 @@ export function SetupPanel({
             )}
           </PhaseStepCard>
 
-          {/* Meeting Setup */}
           <PhaseStepCard
             index="02"
             titleKey="step2.steps.2.title"
@@ -151,36 +143,35 @@ export function SetupPanel({
               )
             ) : (
               <>
-                <div className="space-y-1">
-                  <label className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
+                <section className="space-y-2 rounded-lg border border-border p-4">
+                  <h4 className="flex items-center gap-2 font-heading text-sm font-semibold text-foreground">
+                    <NotebookTextIcon className="size-4 shrink-0 text-primary" aria-hidden />
                     {t("step2.seed.narrative")}
-                  </label>
-                  <Textarea
-                    value={draft.narrative}
-                    disabled={!isReady}
-                    onChange={(e) =>
-                      setDraft((d) =>
-                        d ? { ...d, narrative: e.target.value } : d,
-                      )
-                    }
-                    className="min-h-16 resize-y bg-muted/40 text-sm"
-                  />
-                </div>
+                  </h4>
+                  <p
+                    className={cn(
+                      "text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap",
+                      agenda ? "text-foreground" : "text-muted-foreground",
+                    )}
+                  >
+                    {agenda || t("step2.seed.noNarrative")}
+                  </p>
+                </section>
                 <div className="space-y-1.5">
-                  <label className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
+                  <label className="text-[11px] uppercase tracking-widest text-muted-foreground">
                     {t("step2.seed.topics")}
                   </label>
                   {topics.length ? (
-                    <div className="flex flex-wrap gap-1.5">
+                    <ul className="flex flex-wrap items-start gap-1.5">
                       {topics.map((topic) => (
-                        <span
+                        <li
                           key={topic}
-                          className="inline-flex items-center rounded-full border border-primary/25 bg-primary/5 px-2.5 py-0.5 font-mono text-[11px] font-medium tracking-wide text-primary"
+                          className="min-w-0 max-w-full rounded-md border border-primary/25 bg-primary/5 px-2.5 py-1 text-[11px] font-medium tracking-wide wrap-anywhere text-primary"
                         >
                           #{topic}
-                        </span>
+                        </li>
                       ))}
-                    </div>
+                    </ul>
                   ) : (
                     <p className="text-sm text-muted-foreground">
                       {t("step2.seed.noTopics")}
@@ -191,7 +182,6 @@ export function SetupPanel({
             )}
           </PhaseStepCard>
 
-          {/* Rounds & Launch */}
           <PhaseStepCard
             index="03"
             titleKey="step2.steps.3.title"
@@ -201,7 +191,7 @@ export function SetupPanel({
             <div className="space-y-2.5 rounded-lg border border-border/70 bg-muted/40 p-3.5">
               <div className="flex items-end justify-between">
                 <div className="space-y-1">
-                  <label className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
+                  <label className="text-[11px] uppercase tracking-widest text-muted-foreground">
                     {t("step2.estimate.rounds")}
                   </label>
                   <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -223,7 +213,7 @@ export function SetupPanel({
                     </span>
                   </span>
                   {recommended !== null && rounds === recommended && (
-                    <span className="inline-flex items-center rounded-md border border-primary/40 bg-primary/10 px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wide uppercase text-primary">
+                    <span className="inline-flex items-center rounded-md border border-primary/40 bg-primary/10 px-2 py-0.5 text-[10px] font-semibold tracking-wide uppercase text-primary">
                       {t("step2.estimate.recommended")}
                     </span>
                   )}
@@ -252,7 +242,7 @@ export function SetupPanel({
               </p>
 
               <div className="space-y-2 border-t border-border/60 pt-2.5">
-                <p className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
+                <p className="text-[11px] uppercase tracking-widest text-muted-foreground">
                   {t("step2.adaptive.title")}
                 </p>
                 <div className="grid grid-cols-3 gap-2">
@@ -367,7 +357,7 @@ function LoadingRow({ label }: { label: string }) {
   return (
     <div className="flex items-center gap-2.5 rounded-lg border border-border/70 bg-muted/40 px-3.5 py-4 text-muted-foreground">
       <Loader2Icon className="size-4 shrink-0 animate-spin text-primary" aria-hidden />
-      <span className="font-mono text-xs">{label}</span>
+      <span className="text-xs">{label}</span>
     </div>
   );
 }
@@ -382,7 +372,7 @@ function PhaseBadge({
   t: (k: string, v?: Record<string, string | number>) => string;
 }) {
   const base =
-    "inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wide uppercase";
+    "inline-flex max-w-[60%] shrink-0 items-center gap-1.5 rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wide uppercase";
   if (phase === "ready") {
     return (
       <span className={cn(base, "border-chart-3/40 bg-chart-3/10 text-chart-3")}>
@@ -411,7 +401,7 @@ function PhaseBadge({
         "border-amber-400/50 bg-amber-400/10 text-amber-600 dark:text-amber-400",
       )}
     >
-      <Loader2Icon className="size-3 animate-spin" />
+      <Loader2Icon className="size-3 shrink-0 animate-spin" aria-hidden />
       {label}
     </span>
   );
@@ -455,7 +445,7 @@ function PersonaCard({
           </p>
           <span
             className={cn(
-              "inline-block rounded-full px-2 py-0.5 font-mono text-[11px]",
+              "inline-block rounded-full px-2 py-0.5 text-[11px]",
               style.chip,
             )}
           >
@@ -467,7 +457,7 @@ function PersonaCard({
         {loading ? "" : profile.bio || profile.persona || ""}
       </p>
       {!loading && (
-        <span className="mt-auto font-mono text-xs text-primary opacity-0 transition-opacity group-hover:opacity-100">
+        <span className="mt-auto text-xs text-primary opacity-0 transition-opacity group-hover:opacity-100">
           {detailLabel} →
         </span>
       )}
@@ -497,7 +487,7 @@ function PersonaModal({
         <div className="flex items-center justify-between gap-2.5 border-b border-primary/15 bg-accent/70 px-4 py-2.5">
           <div className="flex min-w-0 items-center gap-2.5">
             <KindBadge primary>{roleLabel(profile.role)}</KindBadge>
-            <span className="truncate font-mono text-sm font-bold tracking-tight text-primary">
+            <span className="truncate text-sm font-bold tracking-tight text-primary">
               {profile.name}
             </span>
           </div>
@@ -535,7 +525,7 @@ function PersonaModal({
                 {profile.preferred_actions.map((a) => (
                   <span
                     key={a}
-                    className="rounded-full border border-primary/25 bg-accent/70 px-2.5 py-0.5 font-mono text-[11px] font-medium text-accent-foreground"
+                    className="rounded-full border border-primary/25 bg-accent/70 px-2.5 py-0.5 text-[11px] font-medium text-accent-foreground"
                   >
                     {a}
                   </span>

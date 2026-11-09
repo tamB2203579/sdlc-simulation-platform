@@ -1,15 +1,4 @@
-/**
- * Model-written chat chrome: the starter questions of an empty report chat and
- * the automatic title of a new conversation.
- *
- * A finished run's overview is stable, so suggestions are cached per
- * simulation/context/language for a short while: opening several new chats
- * should not cost several model calls. An empty overview returns no
- * suggestions, leaving the caller to show its static fallback.
- *
- * Titles are generated once, after the first answer, from what the user asked
- * and what the agent replied; an empty result means "keep the derived title".
- */
+/** Model-written starter questions (briefly cached) and conversation titles. */
 
 import { generateText, type UIMessage } from "ai";
 
@@ -51,10 +40,7 @@ function hasOverviewContent(overview: OverviewPayload): boolean {
   );
 }
 
-/**
- * Keep up to `limit` short, unique lines. Models add numbering, bullets or a
- * preamble even when told not to; anything that is not a short line is dropped.
- */
+/** Keep up to `limit` short unique lines, dropping numbering, bullets and preambles. */
 export function parseSuggestions(text: string, limit = 3): string[] {
   const seen = new Set<string>();
   const suggestions: string[] = [];
@@ -95,8 +81,7 @@ export async function generateSuggestions(
     context.lang,
     truncateText(JSON.stringify(overview), OVERVIEW_PROMPT_CHARS),
   );
-  // Reasoning models spend a few hundred tokens thinking before the three
-  // lines; a tight cap yields an empty answer.
+  // Reasoning models think first; a tight token cap yields an empty answer.
   const { text } = await generateText({
     model: agentModel(),
     system,
@@ -150,11 +135,7 @@ function cleanTitle(text: string): string {
   return truncateText(cleaned, MAX_TITLE_CHARS);
 }
 
-/**
- * A short title in the user's language, or `""` when generation is impossible.
- *
- * Never throws: the caller keeps the title derived from the first message.
- */
+/** A short title in the user's language, or `""`; never throws. */
 export async function suggestThreadTitle(messages: readonly UIMessage[]): Promise<string> {
   const user = messages.find((message) => message.role === "user" && messageText(message));
   if (!user) return "";

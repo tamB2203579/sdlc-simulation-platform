@@ -1,10 +1,4 @@
-/**
- * `POST /api/chat/suggestions`
- *
- * Three starter questions for an empty report chat, generated from the same
- * project overview the agent reads. The browser sends only the context; the
- * model, the backend calls and the credentials stay server-side.
- */
+/** `POST /api/chat/suggestions`: three starter questions for an empty report chat, from the project overview. */
 
 import { z } from "zod";
 

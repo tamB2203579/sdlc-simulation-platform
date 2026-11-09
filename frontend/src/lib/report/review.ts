@@ -1,14 +1,8 @@
-/**
- * Pure helpers for the review & sign-off step: which requirements a chapter
- * holds and what review status the chapter rolls up to.
- */
+/** Pure helpers for review & sign-off: a chapter's requirements and its rolled-up status. */
 
 import type { ReportRequirement, RequirementReviewStatus } from "@/api/report";
 
-/**
- * A requirement id: per kind (`FR-001`, `NFR-001`, `IF-`, `DR-`, `CON-`), or the legacy
- * `SRS-<DOMAIN>-001` of reports compiled before. Mirrors `REQ_ID_PATTERN` in the backend's identifiers.py.
- */
+/** Requirement id (`FR-001`, ... or legacy `SRS-<DOMAIN>-001`); mirrors `REQ_ID_PATTERN` in identifiers.py. */
 export const REQ_ID_SOURCE = String.raw`\b(?:SRS-[A-Z0-9]+|NFR|FR|IF|DR|CON)-\d{3,}\b`;
 
 /** Requirement ids as written in the SRS, bracketed: `[FR-001]`. */
@@ -38,10 +32,7 @@ export function postIdOf(threadId: string | undefined): number | null {
   return match ? Number(match[1]) : null;
 }
 
-/**
- * The markdown block of one requirement: its `#### [ID] …` heading line down to
- * the next heading, trimmed. `null` when the id has no heading of its own.
- */
+/** One requirement's `#### [ID]` block up to the next heading, or `null`. */
 export function requirementBlock(markdown: string, reqId: string): string | null {
   const lines = markdown.split("\n");
   const start = lines.findIndex((line) => /^#{1,6}\s/.test(line) && line.includes(`[${reqId}]`));

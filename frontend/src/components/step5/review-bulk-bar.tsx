@@ -1,10 +1,6 @@
 "use client";
 
-/**
- * Bulk review over the checked requirements: select all in the chapter, then
- * approve or reject them in one go. Rejecting asks for one shared reason, like
- * the single-card flow.
- */
+/** Bulk approve or reject the checked requirements; rejecting asks for one shared reason. */
 
 import { useState } from "react";
 import { Check, Loader2, X } from "lucide-react";
@@ -54,7 +50,7 @@ export function ReviewBulkBar({ chapterIds, selected, busy, onSelectionChange, o
           />
           {t("step5.bulk.selectAll")}
         </label>
-        <span className="font-mono text-[11px] text-muted-foreground">
+        <span className="text-[11px] text-muted-foreground">
           {t("step5.bulk.selected", { count })}
         </span>
         <div className="ml-auto flex flex-wrap gap-2">

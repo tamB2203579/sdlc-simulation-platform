@@ -1,10 +1,4 @@
-/**
- * Server-side client for the Flask backend.
- *
- * The tools run in the Next server, so they need the same `{ success, data }`
- * unwrapping the browser client already has (`src/api/client.ts`), plus a
- * timeout: a hung backend must not hang an agent turn.
- */
+/** Server-side Flask client with envelope unwrapping and a timeout so a hung backend cannot hang a turn. */
 
 import { API_BASE_URL } from "@/lib/constants";
 
@@ -35,11 +29,7 @@ interface CallBackendOptions {
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 
-/**
- * Call a backend endpoint and return its `data` payload.
- * Throws {@link BackendError} for network failures, non-2xx responses and
- * envelopes that report failure.
- */
+/** Return a backend endpoint's `data`; throws {@link BackendError} on any failure. */
 export async function callBackend<T>(
   path: string,
   { method = "GET", json, timeoutMs = DEFAULT_TIMEOUT_MS }: CallBackendOptions = {},

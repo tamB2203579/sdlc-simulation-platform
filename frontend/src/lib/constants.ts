@@ -1,7 +1,4 @@
-/**
- * App-wide constants. Single source of truth — do not re-declare these values
- * (upload limits, allowed types, API base) anywhere else.
- */
+/** App-wide constants; do not re-declare these values elsewhere. */
 
 export const APP_NAME = "Agora";
 export const APP_DESCRIPTION =
@@ -12,11 +9,7 @@ export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") ??
   "http://localhost:5000";
 
-/**
- * Draw.io server that edits diagrams and converts their PlantUML or Mermaid source to shapes.
- * Defaults to the drawio container on this machine so diagram content stays local;
- * NEXT_PUBLIC_DRAWIO_URL overrides it (https://embed.diagrams.net is the public one).
- */
+/** Draw.io server; defaults to the local container, NEXT_PUBLIC_DRAWIO_URL overrides it. */
 export const DRAWIO_URL =
   process.env.NEXT_PUBLIC_DRAWIO_URL?.replace(/\/$/, "") ??
   "http://localhost:8081";
@@ -27,18 +20,12 @@ export const DRAWIO_EMBED_URL = `${DRAWIO_URL}/?embed=1&proto=json&spin=1&ui=min
 /** The only origin diagram messages are sent to or accepted from. */
 export const DRAWIO_ORIGIN = new URL(DRAWIO_URL).origin;
 
-/**
- * PlantUML rendering server (encodes diagram text into an image URL). Defaults to a plantuml-server
- * container on this machine so diagram text stays local; NEXT_PUBLIC_PLANTUML_URL overrides it.
- */
+/** PlantUML server; defaults to the local container, NEXT_PUBLIC_PLANTUML_URL overrides it. */
 export const PLANTUML_URL =
   process.env.NEXT_PUBLIC_PLANTUML_URL?.replace(/\/$/, "") ??
   "http://localhost:8080";
 
-/**
- * Accepted upload formats. Mirrors the backend whitelist in
- * backend/app/config.py (ALLOWED_EXTENSION). Keep the two in sync.
- */
+/** Accepted upload formats; keep in sync with ALLOWED_EXTENSION in backend/app/config.py. */
 export const ALLOWED_EXTENSIONS = ["txt", "md", "pdf", "docx"] as const;
 export type AllowedExtension = (typeof ALLOWED_EXTENSIONS)[number];
 

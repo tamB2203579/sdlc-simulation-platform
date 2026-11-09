@@ -1,14 +1,6 @@
 "use client";
 
-/**
- * Setup & Review workspace.
- *
- * Split layout (like the knowledge base): the prior knowledge graph on the left, the step
- * content on the right. Mounted at /simulation/<simulation_id>, it resolves the
- * project from the session, loads the project graph, kicks off async
- * preparation (persona personalization + config), and polls realtime endpoints
- * until the session is `ready`.
- */
+/** Setup & Review workspace: loads the project graph, starts async preparation and polls until `ready`. */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";

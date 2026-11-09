@@ -1,9 +1,4 @@
-/**
- * Shared knowledge-graph view-model helpers (used by every phase workspace).
- *
- * Maps the backend graph payload (`/api/graph/data`) to the D3 force view and
- * resolves the ontology type names that drive the graph legend and colours.
- */
+/** Map the backend graph payload to the D3 view and resolve ontology type names for the legend. */
 
 import type { ApiGraphData } from "@/api/graph";
 import type { GraphData, GraphLink, GraphNode } from "@/components/graph/types";

@@ -1,10 +1,6 @@
 "use client";
 
-/**
- * Requirements under review as a filterable table: one row per requirement with its criticality,
- * review status and verification errors. Clicking a row selects it and opens its review card
- * (decisions, refine, ask) right under the row.
- */
+/** Filterable table of requirements under review; a row opens its review card below it. */
 
 import { Fragment, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, TriangleAlert } from "lucide-react";
@@ -56,7 +52,7 @@ function FilterSelect({
 }) {
   return (
     <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-      <span className="font-mono text-[10px] uppercase tracking-widest">{label}</span>
+      <span className="text-[10px] uppercase tracking-widest">{label}</span>
       <select
         value={value}
         onChange={(event) => onChange(event.target.value)}
@@ -128,7 +124,7 @@ export function RequirementsTable({
           options={[all, ...priorities.map((p) => ({ value: p, label: p.toUpperCase() }))]}
           onChange={(value) => onFiltersChange({ ...filters, priority: value })}
         />
-        <span className="ml-auto font-mono text-[10px] text-muted-foreground">
+        <span className="ml-auto text-[10px] text-muted-foreground">
           {t("step5.table.count", { shown: rows.length, total })}
         </span>
         {filtered ? (
@@ -144,7 +140,7 @@ export function RequirementsTable({
 
       <div className="overflow-hidden rounded-xl border border-border/80 bg-card ring-1 ring-foreground/5">
         <table className="w-full table-fixed border-collapse text-sm">
-          <thead className="bg-muted/40 font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+          <thead className="bg-muted/40 text-[10px] uppercase tracking-widest text-muted-foreground">
             <tr>
               <th className="w-9 px-2 py-2" aria-label={t("step5.table.select")} />
               <th className="w-24 px-2 py-2 text-left font-medium">{t("step5.table.id")}</th>
@@ -196,7 +192,7 @@ export function RequirementsTable({
                       {row.title ? <p className="truncate font-medium">{row.title}</p> : null}
                       <p className={cn("text-xs text-muted-foreground", open ? "" : "line-clamp-2")}>{row.statement}</p>
                     </td>
-                    <td className="px-2 py-2.5 font-mono text-[11px] uppercase">{row.priority || "—"}</td>
+                    <td className="px-2 py-2.5 text-[11px] uppercase">{row.priority || "—"}</td>
                     <td className="px-2 py-2.5">
                       <ReviewStatusBadge status={row.status} />
                     </td>

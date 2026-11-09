@@ -1,13 +1,6 @@
 "use client";
 
-/**
- * Version menu for the report topbar, next to Export.
- *
- * Lists every saved version of the SRS (newest first). Picking one loads it
- * into the editor's working copy; saving then makes it the newest version.
- * Picking the current version discards unsaved edits. Nothing is written to
- * the backend from here — only the editor's Save button does that.
- */
+/** Version menu: load a saved version into the working copy; only Save writes to the backend. */
 
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, History, Loader2, Lock } from "lucide-react";
@@ -90,7 +83,7 @@ export function SrsVersionDropdown() {
         <span className="font-mono">v{shown}</span>
         {isShownBaseline && (
           <span
-            className="inline-flex items-center gap-1 rounded bg-chart-3/10 px-1 text-[10px] font-semibold text-chart-3"
+            className="inline-flex items-center gap-1 rounded bg-chart-3/10 px-1 font-mono text-[10px] font-semibold text-chart-3"
             title={t("step4.report.versions.baseline")}
           >
             <Lock className="size-3" aria-hidden />
@@ -154,7 +147,7 @@ export function SrsVersionDropdown() {
                           </span>
                         ) : null}
                         {item.is_baseline && (
-                          <span className="inline-flex items-center gap-1 rounded bg-chart-3/10 px-1 py-px text-[10px] font-semibold text-chart-3">
+                          <span className="inline-flex items-center gap-1 rounded bg-chart-3/10 px-1 py-px font-mono text-[10px] font-semibold text-chart-3">
                             <Lock className="size-3" aria-hidden />
                             {t("step4.report.versions.baseline")}
                           </span>

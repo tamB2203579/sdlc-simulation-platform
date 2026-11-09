@@ -1,11 +1,4 @@
-/**
- * Word-level diff between two passages, for the rewrite proposal card.
- *
- * Words and the whitespace between them are separate tokens, so joining the
- * `text` of every op reproduces either side exactly. The common prefix and
- * suffix are trimmed first; a middle too large for the LCS table falls back
- * to one removal plus one insertion.
- */
+/** Word-level diff for rewrite proposals; an oversized middle falls back to one removal plus one insertion. */
 
 export interface DiffOp {
   kind: "same" | "added" | "removed";

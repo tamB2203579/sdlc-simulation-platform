@@ -1,11 +1,4 @@
-/**
- * Tool: read the canonical requirement set.
- *
- * `GET /api/simulation/<id>/requirements` returns the whole normalised set —
- * 55 items and roughly 145 KB in the sample run — so it is never handed to the
- * model as-is. Filtering, projection and pagination happen here; only the
- * small result reaches the prompt.
- */
+/** Tool: read the canonical requirement set, filtered and paginated here since it is large (~145 KB). */
 
 import { tool } from "ai";
 import { z } from "zod";

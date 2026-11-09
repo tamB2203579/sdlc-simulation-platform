@@ -22,11 +22,7 @@ function GithubMark({ className }: { className?: string }) {
   );
 }
 
-/**
- * Sticky top bar. At the top of the page it is transparent (merges with the
- * background); once the user scrolls it gains a blurred, slightly opaque
- * surface and a bottom border so it reads as a distinct bar.
- */
+/** Sticky top bar: transparent at the top, blurred surface with a border once scrolled. */
 export function SiteHeader() {
   const { t } = useT();
   const [scrolled, setScrolled] = useState(false);

@@ -1,8 +1,4 @@
-/**
- * Global project/session state (Zustand).
- * Holds the active project so screens across the workflow can read it
- * without prop-drilling. Keep this UI-agnostic — no React imports.
- */
+/** Global project/session state (Zustand); keep it free of React imports. */
 
 import { create } from "zustand";
 import type { Project } from "@/lib/types";
@@ -26,11 +22,9 @@ interface ProjectState {
   pendingUpload: PendingUpload;
   /** Stash files and description before navigating to /project/new. */
   setPendingUpload: (files: File[], description: string) => void;
-  /** Retrieve the current pending upload snapshot. */
   getPendingUpload: () => PendingUpload;
   /** Clear transient upload state once the project has been created. */
   clearPendingUpload: () => void;
-  /** Set / replace the active project. */
   setCurrentProject: (project: Project | null) => void;
   /** Clear the active project (e.g. when starting over). */
   reset: () => void;

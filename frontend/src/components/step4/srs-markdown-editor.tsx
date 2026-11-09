@@ -1,20 +1,6 @@
 "use client";
 
-/**
- * The SRS document surface: CodeMirror for editing and a rendered preview for
- * reading the document as the compiler streams it in.
- *
- * Behaviour by compile phase:
- *   generating → preview by default, read-only; new chapters flow in
- *                gradually and the view follows the newest text;
- *   completed  → editable; edits stay in the shared working copy until the
- *                user clicks Save (or presses Ctrl/Cmd+S), which stores a new
- *                version with optimistic concurrency;
- *   failed     → read-only, the pane header reports the error.
- *
- * Selection actions and requirement badges are wired here because both the
- * preview and the editor need them.
- */
+/** SRS editor/preview: read-only while generating, editable when completed (Save or Ctrl/Cmd+S makes a version). */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
@@ -94,8 +80,7 @@ export function SrsMarkdownEditor({ sections, streamText, streaming }: SrsMarkdo
   } = useSrsSync();
 
   const { phase, markdown, document: doc } = report;
-  // While the compiler writes (and until the reveal catches up) the preview
-  // follows the flowing text and nothing is editable.
+  // While the compiler writes, the preview follows the text and nothing is editable.
   const isLive = streaming;
   const editable = phase === "completed" && !streaming;
 
@@ -124,8 +109,7 @@ export function SrsMarkdownEditor({ sections, streamText, streaming }: SrsMarkdo
   const saveState: SaveState =
     saveStatus === "idle" || saveStatus === "saved" ? (dirty ? "dirty" : saveStatus) : saveStatus;
 
-  // Adopt changes made outside the editor (an applied rewrite, an opened
-  // version, a reload) — but not the echo of our own typing.
+  // Adopt outside changes (applied rewrite, opened version, reload), not the echo of our own typing.
   useEffect(() => {
     if (sharedDraftRef.current === markdown) {
       sharedDraftRef.current = null;
@@ -205,8 +189,7 @@ export function SrsMarkdownEditor({ sections, streamText, streaming }: SrsMarkdo
     targetEl?.scrollIntoView({ block: "start", behavior: "smooth" });
   }, []);
 
-  // Outline click: scroll the preview, or (while editing) hand the heading to
-  // CodeMirror so the caret lands on the chapter without leaving edit mode.
+  // Outline click: scroll the preview, or hand the heading to CodeMirror while editing.
   useEffect(() => {
     if (!sectionRequest) return;
     const title = titleForAnchor(sections, sectionRequest.anchor);
@@ -275,8 +258,7 @@ export function SrsMarkdownEditor({ sections, streamText, streaming }: SrsMarkdo
 
   const handleSelectionAction = useCallback(
     (intent: SelectionIntent, text: string, instruction?: string) => {
-      // The preview hands over rendered text; send the agent the markdown it
-      // came from so a rewrite proposal can replace that source verbatim.
+      // Send the markdown source of the selection so a rewrite can replace it verbatim.
       const range = locatePassage(markdownRef.current, text);
       const source = range ? markdownRef.current.slice(range.start, range.end) : text;
       const passage = source.length <= SELECTION_SOURCE_MAX ? source : text;
@@ -305,8 +287,7 @@ export function SrsMarkdownEditor({ sections, streamText, streaming }: SrsMarkdo
     [injectAgent, t],
   );
 
-  // Keep the newest text in view while the compiler is writing, unless the user
-  // scrolled up to read something.
+  // Keep the newest text in view while compiling, unless the user scrolled up.
   const onPreviewScroll = useCallback(() => {
     const node = previewRef.current;
     if (!node) return;

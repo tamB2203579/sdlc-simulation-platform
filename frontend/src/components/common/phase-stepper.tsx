@@ -1,18 +1,6 @@
 "use client";
 
-/**
- * Shared numbered step card used by every workflow step (knowledge
- * base, environment setup). Each step renders its cards directly on the
- * workspace background; the phase eyebrow, title and status badge live in the
- * workspace top bar, not here.
- *
- * Usage:
- *   <div className="space-y-4">
- *     <PhaseStepCard index="01" titleKey="…" descriptionKey="…" status="ready">
- *       …
- *     </PhaseStepCard>
- *   </div>
- */
+/** Numbered step card shared by every workflow step; the phase title and status live in the top bar. */
 
 import type { ReactNode } from "react";
 import { useT } from "@/lib/i18n";
@@ -102,10 +90,7 @@ const STATUS_DOT: Record<PhaseStepStatus, string> = {
   failed: "bg-destructive",
 };
 
-/**
- * Color-coded step status. A pill on the step cards; with `plain`, bare text
- * with a leading status dot for the workspace top bar.
- */
+/** Color-coded step status: a pill, or with `plain` bare text with a status dot for the top bar. */
 export function PhaseStatusBadge({
   status,
   plain = false,
@@ -142,10 +127,7 @@ export function PhaseStatusBadge({
   );
 }
 
-/**
- * Phase identity card: the eyebrow label, phase title and a status pill, in a
- * card that sits above the step cards in the workspace right panel.
- */
+/** Phase identity card: eyebrow, title and status pill above the step cards. */
 export function PhaseHeaderCard({
   label,
   title,

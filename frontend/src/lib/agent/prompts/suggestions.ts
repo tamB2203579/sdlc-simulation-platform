@@ -1,9 +1,4 @@
-/**
- * Prompt for the three starter questions shown in an empty report chat.
- *
- * The overview is the only source: every question has to be answerable from
- * this run, not a generic chatbot prompt.
- */
+/** Prompt for three starter questions answerable from this run's overview. */
 
 import type { AgentLang } from "../context";
 

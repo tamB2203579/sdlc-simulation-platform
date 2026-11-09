@@ -1,10 +1,4 @@
-/**
- * `GET /api/chat/threads?simulationId=…`
- *
- * Lists the saved conversations for one simulation, newest first. Only the
- * summary is returned — the message bodies stay in MongoDB until a thread is
- * opened.
- */
+/** `GET /api/chat/threads?simulationId=…`: saved conversation summaries for one simulation, newest first. */
 
 import { listChatThreads } from "@/lib/agent/chat-store";
 import { SIMULATION_ID_PATTERN } from "@/lib/agent/config";

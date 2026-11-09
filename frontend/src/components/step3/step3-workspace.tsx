@@ -1,22 +1,15 @@
 "use client";
 
-/**
- * Meeting workspace — Multi-Agent Negotiation & Meeting Timeline.
- *
- * Implements the unified split layout via `WorkspaceLayout`:
- *   - Left Rail: Prior Knowledge Graph Topology (`GraphPanel`), auto-refreshed as
- *     agents deliberating in OASIS extract and link new entities & relations.
- *   - Right Rail: `PhaseHeaderCard` above `MeetingTimelineCard` (real-time
- *     zigzag timeline with Pause/Resume/Stop controls & Consensus metrics),
- *     stacked above `SystemDashboard`.
- */
+/** Meeting workspace: live graph on the left, meeting timeline and console on the right. */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ApiError } from "@/api/client";
 import { API_BASE_URL } from "@/lib/constants";
 import { useRouter } from "next/navigation";
+import { ArrowLeftIcon, ArrowRightIcon } from "lucide-react";
 import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
 
 import {
   closeSimulationEnv,
@@ -103,8 +96,7 @@ function mapUtteranceToMeeting(
     content: u.content,
     evidence: u.evidence || undefined,
     evidence_verified: u.evidence_verified ?? undefined,
-    // ISO time the meeting logged it; left blank when the backend does not send
-    // one, since the load time would pass for when the agent spoke.
+    // Logged time; blank when missing, since load time would pass for when the agent spoke.
     timestamp: u.timestamp ?? "",
   };
 }
@@ -221,8 +213,7 @@ export function Step3Workspace({
     if (!simId || startAttemptedRef.current) return;
     startAttemptedRef.current = true;
 
-    // Optimistically preload Round 0 seed posts from the setup config so the timeline
-    // renders immediately while the OASIS subprocess initializes SQLite.
+    // Preload round-0 seed posts from the config so the timeline renders while OASIS starts.
     (async () => {
       try {
         const [cfgRes, profRes] = await Promise.all([
@@ -405,9 +396,7 @@ export function Step3Workspace({
         const page = await getTranscript(simId, lastRowidRef.current);
         if (mountedRef.current && page?.utterances?.length > 0) {
           lastRowidRef.current = page.next_rowid;
-          // Each utterance carries the round it was spoken in, so a reload of a
-          // finished meeting rebuilds every round instead of piling all turns
-          // into the latest one. Older runs without it fall back to the live round.
+          // Use each utterance's own round so a reload rebuilds every round; older runs fall back to the live round.
           const newMeetingUtterances = page.utterances.map((u) =>
             mapUtteranceToMeeting(
               u,
@@ -572,6 +561,30 @@ export function Step3Workspace({
       }
       graphLoading={graphData === null}
       graphEmptyHint={graphData === null ? t("step3.graphLoading") : t("graphPanel.emptyDefault")}
+      topbarActions={
+        <>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleBack}
+            disabled={isActionLoading}
+            title={t("step3.controls.back")}
+          >
+            <ArrowLeftIcon aria-hidden />
+            {t("step3.controls.back")}
+          </Button>
+          <Button
+            size="sm"
+            onClick={handleNextStep}
+            disabled={isActionLoading || stats.is_running}
+            title={t("step3.controls.synthesizeSrs")}
+            className="font-semibold"
+          >
+            {t("step3.controls.synthesizeSrs")}
+            <ArrowRightIcon aria-hidden />
+          </Button>
+        </>
+      }
       rightPanel={
         <div className="space-y-4">
           <PhaseHeaderCard
@@ -583,8 +596,6 @@ export function Step3Workspace({
             simulationId={simId}
             initialStats={stats}
             initialUtterances={utterances}
-            onBack={handleBack}
-            onNextStep={handleNextStep}
             onStop={handleStop}
             onRerun={rerunnable ? handleRerun : undefined}
             isActionLoading={isActionLoading}

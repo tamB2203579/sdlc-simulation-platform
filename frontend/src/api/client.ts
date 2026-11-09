@@ -1,8 +1,4 @@
-/**
- * Thin typed fetch wrapper around the backend REST API.
- * Every endpoint module (api/projects.ts, ...) goes through `apiFetch` so that
- * base URL, JSON parsing, and error handling live in exactly one place.
- */
+/** Typed fetch wrapper: base URL, JSON parsing and error handling for every endpoint module. */
 
 import { API_BASE_URL } from "@/lib/constants";
 
@@ -26,10 +22,7 @@ type ApiFetchOptions = Omit<RequestInit, "body"> & {
   formData?: FormData;
 };
 
-/**
- * Perform a request against the backend and parse the JSON response.
- * Throws {@link ApiError} on non-2xx responses or network failures.
- */
+/** Request the backend and parse JSON; throws {@link ApiError} on non-2xx or network failure. */
 export async function apiFetch<T>(
   path: string,
   { json, formData, headers, ...init }: ApiFetchOptions = {},
@@ -70,17 +63,13 @@ export async function apiFetch<T>(
   return payload as T;
 }
 
-/** Backend { success, data } response envelope. */
 interface ApiEnvelope<T> {
   success: boolean;
   data?: T;
   error?: string;
 }
 
-/**
- * Like {@link apiFetch}, but unwraps the backend's { success, data } envelope.
- * Throws {@link ApiError} when the envelope reports failure or carries no data.
- */
+/** Like {@link apiFetch}, but unwraps the { success, data } envelope; throws {@link ApiError} on failure. */
 export async function apiData<T>(
   path: string,
   options: ApiFetchOptions = {},

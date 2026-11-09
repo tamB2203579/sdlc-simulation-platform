@@ -1,14 +1,6 @@
 "use client";
 
-/**
- * Cross-pane state for the report workspace.
- *
- * Three panes have to agree without prop drilling: the report is the shared
- * document, the graph shows which nodes a requirement points at, the editor
- * needs to jump to a clause when a node is clicked, and the chat pane receives
- * passages the user selected in the editor. This provider owns those intents;
- * the panes only read and emit them.
- */
+/** Cross-pane intents for the report workspace (document, graph focus, editor jumps, chat selections). */
 
 import {
   createContext,

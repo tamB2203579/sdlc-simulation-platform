@@ -62,19 +62,39 @@
   * {
     @apply border-border outline-ring/50;
   }
+
   body {
     @apply bg-background text-foreground font-sans;
   }
+
   html {
     @apply font-sans;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    @apply font-heading;
+  }
+
+  code,
+  kbd,
+  pre,
+  samp {
+    @apply font-mono;
   }
 }
 
 @layer utilities {
+
   /* Brand gradient — reuse instead of hardcoding the stops anywhere. */
   .bg-gradient-brand {
     background-image: var(--brand-gradient);
   }
+
   .text-gradient-brand {
     background-image: var(--brand-gradient);
     background-clip: text;
@@ -85,10 +105,8 @@
   /* Dotted-grid canvas backdrop for the knowledge-graph view. */
   .graph-dotgrid {
     background-color: var(--card);
-    background-image: radial-gradient(
-      color-mix(in oklab, var(--muted-foreground) 35%, transparent) 1px,
-      transparent 1px
-    );
+    background-image: radial-gradient(color-mix(in oklab, var(--muted-foreground) 35%, transparent) 1px,
+        transparent 1px);
     background-size: 22px 22px;
     background-position: -1px -1px;
   }
@@ -97,16 +115,12 @@
   .bg-app-surface {
     background-color: var(--background);
     background-image:
-      radial-gradient(
-        42rem 42rem at 85% -10%,
+      radial-gradient(42rem 42rem at 85% -10%,
         color-mix(in oklab, var(--brand-secondary) 16%, transparent),
-        transparent 60%
-      ),
-      radial-gradient(
-        38rem 38rem at -5% 0%,
+        transparent 60%),
+      radial-gradient(38rem 38rem at -5% 0%,
         color-mix(in oklab, var(--brand-primary) 12%, transparent),
-        transparent 55%
-      );
+        transparent 55%);
     background-attachment: fixed;
   }
 }
@@ -117,23 +131,29 @@
     opacity: 0;
     transform: translateY(16px);
   }
+
   to {
     opacity: 1;
     transform: translateY(0);
   }
 }
+
 .animate-fade-up {
   animation: fade-up 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+
 .delay-100 {
   animation-delay: 0.1s;
 }
+
 .delay-200 {
   animation-delay: 0.2s;
 }
+
 .delay-300 {
   animation-delay: 0.3s;
 }
+
 @media (prefers-reduced-motion: reduce) {
   .animate-fade-up {
     animation: none;
@@ -142,19 +162,23 @@
 
 /* Faint "scroll down" hint bounce. */
 @keyframes scroll-hint-bounce {
+
   0%,
   100% {
     transform: translateY(0);
     opacity: 0.45;
   }
+
   50% {
     transform: translateY(6px);
     opacity: 0.85;
   }
 }
+
 .animate-scroll-hint {
   animation: scroll-hint-bounce 1.8s ease-in-out infinite;
 }
+
 @media (prefers-reduced-motion: reduce) {
   .animate-scroll-hint {
     animation: none;
@@ -163,24 +187,27 @@
 
 /* Breathing glow on the graph's live-update capsule icon. */
 @keyframes graph-breathe {
+
   0%,
   100% {
     opacity: 0.7;
     transform: scale(1);
     filter: drop-shadow(0 0 2px rgb(52 211 153 / 0.3));
   }
+
   50% {
     opacity: 1;
     transform: scale(1.15);
     filter: drop-shadow(0 0 8px rgb(52 211 153 / 0.6));
   }
 }
+
 .animate-graph-breathe {
   animation: graph-breathe 2s ease-in-out infinite;
 }
+
 @media (prefers-reduced-motion: reduce) {
   .animate-graph-breathe {
     animation: none;
   }
 }
-

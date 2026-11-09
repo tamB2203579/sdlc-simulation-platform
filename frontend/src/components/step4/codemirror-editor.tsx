@@ -1,16 +1,6 @@
 "use client";
 
-/**
- * CodeMirror 6 wrapper for the SRS markdown.
- *
- * The document is written imperatively: while the compiler streams chapters the
- * value only ever grows, and dispatching just the appended tail keeps the scroll
- * position and caret stable (a controlled `value` prop would replace the whole
- * document on every poll).
- *
- * `[FR-001]`-style requirement tokens are decorated so they look like the preview badges and
- * stay clickable, which is the Edit-side half of the graph sync.
- */
+/** CodeMirror 6 SRS editor; appends streamed text imperatively to keep scroll and caret, and decorates `[FR-001]` badges. */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import CodeMirror from "@uiw/react-codemirror";
@@ -136,8 +126,7 @@ export default function CodeMirrorEditor({
     if (ready) applyValue(value);
   }, [applyValue, ready, value]);
 
-  // Outline click while editing: put the caret on the chapter heading and
-  // scroll it to the top instead of switching the user out of edit mode.
+  // Outline click while editing: put the caret on the heading and scroll it to the top.
   useEffect(() => {
     const view = viewRef.current;
     if (!ready || !view || !jumpTo) return;

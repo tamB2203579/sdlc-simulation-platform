@@ -1,18 +1,6 @@
 "use client";
 
-/**
- * Right pane — the SRS document.
- *
- * Four states, all driven by the shared report hook:
- *   loading   → spinner;
- *   idle      → template picker + "Start SRS synthesis" (nothing is compiled
- *               until the user asks for it);
- *   generating/completed → outline tree + editor/preview;
- *   failed    → the error with a retry.
- *
- * The diagram canvas and the export menu keep their own tab; both target the
- * resolved report id and stay disabled until one exists.
- */
+/** SRS pane: loading, template picker, outline + editor while generating/completed, or the error with a retry. */
 
 import { useMemo, useState } from "react";
 import {
@@ -56,8 +44,7 @@ export function ReportPane({ className, inert }: ReportPaneProps) {
   const [pickerStandard, setPickerStandard] = useState<ReportStandard | null>(null);
   const [activeAnchor, setActiveAnchor] = useState<string | null>(null);
 
-  // Keep the clicked chapter marked even though the cross-pane request itself
-  // is consumed by the editor.
+  // Keep the clicked chapter marked after the editor consumes the request.
   const [seenSectionRequest, setSeenSectionRequest] = useState<typeof sectionRequest>(null);
   if (sectionRequest !== seenSectionRequest) {
     setSeenSectionRequest(sectionRequest);
@@ -116,7 +103,7 @@ export function ReportPane({ className, inert }: ReportPaneProps) {
               {t("step4.report.title")}
             </h2>
             <p
-              className="truncate font-mono text-[11px] tracking-wide text-muted-foreground"
+              className="truncate text-[11px] tracking-wide text-muted-foreground"
               title={report.phase === "generating" ? (report.currentStage ?? undefined) : undefined}
             >
               {report.phase === "completed" && report.document
