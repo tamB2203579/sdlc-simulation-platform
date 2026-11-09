@@ -8,6 +8,7 @@ from app.models.project_model import ProjectManager, ProjectStatus
 from app.models.report_model import ReportManager
 from app.models.simulation_model import SimulationManager, SimulationStatus
 from app.models.task_model import task_manager
+from app.services import project_deletion
 from app.services.project_deletion import (
     ENV_CLOSE_TIMEOUT_SECONDS,
     ProjectBusyError,
@@ -23,6 +24,15 @@ def storage(tmp_path, monkeypatch):
     monkeypatch.setattr(SimulationManager, "SIMULATIONS_DIR", str(tmp_path / "simulations"))
     monkeypatch.setattr(ReportManager, "REPORTS_DIR", str(tmp_path / "reports"))
     monkeypatch.setattr(SimulationRunner, "env_status", lambda sim_id: {"env_alive": False})
+
+
+@pytest.fixture(autouse=True)
+def zep_deleted(monkeypatch):
+    """Record Zep graph deletions instead of calling Zep; a graph named "*_fails" fails to delete."""
+    deleted = []
+    monkeypatch.setattr(project_deletion, "_delete_zep_graph",
+                        lambda gid: not gid.endswith("_fails") and (deleted.append(gid) or True))
+    return deleted
 
 
 def _project(**fields):
@@ -57,12 +67,13 @@ def test_a_project_without_simulations_is_deleted_alone():
         "project_id": project.project_id,
         "simulations_removed": 0,
         "reports_removed": 0,
-        "zep_graphs_kept": ["graph_1"],
+        "zep_graphs_deleted": ["graph_1"],
+        "zep_graphs_kept": [],
     }
     assert ProjectManager.get_project(project.project_id) is None
 
 
-def test_deleting_removes_simulations_and_reports_but_keeps_the_zep_graphs():
+def test_deleting_removes_simulations_reports_and_the_zep_graphs(zep_deleted):
     project = _project(graph_id="graph_project")
     sim = _simulation(project.project_id, graph_id="graph_sim")
     ReportManager.create_report(sim.simulation_id, project.project_id, graph_id="graph_sim")
@@ -73,7 +84,7 @@ def test_deleting_removes_simulations_and_reports_but_keeps_the_zep_graphs():
 
     assert result["simulations_removed"] == 1
     assert result["reports_removed"] == 1
-    assert result["zep_graphs_kept"] == ["graph_project", "graph_sim"]
+    assert result["zep_graphs_deleted"] == ["graph_project", "graph_sim"] == sorted(zep_deleted)
     assert not os.path.exists(sim_dir) and not os.path.exists(reports_dir)
     assert ProjectManager.get_project(project.project_id) is None
 
@@ -180,3 +191,15 @@ def test_leftover_simulation_files_abort_the_deletion_so_it_can_be_retried(monke
         delete_project_data(project.project_id)
 
     assert ProjectManager.get_project(project.project_id) is not None
+
+
+def test_a_zep_graph_another_project_uses_or_zep_fails_to_delete_is_kept(zep_deleted):
+    project = _project(graph_id="graph_shared")
+    _simulation(project.project_id, graph_id="graph_fails")
+    _project(graph_id="graph_shared")
+
+    result = delete_project_data(project.project_id)
+
+    assert result["zep_graphs_deleted"] == [] and zep_deleted == []
+    assert result["zep_graphs_kept"] == ["graph_fails", "graph_shared"]
+    assert ProjectManager.get_project(project.project_id) is None

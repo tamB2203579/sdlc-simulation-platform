@@ -452,14 +452,15 @@ def _build_graph_impl(data: dict):
                     message="Initializing Zep graph service...",
                 )
 
+                # Each save re-reads project.json so changes made during the build (e.g. run mode) survive.
                 def remember_graph(gid: str) -> None:
-                    project.graph_id = gid
-                    ProjectManager.save_project(project)
+                    ProjectManager.update_project(project_id, lambda p: setattr(p, "graph_id", gid))
 
                 def remember_batch(batch_id: str | None, operation_id: str) -> None:
-                    project.zep_batch_id = batch_id
-                    project.zep_batch_operation_id = operation_id
-                    ProjectManager.save_project(project)
+                    def apply(p) -> None:
+                        p.zep_batch_id = batch_id
+                        p.zep_batch_operation_id = operation_id
+                    ProjectManager.update_project(project_id, apply)
 
                 result = GraphBuilderService(api_key=Config.ZEP_API_KEY).build_graph(
                     text,
@@ -488,11 +489,12 @@ def _build_graph_impl(data: dict):
                 )
 
                 with _build_locks.get(project_id):
-                    project.status = ProjectStatus.GRAPH_COMPLETED
-                    project.graph_node_count = node_count
-                    project.graph_edge_count = edge_count
-                    project.error = None
-                    ProjectManager.save_project(project)
+                    def complete(p) -> None:
+                        p.status = ProjectStatus.GRAPH_COMPLETED
+                        p.graph_node_count = node_count
+                        p.graph_edge_count = edge_count
+                        p.error = None
+                    ProjectManager.update_project(project_id, complete)
                     task_manager.complete(
                         task_id,
                         {
@@ -512,10 +514,11 @@ def _build_graph_impl(data: dict):
 
                 task_manager.fail(task_id, str(e), message=f"Graph build failed: {str(e)}")
                 with _build_locks.get(project_id):
-                    project.status = ProjectStatus.FAILED
-                    project.error = str(e)
+                    def fail(p) -> None:
+                        p.status = ProjectStatus.FAILED
+                        p.error = str(e)
                     try:
-                        ProjectManager.save_project(project)
+                        ProjectManager.update_project(project_id, fail)
                     except OSError:
                         build_logger.exception("[%s] Could not record the failed build", task_id)
 

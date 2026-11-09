@@ -250,6 +250,30 @@ def test_normalizer_drops_ungrounded_rowids_and_records_open_item():
     assert any(oi.kind == "TBD" and "Phải dùng thẻ nội địa" in oi.text for oi in open_items)
 
 
+def test_normalizer_survives_nested_fields_that_are_not_lists():
+    """A provider that ignores the schema (a bare int instead of a list) loses that field, not the whole thread."""
+    proposal = _make_utterance(1, "Alice", "Customer", SrsAction.PROPOSE_REQUIREMENT, "Đặt sân trực tuyến", 1)
+    thread = RequirementThread(post_id=1, proposal=proposal, replies=[])
+
+    mock_llm = MagicMock()
+    mock_llm.chat_json_with_retry.return_value = {
+        "items": [{
+            "kind": "functional",
+            "statement": "Cho phép đặt sân trực tuyến",
+            "source_rowids": [1, True],
+            "constraints": [{"text": "Trong giờ mở cửa", "source_rowids": 1}],
+            "acceptance_criteria": [{"given": "g", "when": "w", "then": "t", "source_rowids": 1}],
+            "exception_flows": [{"condition": "c", "behaviour": "b", "source_rowids": 1}],
+            "interfaces": [{"name": "Cổng thanh toán", "source_rowids": 1}],
+        }]
+    }
+
+    summary, items, open_items, stats = RequirementNormalizer(llm_client=mock_llm)._normalize_thread(thread)
+
+    assert summary.normalization == "ok" and items[0].source_rowids == [1]
+    assert items[0].constraints == [] and stats["dropped_fields"] == 4
+
+
 def test_normalizer_preserves_domain_figures_and_references_without_regex_mangling():
     """Domain terms, figures and references from thread are preserved naturally without domain-specific regex mangling."""
     proposal = _make_utterance(1, "Alice", "Customer", SrsAction.PROPOSE_REQUIREMENT, "Hệ thống cần đạt uptime 99.99% và tuân thủ Decree 13/2023", 1)
@@ -527,6 +551,26 @@ def test_normalizer_leaves_priority_unknown_when_meeting_stated_none():
     assert items[0].priority == "unknown"
 
 
+def test_normalizer_keeps_the_priority_the_proposer_stated():
+    """The LLM may fill in a missing priority but never overrides the one stated in the meeting."""
+    stated = _make_utterance(1, "Alice", "Customer", SrsAction.PROPOSE_REQUIREMENT, "Đặt sân", 1, priority="must")
+    unstated = _make_utterance(2, "Alice", "Customer", SrsAction.PROPOSE_REQUIREMENT, "Xem lịch", 2)
+    mock_llm = MagicMock()
+    normalizer = RequirementNormalizer(llm_client=mock_llm)
+
+    mock_llm.chat_json_with_retry.return_value = {
+        "items": [{"kind": "functional", "statement": "Khách hàng chọn sân", "source_rowids": [1], "priority": "could"}]
+    }
+    _, items, _, _ = normalizer._normalize_thread(RequirementThread(post_id=1, proposal=stated, replies=[]))
+    assert items[0].priority == "must"
+
+    mock_llm.chat_json_with_retry.return_value = {
+        "items": [{"kind": "functional", "statement": "Khách hàng xem lịch", "source_rowids": [2], "priority": "could"}]
+    }
+    _, items, _, _ = normalizer._normalize_thread(RequirementThread(post_id=2, proposal=unstated, replies=[]))
+    assert items[0].priority == "could"
+
+
 def test_thread_status_mapping_confirmed_specified_open():
     """Thread state maps to confirmed, specified or open."""
     proposal = _make_utterance(1, "Alice", "Customer", SrsAction.PROPOSE_REQUIREMENT, "Đặt sân", 1)
@@ -719,3 +763,12 @@ def test_dedup_remaps_open_items_and_thread_item_ids():
 
     assert _remap_open_items([open_item], remap)[0].item_id == "REQ-1.1"
     assert _remap_ids(["REQ-2.1", "REQ-1.1", "REQ-2.1"], remap) == ["REQ-1.1"]
+
+
+def test_normalizer_reports_total_llm_failure():
+    proposal = Utterance(1, 0, "Customer", "Customer", "propose_requirement", "Book courts hourly", post_id=1)
+    thread = RequirementThread(post_id=1, proposal=proposal, replies=[])
+    llm = MagicMock()
+    llm.chat_json_with_retry.side_effect = ConnectionError("provider unavailable")
+    with pytest.raises(RuntimeError, match="all LLM calls failed"):
+        _normalize_with_patches(RequirementNormalizer(llm_client=llm), thread, proposal)

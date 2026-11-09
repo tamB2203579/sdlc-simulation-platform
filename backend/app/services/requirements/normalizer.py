@@ -398,6 +398,9 @@ class RequirementNormalizer:
             for future in as_completed(future_to_thread):
                 thread_results.append(future.result())
 
+        if all(result[3].get("llm_errors", 0) for result in thread_results):
+            raise RuntimeError("Cannot normalize requirements: all LLM calls failed.")
+
         thread_results.sort(key=lambda item: item[0].post_id)
 
         all_items: List[CanonicalItem] = []
@@ -548,7 +551,7 @@ class RequirementNormalizer:
                 if not 0 <= position < len(batch):
                     continue
                 index = batch[position]
-                numbers = [n for n in link.get("entities") or [] if isinstance(n, int) and not isinstance(n, bool)]
+                numbers = [n for n in _list_field(link, "entities") if isinstance(n, int) and not isinstance(n, bool)]
                 entities = [candidates[index][n] for n in dict.fromkeys(numbers) if 0 <= n < len(candidates[index])]
                 picked[index] = entities[:MAX_GRAPH_LINKS]
             return picked
@@ -655,7 +658,7 @@ class RequirementNormalizer:
         for group in result.get("groups") or []:
             if not isinstance(group, dict):
                 continue
-            raw_ids = [value for value in (group.get("ids") or []) if isinstance(value, int)]
+            raw_ids = [value for value in _list_field(group, "ids") if isinstance(value, int) and not isinstance(value, bool)]
             indices = [candidates[value] for value in raw_ids if 0 <= value < len(candidates)]
             indices = list(dict.fromkeys(indices))
             if not _valid_llm_group(indices, items):
@@ -761,6 +764,7 @@ class RequirementNormalizer:
             if not raw_items:
                 is_fallback = True
         except Exception as exc:
+            stats["llm_errors"] = 1
             logger.warning("LLM normalization failed for thread #%s: %s", post_id, exc)
             is_fallback = True
 
@@ -774,7 +778,7 @@ class RequirementNormalizer:
             if not statement:
                 continue
 
-            raw_source_rowids = [r for r in _list_field(raw, "source_rowids") if isinstance(r, int)]
+            raw_source_rowids = [r for r in _list_field(raw, "source_rowids") if isinstance(r, int) and not isinstance(r, bool)]
             valid_sources = [r for r in raw_source_rowids if r in valid_rowids]
 
             # If item has no valid rowid sources in this thread, drop it and record as TBD open item
@@ -799,7 +803,7 @@ class RequirementNormalizer:
             for c in _list_field(raw, "constraints"):
                 if not isinstance(c, dict):
                     continue
-                c_sources = [r for r in (c.get("source_rowids") or []) if isinstance(r, int) and r in valid_rowids]
+                c_sources = [r for r in _list_field(c, "source_rowids") if isinstance(r, int) and not isinstance(r, bool) and r in valid_rowids]
                 c_text = str(c.get("text") or "").strip()
                 if not c_sources:
                     stats["dropped_fields"] += 1
@@ -818,7 +822,7 @@ class RequirementNormalizer:
             for ac in _list_field(raw, "acceptance_criteria"):
                 if not isinstance(ac, dict):
                     continue
-                ac_sources = [r for r in (ac.get("source_rowids") or []) if isinstance(r, int) and r in valid_rowids]
+                ac_sources = [r for r in _list_field(ac, "source_rowids") if isinstance(r, int) and not isinstance(r, bool) and r in valid_rowids]
                 given = str(ac.get("given") or "").strip()
                 when = str(ac.get("when") or "").strip()
                 then = str(ac.get("then") or "").strip()
@@ -844,7 +848,7 @@ class RequirementNormalizer:
             for ef in _list_field(raw, "exception_flows"):
                 if not isinstance(ef, dict):
                     continue
-                ef_sources = [r for r in (ef.get("source_rowids") or []) if isinstance(r, int) and r in valid_rowids]
+                ef_sources = [r for r in _list_field(ef, "source_rowids") if isinstance(r, int) and not isinstance(r, bool) and r in valid_rowids]
                 cond = str(ef.get("condition") or "").strip()
                 beh = str(ef.get("behaviour") or "").strip()
                 if not ef_sources:
@@ -864,7 +868,7 @@ class RequirementNormalizer:
             for iface in _list_field(raw, "interfaces"):
                 if not isinstance(iface, dict):
                     continue
-                if_sources = [r for r in (iface.get("source_rowids") or []) if isinstance(r, int) and r in valid_rowids]
+                if_sources = [r for r in _list_field(iface, "source_rowids") if isinstance(r, int) and not isinstance(r, bool) and r in valid_rowids]
                 name = str(iface.get("name") or "").strip()
                 purpose = str(iface.get("purpose") or "").strip()
                 if not if_sources:
@@ -884,9 +888,12 @@ class RequirementNormalizer:
             if kind not in VALID_KINDS:
                 kind = "functional"
 
+            # The proposer's stated priority is a fact of the meeting; the LLM only fills it in when none was stated.
             priority = str(raw.get("priority") or "").lower().strip()
-            if priority not in VALID_PRIORITIES or priority == "unknown":
-                priority = stated_priority or "unknown"
+            if stated_priority:
+                priority = stated_priority
+            elif priority not in VALID_PRIORITIES:
+                priority = "unknown"
 
             verif = str(raw.get("verification_method") or "").lower().strip()
             if verif not in VALID_VERIFICATION_METHODS:

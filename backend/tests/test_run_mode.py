@@ -43,6 +43,16 @@ def test_default_mode_and_persistence():
     assert ProjectManager.get_project(project.project_id).run_mode == "hybrid"  # survives reload
 
 
+def test_update_project_keeps_a_run_mode_changed_meanwhile():
+    # A graph build holds an old copy of the project; its later save must not undo the user's change.
+    project = ProjectManager.create_project("Demo")
+    set_run_mode(project.project_id, "hybrid")
+    ProjectManager.update_project(project.project_id, lambda p: setattr(p, "graph_id", "g1"))
+    saved = ProjectManager.get_project(project.project_id)
+    assert (saved.run_mode, saved.graph_id) == ("hybrid", "g1")
+    assert ProjectManager.update_project("proj_000000000000", lambda p: None) is None
+
+
 def test_record_continue_audits_with_note():
     project = ProjectManager.create_project("Demo")
     state = record_continue(project.project_id, "report", note="fixed two requirements")

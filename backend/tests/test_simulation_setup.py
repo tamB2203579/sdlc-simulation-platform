@@ -269,7 +269,7 @@ def test_round_config_clamping():
     fake_llm = _FakeLLMClient([
         {"recommended_rounds": 1, "complexity": "low", "reasoning": "Too small"},
         {"recommended_rounds": 99, "complexity": "high", "reasoning": "Too large"},
-        {"recommended_rounds": 7, "complexity": "medium", "reasoning": "Normal"},
+        {"recommended_rounds": 12, "complexity": "medium", "reasoning": "Normal"},
     ])
 
     generator = SimulationConfigGenerator(llm_client=fake_llm)
@@ -283,7 +283,7 @@ def test_round_config_clamping():
     assert res2["complexity"] == "high"
 
     res3 = generator._generate_round_config("context", "doc text", [])
-    assert res3["recommended_rounds"] == 7
+    assert res3["recommended_rounds"] == 12
     assert res3["complexity"] == "medium"
 
 
@@ -377,7 +377,7 @@ def test_generate_config_end_to_end_schema():
     """Verify generate_config produces full contract matching simulation_config.json."""
     fake_llm = _FakeLLMClient([
         # Round config response
-        {"recommended_rounds": 8, "complexity": "medium", "reasoning": "Modular booking and auth system"},
+        {"recommended_rounds": 12, "complexity": "medium", "reasoning": "Modular booking and auth system"},
         # Event config response
         {
             "hot_topics": ["Payment Gateway Integration", "Refund Policy"],
@@ -415,7 +415,7 @@ def test_generate_config_end_to_end_schema():
     assert config.simulation_id == "sim_123456789abc"
     assert config.project_id == "proj_abcdef123456"
     assert config.graph_id == "agora_graph_01"
-    assert config.round_config.recommended_rounds == 8
+    assert config.round_config.recommended_rounds == 12
     assert config.round_config.complexity == "medium"
     assert config.event_config.hot_topics == ["Payment Gateway Integration", "Refund Policy"]
     assert len(config.event_config.initial_posts) == 2
@@ -429,7 +429,7 @@ def test_generate_config_end_to_end_schema():
 def test_generate_config_uses_round_config_only():
     """Round count lives only in round_config; no OASIS-style time_config is written."""
     fake_llm = _FakeLLMClient([
-        {"recommended_rounds": 9, "complexity": "high", "reasoning": "Many integrations"},
+        {"recommended_rounds": 13, "complexity": "high", "reasoning": "Many integrations"},
         {
             "initial_posts": [{"content": "Seed", "poster_type": "Customer"}],
             "reasoning": "Seeds expose refund ambiguity",
@@ -447,7 +447,7 @@ def test_generate_config_uses_round_config_only():
         agents=[{"agent_id": 0, "role": "Customer"}],
     )
 
-    assert config.round_config.recommended_rounds == 9
+    assert config.round_config.recommended_rounds == 13
     assert "time_config" not in config.to_dict()
     assert "Many integrations" in config.generation_reasoning
     assert "Seeds expose refund ambiguity" in config.generation_reasoning
@@ -668,14 +668,14 @@ def test_generate_and_save_config_persists_config_and_marks_ready(simulation_dir
     """The config is saved for the simulation and its state becomes ready."""
     sim_id = _seed_project_and_simulation()
     fake_llm = _FakeLLMClient([
-        {"recommended_rounds": 8, "complexity": "medium", "reasoning": "Moderate scope"},
+        {"recommended_rounds": 12, "complexity": "medium", "reasoning": "Moderate scope"},
         {"initial_posts": [{"content": "I want hourly booking", "poster_type": "Customer"}]},
     ])
 
     config = generate_and_save_config(sim_id, llm_client=fake_llm)
 
     assert SimulationManager.get_config(sim_id) == config.to_dict()
-    assert config.round_config.recommended_rounds == 8
+    assert config.round_config.recommended_rounds == 12
     assert config.event_config.initial_posts[0].poster_agent_id == 0
     # The project's entity summary reaches the LLM context.
     assert "Hourly court booking" in fake_llm.messages_history[0][1]["content"]

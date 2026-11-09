@@ -1,16 +1,28 @@
-"""Delete a project together with its simulations and reports; its Zep graph stays and is reported to the caller."""
+"""Delete a project together with its simulations, reports and Zep graphs.
+
+A Zep graph that another project or simulation still uses, or that Zep fails to delete, is kept and
+reported to the caller; a Zep failure never undoes the local deletion.
+"""
 
 from __future__ import annotations
 
 import os
 import shutil
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 
+from zep_cloud import NotFoundError
+
+from app.config import Config
 from app.models.project_model import Project, ProjectManager, ProjectStatus
 from app.models.report_model import ReportManager, ReportStatus
 from app.models.simulation_model import SimulationManager, SimulationState, SimulationStatus
 from app.models.task_model import task_manager
+from app.services.graph_builder import GraphBuilderService
 from app.services.simulation_runner import SimulationRunner
+from app.utils.logger import get_logger
+from app.utils.zep_client import graph_lifecycle_lock
+
+logger = get_logger(__name__)
 
 ENV_CLOSE_TIMEOUT_SECONDS = 10.0
 
@@ -50,6 +62,28 @@ def _close_open_environment(sim_id: str) -> None:
         raise ProjectBusyError(f"The meeting environment of simulation {sim_id} could not be closed")
 
 
+def _graphs_in_use_elsewhere(project_id: str) -> Set[str]:
+    """Graph IDs that another project or its simulations still reference."""
+    used = {p.graph_id for p in ProjectManager.list_projects(limit=None) if p.project_id != project_id and p.graph_id}
+    used |= {s.graph_id for s in SimulationManager.list_simulations(limit=None) if s.project_id != project_id and s.graph_id}
+    return used
+
+
+def _delete_zep_graph(graph_id: str) -> bool:
+    """Delete one Zep graph; False when Zep is not configured or the call fails."""
+    if not Config.ZEP_API_KEY:
+        return False
+    with graph_lifecycle_lock(graph_id):
+        try:
+            GraphBuilderService(api_key=Config.ZEP_API_KEY).delete_graph(graph_id)
+        except NotFoundError:
+            pass  # already gone
+        except Exception as error:  # noqa: BLE001 - local data is already deleted; report the graph as kept
+            logger.warning("Could not delete Zep graph %s: %s", graph_id, error)
+            return False
+    return True
+
+
 def delete_project_data(project_id: str) -> Optional[Dict[str, Any]]:
     """Delete a project's reports, simulations and files; None when there is no such project, the project itself goes last so a failure can be retried."""
     if not ProjectManager.is_valid_project_id(project_id) or not os.path.isdir(ProjectManager._get_project_dir(project_id)):
@@ -78,9 +112,12 @@ def delete_project_data(project_id: str) -> Optional[Dict[str, Any]]:
             raise OSError(f"Could not remove every file of simulation {sim.simulation_id}")
 
     ProjectManager.delete_project(project_id)
+    shared = _graphs_in_use_elsewhere(project_id)
+    deleted = {gid for gid in graph_ids - shared if _delete_zep_graph(gid)}
     return {
         "project_id": project_id,
         "simulations_removed": len(simulations),
         "reports_removed": reports_removed,
-        "zep_graphs_kept": sorted(graph_ids),
+        "zep_graphs_deleted": sorted(deleted),
+        "zep_graphs_kept": sorted(graph_ids - deleted),
     }

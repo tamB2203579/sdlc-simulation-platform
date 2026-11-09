@@ -3,17 +3,21 @@
 import os
 import re
 import shutil
+import threading
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from app.config import Config
 from app.utils.json_store import read_json, write_json_atomic
+from app.utils.locks import KeyedLocks
 from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
+
+_project_locks: KeyedLocks[threading.Lock] = KeyedLocks(threading.Lock)
 
 PROJECT_ID_REGEX = re.compile(r"proj_[0-9a-f]{12}")
 DEFAULT_PROJECT_NAME = "Unnamed Project"
@@ -211,6 +215,17 @@ class ProjectManager:
         """Persist project metadata to project.json."""
         project.updated_at = datetime.now().isoformat()
         write_json_atomic(cls._get_project_meta_path(project.project_id), project.to_dict())
+
+    @classmethod
+    def update_project(cls, project_id: str, mutate: Callable[[Project], None]) -> Optional[Project]:
+        """Re-read the project, apply mutate and save it under a per-project lock; None when it no longer exists."""
+        with _project_locks.get(project_id):
+            project = cls.get_project(project_id)
+            if project is None:
+                return None
+            mutate(project)
+            cls.save_project(project)
+            return project
 
     @classmethod
     def get_project(cls, project_id: str) -> Optional[Project]:

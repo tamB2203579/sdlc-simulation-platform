@@ -63,7 +63,7 @@ def continue_step(project_id: str):
 
 @project_bp.delete("/<project_id>")
 def delete_project(project_id: str):
-    """Delete a project with its simulations and reports; its Zep graph stays and is listed in the response."""
+    """Delete a project with its simulations, reports and Zep graphs; graphs that could not be deleted are listed as kept."""
     try:
         deleted = delete_project_data(project_id)
     except ProjectBusyError as error:

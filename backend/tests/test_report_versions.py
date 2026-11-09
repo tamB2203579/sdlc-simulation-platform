@@ -79,10 +79,11 @@ def test_saving_creates_a_version_and_records_the_drift(report_id):
     assert saved["traceability_drift"] == {"missing_req_ids": [], "unknown_req_ids": ["SRS-X-009"]}
 
 
-def test_saving_does_not_change_the_requirement_records(report_id):
+def test_saving_removes_deleted_requirements_but_preserves_the_snapshot(report_id):
     save_edited_version(report_id, "Everything rewritten", 1)
 
-    assert ReportManager.get_content(report_id)["requirements"] == REQUIREMENTS
+    assert ReportManager.get_content(report_id)["requirements"] == []
+    assert ReportManager.get_version_snapshot(report_id, 1)["requirements"] == REQUIREMENTS
 
 
 def test_saving_writes_new_requirement_ids_into_the_text(report_id):
@@ -161,12 +162,35 @@ def test_a_saved_version_sends_only_its_requirement_changes_to_the_graph(report_
 
     result = sync_saved_version(report_id, saved["version"], zep_client=zep)
 
-    assert result == {"sent": 1, "episodes": 1, "changed": 1, "removed": 1}
+    assert result == {"sent": 1, "episodes": 1, "changed": 1, "removed": 1, "pending": 0}
     episode = zep.graph.episodes[0]
     assert episode["graph_id"] == "agora_graph" and episode["metadata"]["version"] == 2
     assert "specifies requirement SRS-X-003 (functional): refund." in episode["data"]
     assert "removed requirement SRS-X-002; it no longer applies: pay." in episode["data"]
     assert "SRS-X-001" not in episode["data"]  # unchanged requirements are not resent
+
+
+def test_a_reworded_requirement_names_what_it_replaces_and_a_failed_episode_is_resent(report_id):
+    from app.services.report.graph_sync import sync_saved_version
+    ReportManager.save_content(report_id, {
+        **ReportManager.get_content(report_id),
+        "markdown_content": "#### [SRS-X-001] A\nThe system shall book.\n",
+        "requirements": [{"req_id": "SRS-X-001", "statement": "The system shall book."}],
+    })
+    save_edited_version(report_id, "#### [SRS-X-001] A\nThe system shall book online.\n", 1)
+    down = _FakeZep()
+    down.graph.add = lambda **kwargs: (_ for _ in ()).throw(ConnectionError("zep down"))
+
+    assert sync_saved_version(report_id, 2, zep_client=down)["pending"] == 1
+
+    # The next saved version (here with no requirement change) resends it.
+    save_edited_version(report_id, "#### [SRS-X-001] A\nThe system shall book online.\n\nNote.\n", 2)
+    zep = _FakeZep()
+    result = sync_saved_version(report_id, 3, zep_client=zep)
+    assert (result["sent"], result["episodes"], result["pending"]) == (1, 0, 0)
+    text = zep.graph.episodes[0]["data"]
+    assert zep.graph.episodes[0]["metadata"]["version"] == 2
+    assert "changed requirement SRS-X-001; it now requires: book online. It no longer requires: " in text
 
 
 def test_a_superseded_version_is_not_sent_to_the_graph(report_id):
@@ -190,3 +214,77 @@ def test_saving_folds_split_off_attributes_and_retires_their_ids(report_id):
 
     assert "SRS-X-005" not in saved["markdown_content"] and "**Rationale:** Revenue." in saved["markdown_content"]
     assert "SRS-X-005" in saved["issued_req_ids"]  # never handed to another requirement
+
+
+def test_saving_syncs_edited_fields_and_verification_uses_them(report_id):
+    from app.services.report.verify import run_verification
+
+    content = ReportManager.get_content(report_id)
+    before = (
+        "#### [SRS-X-001] Booking\nThe system shall book.\n"
+        "- **Rationale:** Old reason\n"
+        "- **Actors:** Player\n"
+        "- **Acceptance criteria:**\n  - *Given* a slot *Then* it is booked\n\n"
+        "## 4. Qualification Provisions\n\n"
+        "| Requirement | Verification Method |\n|---|---|\n| [SRS-X-001] | Test |"
+    )
+    ReportManager.save_content(report_id, {
+        **content, "markdown_content": before,
+        "requirements": [{"req_id": "SRS-X-001", "statement": "book.", "priority": "must",
+                          "verification_method": "test", "rationale": "Old reason", "actors": ["Player"],
+                          "source_rowids": [7], "acceptance_criteria": [{"given": "a slot", "then": "it is booked"}]}],
+    })
+    after = (
+        before.replace("shall book.", "shall cancel.").replace("Old reason", "New reason")
+        .replace("- **Actors:** Player\n", "")
+        .replace("- **Acceptance criteria:**\n  - *Given* a slot *Then* it is booked\n", "")
+        .replace("| Test |", "| Analysis |")
+    )
+    saved = save_edited_version(report_id, after, 1)
+    req, = saved["requirements"]
+    assert (req["statement"], req["rationale"], req["verification_method"]) == ("cancel.", "New reason", "analysis")
+    assert req["actors"] == [] and req["acceptance_criteria"] == []
+    assert req["source_rowids"] == [7] and req["traceability_needs_review"]
+    result = run_verification(report_id)
+    assert {f["code"] for f in result["findings"]} >= {"untestable", "traceability_needs_review"}
+    assert result["metrics"]["source_grounding"] == 0
+
+
+def test_an_old_edited_report_keeps_live_ids_but_never_reuses_them_after_deletion(report_id):
+    from app.services.report.requirements_sync import current_requirements
+
+    content = ReportManager.get_content(report_id)
+    original = "#### [SRS-X-003] Hand-added\nSend a receipt."
+    ReportManager.save_content(report_id, {
+        **content, "markdown_content": original, "source": "edited", "issued_req_ids": ["SRS-X-003"],
+    })
+    live = current_requirements(ReportManager.get_content(report_id), "X")
+    assert [r["req_id"] for r in live] == ["SRS-X-003"]
+    assert save_edited_version(report_id, "", 1)["requirements"] == []
+    new = save_edited_version(report_id, "#### [SRS-X-003] New\nCollect payment.", 2)
+    assert [r["req_id"] for r in new["requirements"]] == ["SRS-X-004"]
+    assert "#### [SRS-X-004] New" in new["markdown_content"]
+
+
+def test_historical_export_uses_the_diagram_frozen_at_save(report_id):
+    from app.services.report.export import export_md
+
+    ReportManager.save_diagrams(report_id, [{"title": "Frozen design", "mermaid": "flowchart TB\nA --> B"}])
+    save_edited_version(report_id, "First edit", 1)
+    ReportManager.save_diagrams(report_id, [{"title": "New design", "mermaid": "flowchart TB\nA --> C"}])
+
+    old = export_md(report_id, 1).data.decode()
+    assert "Frozen design" in old and "New design" not in old
+    assert "New design" in export_md(report_id).data.decode()
+
+
+def test_legacy_snapshot_export_notes_missing_diagram_history(report_id):
+    from app.services.report.export import export_md
+
+    save_edited_version(report_id, "Current text", 1)
+    ReportManager.save_version_snapshot(report_id, 1, {"markdown_content": "Original text"})
+    ReportManager.save_diagrams(report_id, [{"title": "New design"}])
+
+    old = export_md(report_id, 1).data.decode()
+    assert "Diagram history is unavailable" in old and "Original text" in old
+    assert "New design" not in old

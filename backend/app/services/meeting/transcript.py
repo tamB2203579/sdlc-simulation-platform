@@ -304,7 +304,12 @@ def render_meeting_state(utterances: Iterable[Utterance], max_chars: int = 80000
             f"Requirement #{thread.post_id} by {thread.proposal.speaker} ({thread.proposal.role}){tag}: "
             f"{thread.proposal.content}"
         ]
-        lines.extend(f"  - {reply.to_line()}" for reply in thread.replies)
+        # The latest specification already sums up the discussion before it, so only what follows is shown;
+        # this halves long meetings and keeps them under max_chars, whose trimming drops the oldest threads.
+        spec_index = thread.latest_spec_index() or 0
+        if spec_index:
+            lines.append(f"  - ({spec_index} earlier replies, summed up by the specification below)")
+        lines.extend(f"  - {reply.to_line()}" for reply in thread.replies[spec_index:])
         blocks.append("\n".join(lines))
     text = "\n\n".join(blocks) or "No requirements have been raised yet."
     if len(text) > max_chars:

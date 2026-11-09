@@ -14,7 +14,7 @@ time.
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from app.models.project_model import ProjectManager
 from app.utils.timestamps import utc_now_iso
@@ -74,9 +74,11 @@ def get_run_state(project_id: str) -> Dict[str, Any]:
 
 def set_run_mode(project_id: str, mode: Optional[str]) -> Dict[str, Any]:
     """Change the project's run mode (allowed at any time)."""
-    project = _load(project_id)
-    project.run_mode = normalize_mode(mode)
-    ProjectManager.save_project(project)
+    _load(project_id)
+    run_mode = normalize_mode(mode)
+    project = ProjectManager.update_project(project_id, lambda p: setattr(p, "run_mode", run_mode))
+    if project is None:
+        raise RunModeError("Project not found")
     return _state(project)
 
 
@@ -84,10 +86,10 @@ def record_continue(project_id: str, step: str, note: Optional[str] = None) -> D
     """Audit a manual continue past one step, with an optional note of what was changed first."""
     if step not in PIPELINE_STEPS:
         raise RunModeError(f"step must be one of {list(PIPELINE_STEPS)}")
-    project = _load(project_id)
     entry = {"step": step, "action": "continue", "note": (note or "").strip() or None, "at": utc_now_iso()}
-    log: List[Dict[str, Any]] = list(project.run_mode_log or [])
-    log.append(entry)
-    project.run_mode_log = log
-    ProjectManager.save_project(project)
+    project = ProjectManager.update_project(
+        project_id, lambda p: setattr(p, "run_mode_log", list(p.run_mode_log or []) + [entry])
+    )
+    if project is None:
+        raise RunModeError("Project not found")
     return _state(project)

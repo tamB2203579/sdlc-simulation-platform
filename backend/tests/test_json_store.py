@@ -42,11 +42,15 @@ def test_reading_a_missing_file_gives_none(tmp_path):
     assert read_json(str(tmp_path / "missing.json")) is None
 
 
-def test_reading_malformed_json_gives_none(tmp_path):
+def test_reading_malformed_json_gives_none_and_sets_the_file_aside(tmp_path):
     path = tmp_path / "broken.json"
     path.write_text("{not json", encoding="utf-8")
 
     assert read_json(str(path)) is None
+    # The next write starts fresh and the damaged content survives for manual repair.
+    write_json_atomic(str(path), {"fresh": True})
+    corrupt = [name for name in os.listdir(tmp_path) if name.startswith("broken.json.corrupt-")]
+    assert len(corrupt) == 1 and (tmp_path / corrupt[0]).read_text(encoding="utf-8") == "{not json"
 
 
 def test_reading_retries_while_the_file_is_locked(tmp_path, monkeypatch):

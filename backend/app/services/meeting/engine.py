@@ -217,6 +217,7 @@ class MeetingRun:
         """Run one round; returns False when a stop was requested mid-round."""
         previous: List[Utterance] = fetch_utterances(self.store.db_path, max(0, self.cursor - 3), self.cursor)
         focus: Optional[Tuple[Optional[int], bool]] = None
+        turns = errors = spoken = 0
         for phase in SRS_PROTOCOL.round_phases:
             rule = SRS_PROTOCOL.rule(phase)
             if rule.works_focus and focus is None:
@@ -274,6 +275,10 @@ class MeetingRun:
                 self._log_rejections(agent, round_num, phase)
                 agent.turn = None
                 new = self._collect(round_num)
+                turns += 1
+                spoken += len(new)
+                if not new and agent.skip_reason == "error":
+                    errors += 1
                 if any(u.action == SrsAction.PROPOSE_REQUIREMENT.value for u in new):
                     self._last_proposal_round = round_num
                 if new:
@@ -281,6 +286,9 @@ class MeetingRun:
                 else:
                     reason = agent.skip_reason or "no_action"
                     self.store.append_event("turn_skipped", round=round_num, agent_id=agent_id, phase=phase.value, reason=reason)
+        if turns and errors == turns and not spoken:
+            self._save(end_reason="llm_unavailable")
+            raise RuntimeError("Cannot call LLM: every turn in the round failed.")
         self._ready_focus = focus[0] if focus and focus[1] else None
         return True
 
