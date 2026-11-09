@@ -1,0 +1,14 @@
+.git
+**/.git
+**/.env
+**/.env.*
+**/node_modules
+**/.next
+**/*.tsbuildinfo
+**/.venv
+**/__pycache__
+**/.pytest_cache
+backend/data
+backend/logs
+backend/uploads
+litellm-proxy

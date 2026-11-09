@@ -1,6 +1,63 @@
 name: agora
 
 services:
+  frontend:
+    profiles: [deploy]
+    image: agora_frontend:1.0.0
+    container_name: agora_frontend
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      BACKEND_INTERNAL_URL: http://backend:5000
+      LLM_API_KEY: ${LLM_API_KEY}
+      LLM_BASE_URL: ${COMPOSE_LLM_BASE_URL}
+      LLM_MODEL_NAME: ${LLM_MODEL_NAME}
+      MONGODB_URI: mongodb://${MONGO_ROOT_USERNAME}:${MONGO_ROOT_PASSWORD}@mongodb:27017/${MONGODB_DB}?authSource=admin
+      MONGODB_DB: ${MONGODB_DB}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      backend:
+        condition: service_healthy
+      mongodb:
+        condition: service_started
+    networks:
+      - agora_network
+
+  backend:
+    profiles: [deploy]
+    image: agora_backend:1.0.0
+    container_name: agora_backend
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    init: true
+    expose:
+      - "5000"
+    environment:
+      FRONTEND_ORIGINS: ${FRONTEND_ORIGINS}
+      LLM_API_KEY: ${LLM_API_KEY}
+      LLM_BASE_URL: ${COMPOSE_LLM_BASE_URL}
+      LLM_MODEL_NAME: ${LLM_MODEL_NAME}
+      LLM_EMBEDDING_MODEL: ${LLM_EMBEDDING_MODEL}
+      ZEP_API_KEY: ${ZEP_API_KEY}
+      PLANTUML_URL: http://plantuml:8080
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./backend/uploads:/app/backend/uploads
+    healthcheck:
+      test: [ "CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:5000/api/health', timeout=3).close()" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - agora_network
+
   mongodb:
     image: mongo:9.0
     container_name: agora_mongodb
@@ -19,6 +76,8 @@ services:
       timeout: 5s
       retries: 5
       start_period: 20s
+    networks:
+      - agora_network
 
   plantuml:
     image: plantuml/plantuml-server:jetty
@@ -36,6 +95,8 @@ services:
       timeout: 5s
       retries: 5
       start_period: 30s
+    networks:
+      - agora_network
 
   drawio:
     image: jgraph/drawio:32.6.1
@@ -44,13 +105,20 @@ services:
     ports:
       - "8081:8080"
     environment:
-      DRAWIO_BASE_URL: http://localhost:8081
+      DRAWIO_SERVER_URL: /drawio/
     healthcheck:
-      test: [ "CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8080/" ]
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8080/drawio/"]
       interval: 10s
       timeout: 5s
       retries: 5
       start_period: 30s
+    networks:
+      - agora_network
+
+networks:
+  agora_network:
+    name: agora_network
+    driver: bridge
 
 volumes:
   mongodb_data:
