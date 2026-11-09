@@ -104,6 +104,7 @@ export function AgentDock({
         projectId={projectId}
         graphId={graphId}
         suggestions={false}
+        minApplyAllProposals={2}
         className={cn("flex flex-1 rounded-none ring-0", mode !== "report" && "hidden")}
       />
       <StakeholderChat

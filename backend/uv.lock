@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = "==3.11.*"
 
 [[package]]
@@ -17,6 +17,7 @@ dependencies = [
     { name = "httpx" },
     { name = "markdown" },
     { name = "mcp" },
+    { name = "mistune" },
     { name = "nh3" },
     { name = "openai" },
     { name = "playwright" },
@@ -40,6 +41,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.27.0" },
     { name = "markdown", specifier = ">=3.11.2" },
     { name = "mcp", specifier = "<2" },
+    { name = "mistune", specifier = ">=3.4,<4" },
     { name = "nh3", specifier = ">=0.3.7" },
     { name = "openai", specifier = ">=1.0.0" },
     { name = "playwright", specifier = ">=1.64.1" },

@@ -26,7 +26,7 @@ function partsOf(message: UIMessage): LoosePart[] {
   return message.parts as unknown as LoosePart[];
 }
 
-export function ChatMessage({ message, avatar }: ChatMessageProps) {
+export function ChatMessage({ message, avatar, rejectedProposals, onRejectProposal }: ChatMessageProps) {
   const isUser = message.role === "user";
   const parts = partsOf(message);
 
@@ -80,7 +80,17 @@ export function ChatMessage({ message, avatar }: ChatMessageProps) {
             const done = state === "output-available";
 
             const proposal = name === "rewrite_srs" && done ? asRewriteProposal(part.output) : null;
-            if (proposal) return <RewriteProposalCard key={index} proposal={proposal} />;
+            if (proposal) {
+              const id = part.toolCallId ?? `${message.id}:${index}`;
+              return (
+                <RewriteProposalCard
+                  key={id}
+                  proposal={proposal}
+                  rejected={rejectedProposals?.has(id)}
+                  onReject={onRejectProposal ? () => onRejectProposal(id) : undefined}
+                />
+              );
+            }
 
             return (
               <Fragment key={index}>

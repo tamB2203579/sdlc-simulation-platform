@@ -38,7 +38,6 @@ import {
   applyAllProposals,
   asRewriteProposal,
   readyProposalCount,
-  type RewriteProposal,
 } from "@/components/step4/agent-tool-results";
 import { ChatMessage } from "@/components/step4/chat-message";
 import { useSrsSync } from "@/components/step4/srs-sync-context";
@@ -162,6 +161,7 @@ export function ReportChatPane({
   className,
   inert,
   suggestions = true,
+  minApplyAllProposals = 1,
 }: ReportChatPaneProps) {
   const { t, lang } = useT();
 
@@ -525,6 +525,7 @@ export function ReportChatPane({
           graphId={graphId}
           initialMessages={initialMessages}
           suggestions={suggestions}
+          minApplyAllProposals={minApplyAllProposals}
           onBusyChange={setBusy}
           onFinished={refreshHistory}
         />
@@ -540,11 +541,31 @@ function ChatSession({
   graphId,
   initialMessages,
   suggestions: showSuggestions,
+  minApplyAllProposals,
   onBusyChange,
   onFinished,
 }: ChatSessionProps) {
   const { t, lang } = useT();
   const { pendingAgent, consumeAgent, report } = useSrsSync();
+  const rejectionStorageKey = `agora:rejected-rewrites:${threadId}`;
+  const [rejectedProposals, setRejectedProposals] = useState<Set<string>>(() => {
+    try {
+      const ids: unknown = JSON.parse(localStorage.getItem(rejectionStorageKey) ?? "[]");
+      return new Set(Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : []);
+    } catch {
+      return new Set();
+    }
+  });
+
+  const rejectProposal = (id: string) => {
+    const next = new Set(rejectedProposals).add(id);
+    setRejectedProposals(next);
+    try {
+      localStorage.setItem(rejectionStorageKey, JSON.stringify([...next]));
+    } catch {
+      // Rejection still works in this session when browser storage is unavailable.
+    }
+  };
 
   const contextRef = useRef({ simulationId, projectId, graphId, lang });
 
@@ -679,17 +700,19 @@ function ChatSession({
     node.style.height = `${Math.min(node.scrollHeight, 168)}px`;
   }, [input]);
 
-  // Every rewrite proposal in the conversation, oldest first, for "Apply all".
+  // Keep rejected proposals in the transcript and exclude them from "Apply all".
   const proposals = useMemo(
     () =>
       messages.flatMap((message) =>
-        message.parts.flatMap((part) => {
+        message.parts.flatMap((part, index) => {
+          const id = "toolCallId" in part ? part.toolCallId : `${message.id}:${index}`;
+          if (rejectedProposals.has(id)) return [];
           const done = part.type === "tool-rewrite_srs" && "state" in part && part.state === "output-available";
           const proposal = done && "output" in part ? asRewriteProposal(part.output) : null;
-          return proposal ? [proposal as RewriteProposal] : [];
+          return proposal ? [proposal] : [];
         }),
       ),
-    [messages],
+    [messages, rejectedProposals],
   );
   // Not while the agent streams: every token changes `messages`, and the bar is hidden then anyway.
   const readyCount = useMemo(
@@ -771,7 +794,12 @@ function ChatSession({
         ) : (
           <div className="flex flex-col gap-4">
             {messages.map((message) => (
-              <ChatMessage key={message.id} message={message} />
+              <ChatMessage
+                key={message.id}
+                message={message}
+                rejectedProposals={rejectedProposals}
+                onRejectProposal={rejectProposal}
+              />
             ))}
             {awaitingReply ? (
               <p className="flex items-center gap-2 pl-9 text-xs text-muted-foreground">
@@ -811,7 +839,7 @@ function ChatSession({
         </div>
       ) : null}
 
-      {readyCount > 0 && !isBusy ? (
+      {readyCount >= minApplyAllProposals && !isBusy ? (
         <div className="mx-3 mt-2 flex shrink-0 items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs">
           <span className="text-foreground/80">{t("agent.rewrite.readyCount", { count: readyCount })}</span>
           <button
