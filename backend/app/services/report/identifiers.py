@@ -1,14 +1,4 @@
-"""Assign stable SRS requirement IDs and build the Requirements Traceability Matrix.
-
-Ids are numbered per requirement kind — FR-001 (functional), NFR-001 (quality), IF-001 (interface),
-DR-001 (data), CON-001 (constraint). An id never changes once given, even if the kind is edited later.
-Reports compiled before this scheme keep their ``SRS-<DOMAIN>-NNN`` ids; ``REQ_ID_PATTERN`` matches both.
-
-This layer is deterministic (no LLM): it turns the standard-neutral ``RequirementSet`` (from
-``RequirementNormalizer``) into numbered requirement records that every template renders and that the
-RTM and the report ↔ graph two-way sync rely on. Each record keeps its canonical id, the graph node ids
-and the meeting source rowids so traceability survives into the exported document.
-"""
+"""Assign stable per-kind requirement ids (FR-001, NFR-001, ...) and build the RTM, deterministically."""
 
 from __future__ import annotations
 
@@ -22,8 +12,7 @@ _SLUG_STRIP = re.compile(r"[^A-Za-z0-9]+")
 
 # Placeholder names that carry no domain meaning.
 _GENERIC_NAMES = {"UNNAMED", "UNNAMEDPROJECT", "PROJECT", "UNTITLED", "NEW", "DRAFT", "SYSTEM", "APP", "PLATFORM", "APPLICATION"}
-# "Build <Product>" / "Phát triển <Product>" lead-ins that name the product in the brief.
-# Only the lead-in ignores case: a product name must start with a capital, so "build the platform" names none.
+# 'Build <Product>' lead-ins naming the product; only the lead-in ignores case, the name must start with a capital.
 _BUILD_VERB = re.compile(
     r"\b(?i:build|create|develop|design|implement|xây dựng|xây|dựng|phát triển)\s+"
     r"(?i:an?\s+|the\s+|một\s+)?([A-Z][A-Za-z0-9]+)",
@@ -39,8 +28,7 @@ def _name_token(name: str) -> str:
 
 
 def derive_domain(project_name: str, summary: str = "", fallback: str = "SYS") -> str:
-    """A meaningful domain code: the project name if it carries meaning, else the product name mined from
-    the brief (e.g. "Build MediTrack, ..." -> "MEDITR"), else the fallback."""
+    """Domain code: the meaningful project name, else the product name from the brief, else the fallback."""
     tok = _name_token(project_name)
     if tok:
         return tok[:6]
@@ -103,11 +91,7 @@ def _requirement_record(item: CanonicalItem, req_id: str) -> Dict[str, Any]:
 
 
 def assign_srs_ids(req_set: RequirementSet) -> List[Dict[str, Any]]:
-    """Number the canonical items per kind (FR-001.., NFR-001.., ...) and return requirement records.
-
-    Items keep the order produced by the normalizer (by thread, then item), so ids are stable for a
-    given meeting result.
-    """
+    """Number canonical items per kind in normalizer order, so ids are stable for a given meeting result."""
     counters: Dict[str, int] = {}
     requirements: List[Dict[str, Any]] = []
     for item in req_set.items:
@@ -120,9 +104,7 @@ def assign_srs_ids(req_set: RequirementSet) -> List[Dict[str, Any]]:
 def carry_over_ids(
     requirements: List[Dict[str, Any]], previous: List[Dict[str, Any]], issued: Iterable[str] = ()
 ) -> Set[str]:
-    """Renumber a recompile in place so ids survive it: a requirement from the same meeting item
-    (same ``canonical_id``) keeps its previous id, and every other one gets a number above all ids
-    the report ever issued. Returns the updated set of issued ids."""
+    """Renumber a recompile so a requirement keeps its id by canonical_id; new ones go above every issued id."""
     ever = set(issued) | {str(r["req_id"]) for r in previous if r.get("req_id")}
     if not ever:
         return {r["req_id"] for r in requirements}

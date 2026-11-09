@@ -1,11 +1,4 @@
-"""Generate visual design models from a compiled SRS: use-case, architecture, sequence, class, activity,
-state, component, deployment and ER diagrams.
-
-Each request adds a new diagram, since two requests may ask for different things, and is produced by the LLM, grounded strictly on the report's requirement records, and stored
-with the ``[FR-...]``-style requirement ids it covers (``linked_req_ids``) so the report UI can cross-link diagrams and
-requirements. The Mermaid source is the source of truth; the ``.drawio``/``.svg``/``.png`` renders are
-filled in when the user saves the diagram in the embedded Draw.io editor, or exported.
-"""
+"""Generate design diagrams from a compiled SRS via the LLM, grounded on its requirements and linked by requirement id."""
 
 from __future__ import annotations
 
@@ -31,9 +24,7 @@ DIAGRAM_TYPES = (
     "class", "activity", "state", "component", "deployment", "er",
 )
 
-# Authoring guidance per diagram type. use_case and the new UML views (class, activity, state, component,
-# deployment, ER) render as PlantUML; architecture and sequence stay Mermaid. The per-type `instruction`
-# strings are distilled from the PlantUML authoring guide at github.com/SpillwaveSolutions/plantuml (MIT).
+# Per-type authoring guidance; instructions distilled from github.com/SpillwaveSolutions/plantuml (MIT).
 _SPEC: Dict[str, Dict[str, str]] = {
     "use_case": {
         "title": "Use Case Diagram",

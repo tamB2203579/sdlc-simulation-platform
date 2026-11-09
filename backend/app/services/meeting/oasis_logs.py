@@ -35,11 +35,7 @@ def use_simulation_log_dir(log_dir: str) -> None:
 
 
 def _import_oasis() -> None:
-    """Import OASIS from a scratch directory, then park its file handlers on this process's null device.
-
-    The handlers stay registered so use_simulation_log_dir can swap them for the run's files. Until a
-    run redirects them nothing is written and no log directory is created anywhere.
-    """
+    """Import OASIS from a scratch dir with its file handlers parked on the null device until a run redirects them."""
     cwd = os.getcwd()
     scratch = tempfile.mkdtemp(prefix="oasis-import-")
     os.chdir(scratch)

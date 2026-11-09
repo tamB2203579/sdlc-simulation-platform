@@ -1,10 +1,4 @@
-"""Compile a simulation's meeting result into a standard SRS document, chapter by chapter.
-
-Pipeline: normalize the meeting into the standard-neutral ``RequirementSet`` (via
-``RequirementNormalizer``) → assign per-kind ``[FR-NNN]``/``[NFR-NNN]``/... ids + RTM → render the chosen standard
-template section by section, saving ``report.json`` after every section so the report UI can stream the
-document in. The neutral set is also persisted for reuse.
-"""
+"""Compile a simulation's meeting into a standard SRS section by section, saving report.json after each for streaming."""
 
 from __future__ import annotations
 

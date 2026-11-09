@@ -1,21 +1,4 @@
-"""Re-derive the requirement records from the edited SRS markdown.
-
-The compiled records (``content['requirements']``) carry the full structured attributes, but the report
-editor edits markdown. This reconciles the two so verify, review and test-case generation always work on
-what the document currently says:
-
-* a requirement whose ``[FR-...]``-style id was deleted from the text is dropped;
-* a new ``#### [FR-...]`` block becomes a fresh record. It reads its own rationale, verification method,
-  actors and Given/When/Then criteria from the block, and inherits traceability (graph nodes, meeting
-  rowids, thread, priority) from the requirement it was split from — the nearest earlier requirement on
-  the same meeting thread, else the one just before it in the same chapter (``derived_from``);
-* the records that remain keep their provenance and refresh editable attributes from the text.
-
-Ids are never reused. A new block keeps the id it was written with when that id is well-formed and unused
-(its prefix also sets the kind: NFR-… is a quality requirement); a block with no usable id, or a duplicate
-one, gets the next free number for its prefix (FR by default). Legacy reports (``SRS-<DOMAIN>-NNN`` ids)
-keep numbering in that scheme so one document never mixes the two.
-"""
+"""Re-derive requirement records from the edited SRS markdown; ids are never reused."""
 
 from __future__ import annotations
 
@@ -257,11 +240,7 @@ def sync_requirements(
     markdown: str, prior: List[Dict[str, Any]], domain: str, issued: Iterable[str] = (),
     *, previous_markdown: str = "", reading_legacy: bool = False,
 ) -> List[Dict[str, Any]]:
-    """Reconcile the requirement records against the edited markdown (see module docstring).
-
-    ``issued`` holds every id the report ever gave out; fresh numbers start above all of them, so an id
-    deleted in an earlier version is never handed to a different requirement.
-    """
+    """Reconcile records against the edited markdown; fresh ids start above every id in issued."""
     prior_by_id = {str(r.get("req_id")): r for r in prior if r.get("req_id")}
     used = set(prior_by_id)
     ever = used | set(issued)
@@ -296,8 +275,7 @@ def sync_requirements(
                 record["statement"] = statement
                 if record.get("graph_node_ids") or record.get("source_rowids"):
                     record["traceability_needs_review"] = True
-            # Acceptance criteria written into the block replace the stored ones; a criterion left
-            # unchanged keeps its stored record (and its source rows).
+            # Acceptance criteria in the block replace the stored ones; unchanged criteria keep their stored record.
             stored = {_criterion_key(ac): ac for ac in record.get("acceptance_criteria") or []}
             record["acceptance_criteria"] = [
                 stored.get(_criterion_key(ac), ac) for ac in fields.get("acceptance_criteria", [])
@@ -357,11 +335,7 @@ def sync_requirements(
 
 
 def current_requirements(content: Dict[str, Any], domain: str) -> List[Dict[str, Any]]:
-    """The requirement records for the document as it currently reads.
-
-    When the document was edited after it was compiled, the records are re-derived from the markdown;
-    otherwise the stored records are authoritative and returned unchanged.
-    """
+    """Requirement records for the document as it reads now: re-derived from markdown if edited, else the stored ones."""
     requirements = content.get("requirements") or []
     if content.get("source") == "edited" and not content.get("requirements_synced"):
         return sync_requirements(content.get("markdown_content") or "", requirements, domain,
@@ -389,12 +363,7 @@ def _overlap(subject: str, parent: str) -> float:
 
 
 def _attribute_of(heading: str, parent_text: str) -> Optional[Tuple[str, str]]:
-    """(attribute key, language) when a heading names an attribute *of the parent requirement*.
-
-    The rest of the heading must be about the parent ("Rationale for <parent topic>"), so a genuine
-    requirement that merely starts with such a word ("Interface to ...", "Constraint on data residency")
-    is never folded.
-    """
+    """(attribute key, language) when a heading names an attribute of the parent requirement, not a requirement of its own."""
     title = _REQ_ID.sub("", heading).strip()
     for key, lang, pattern in _ATTRIBUTE_HEADING:
         m = pattern.match(title)
@@ -421,13 +390,7 @@ def _value_key(line: str) -> str:
 
 
 def fold_attribute_blocks(markdown: str) -> str:
-    """Merge ``####`` blocks that are really an attribute of the requirement above them back into it.
-
-    A block like ``#### [FR-075] Acceptance criteria for <parent topic>`` becomes acceptance lines of the
-    requirement it describes, so that requirement is testable again and the split-off block no longer
-    counts as a requirement (or a duplicate) of its own. Works on the template labels in every document
-    language; anything that is not clearly about the requirement above is left untouched.
-    """
+    """Fold ``####`` blocks that are really an attribute of the requirement above (e.g. its acceptance criteria) back into it."""
     lines = (markdown or "").split("\n")
     blocks: List[List[int]] = []  # [heading line, end line (exclusive), chapter]
     chapter = 0
@@ -503,8 +466,7 @@ def stamp_requirement_ids(
     markdown: str, prior: List[Dict[str, Any]], domain: str, issued: Iterable[str] = (),
     *, previous_markdown: str = "",
 ) -> Tuple[str, List[Dict[str, Any]]]:
-    """Write each block's synced id into its ``####`` heading, so an id given to a hand-added
-    requirement stays with it in later versions instead of being re-derived from its position."""
+    """Write each block's synced id into its ``####`` heading so hand-added requirements keep their id."""
     markdown = fold_attribute_blocks(markdown)
     records = sync_requirements(markdown, prior, domain, issued, previous_markdown=previous_markdown)
     ids = iter(r["req_id"] for r in records)  # one record per ``#### `` heading, in document order

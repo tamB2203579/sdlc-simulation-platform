@@ -1,10 +1,4 @@
-"""Text embeddings via the configured LLM gateway, for requirement de-duplication.
-
-The gateway (``LLM_BASE_URL``) exposes an OpenAI-compatible ``/embeddings`` endpoint; the model comes
-from ``LLM_EMBEDDING_MODEL``. Every entry point degrades instead of raising: when the gateway is
-unreachable, unconfigured, or the model does not support embeddings, ``embed_texts`` and
-``similar_pairs`` return ``None`` so callers can fall back to a lexical comparison.
-"""
+"""Text embeddings via the LLM gateway; returns None instead of raising so callers fall back to lexical comparison."""
 
 from __future__ import annotations
 

@@ -1,5 +1,4 @@
-"""Turn-based requirements-analysis meeting loop on the OASIS environment: rounds until it converges or
-runs out of rounds, then the BA closes."""
+"""Turn-based requirements-analysis meeting loop on OASIS: rounds until converged or out of rounds, then the BA closes."""
 
 from __future__ import annotations
 
@@ -83,7 +82,6 @@ def converged(history: List[Dict[str, Any]], rounds: int, epsilon: float) -> boo
 
 
 # Safety valve: rounds without a new proposal after which the Customer must open an uncovered agenda topic.
-# Until then the stall only shows on the meeting board and the agents decide.
 AGENDA_STALL_ROUNDS = 3
 
 # How often the environment kept open after the meeting checks for commands.
@@ -307,8 +305,7 @@ class MeetingRun:
         return coverage
 
     def _round_focus(self) -> Tuple[Optional[int], bool]:
-        """The round's focus requirement and whether it is ready to specify: one the Customer has just
-        answered on comes first, else the least discussed one without a current specification."""
+        """Focus requirement and whether it is ready to specify: one the Customer just answered on first, else the least discussed unspecified one."""
         threads = [t for t in build_threads(fetch_utterances(self.store.db_path)) if t.needs_spec()]
         if not threads:
             return None, False
@@ -404,8 +401,7 @@ class MeetingRun:
         if ba is not None and not await self._write_specs(env, ba):
             return False
 
-        # A review that adds detail outdates a specification; its rewrite then gets its own review,
-        # at most CLOSING_REVIEW_PASSES times so the closing always ends.
+        # A review that adds detail outdates a spec; re-review at most CLOSING_REVIEW_PASSES times so closing always ends.
         for _ in range(CLOSING_REVIEW_PASSES):
             before = set(self._pending_spec_ids())
             if customer is not None and not await self._review_specs(env, customer):

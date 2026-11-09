@@ -123,8 +123,7 @@ def _lexical_similarity(left: str, right: str) -> Tuple[float, float]:
     return jaccard, ratio
 
 
-# Graph nodes that only name a requirement, thread or post ("FR-004", "Requirement #5", "Yêu cầu #5"):
-# the meeting and the SRS sync create them, and linking a requirement to them says nothing about its domain.
+# Graph nodes that only name a requirement/thread/post; linking to them says nothing about the domain.
 _REFERENCE_ENTITY = re.compile(
     r"^\s*(?:[A-Z]{2,5}(?:-[A-Z]+)?-\d+|(?:requirement|req|yêu\s*cầu|thread|post)\s*#?\s*\d+|#\d+|T-\d+)\s*$",
     re.IGNORECASE,
@@ -343,8 +342,7 @@ class RequirementNormalizer:
             str(f.get("original_filename") or f.get("filename") or f.get("name") or "document")
             for f in (project.files if project else [])
         ]
-        # The user's brief is the product description; the ontology analysis is a technical artifact and
-        # must not be concatenated into prose that the report quotes back.
+        # The brief is the product description; the ontology analysis must not leak into quoted prose.
         brief = str(project.simulation_requirement or "").strip() if project else ""
         analysis = str(project.analysis_summary or "").strip()[:600] if project else ""
         project_summary = brief or analysis
@@ -503,11 +501,7 @@ class RequirementNormalizer:
         candidates: List[List[Dict[str, Any]]],
         totals: Dict[str, Any],
     ) -> List[List[Dict[str, Any]]]:
-        """The candidate entities each requirement is about, confirmed by the LLM in batches.
-
-        A name check alone missed most links, since graph names and requirements are often in different
-        languages. A batch whose call fails falls back to that name check, so linking never stops.
-        """
+        """Candidate entities each requirement is about, confirmed by the LLM in batches; a failed batch falls back to a name check."""
         chosen: List[List[Dict[str, Any]]] = [[] for _ in items]
         batches = [
             [index for index in range(start, min(start + GRAPH_LINK_BATCH, len(items))) if candidates[index]]

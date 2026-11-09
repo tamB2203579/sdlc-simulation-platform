@@ -1,8 +1,4 @@
-"""Typed exceptions for the document parsing layer.
-
-These let callers (e.g. the ingestion API) distinguish *why* a file could not
-be read and surface actionable messages, per the troubleshooting guidance (corrupted files, unsupported formats, encoding errors).
-"""
+"""Typed document-parsing exceptions so callers can report why a file could not be read."""
 
 
 class DocumentParserError(Exception):
@@ -18,7 +14,4 @@ class CorruptedFileError(DocumentParserError):
 
 
 class EmptyDocumentError(DocumentParserError):
-    """Raised when a file parses but yields no extractable text.
-
-    Typically a scanned-image PDF or an otherwise empty document.
-    """
+    """Raised when a file parses but yields no extractable text (e.g. a scanned-image PDF)."""

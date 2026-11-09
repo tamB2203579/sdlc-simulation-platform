@@ -1,10 +1,4 @@
-"""IEEE SRS template, following the IEEE 830 / ISO-IEC-IEEE 29148 outline.
-
-Introduction (purpose, scope, definitions), Overall Description, Specific Requirements with its
-numbered subsections (external interfaces, functional, performance, design constraints, software
-system attributes, data), Verification, Traceability and an appendix of open items. Mandated
-subsections always appear, marked "not applicable" when the meeting produced no such requirement.
-"""
+"""IEEE SRS template (IEEE 830 / ISO-IEC-IEEE 29148); mandated subsections appear even when empty."""
 
 from __future__ import annotations
 

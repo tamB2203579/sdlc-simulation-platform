@@ -1,18 +1,4 @@
-"""SRS report model and file-based persistence.
-
-A report is the compiled SRS of one simulation in one standard, grouped by the simulation it belongs to::
-
-    uploads/reports/
-        index.json                      report_id → {simulation_id, standard}
-        <sim_id>/<standard>/
-            state.json                  lifecycle: status, progress, current version
-            report.json                 the current document (markdown, sections, requirements, rtm)
-            requirement_set.json        generator input of the latest compile
-            diagrams.json               design diagrams
-            versions/NNNN.json          superseded versions, listed in versions/index.json
-
-The index keeps the id-based API unchanged; it is rebuilt by scanning when an entry is missing or stale.
-"""
+"""SRS report model with file-based persistence under uploads/reports/<sim_id>/<standard>/, indexed by report_id."""
 
 from __future__ import annotations
 
@@ -404,7 +390,6 @@ class ReportManager:
 
     @classmethod
     def delete_report(cls, report_id: str) -> bool:
-        """Delete a report folder and all its contents."""
         report_dir = cls._locate(report_id)
         if report_dir is None:
             return False

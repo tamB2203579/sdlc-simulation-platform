@@ -298,8 +298,7 @@ def pass_tool_schema() -> Dict[str, Any]:
 
 
 class MeetingEnvironment(SocialEnvironment):
-    """What a participant observes on its turn: the meeting goal, the meeting so far, the uncovered agenda,
-    graph context and the actions it may take."""
+    """What a participant observes on its turn: goal, meeting so far, uncovered agenda, graph context and allowed actions."""
 
     async def to_text_prompt(  # type: ignore[override]
         self,

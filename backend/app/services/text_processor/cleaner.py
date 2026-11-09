@@ -1,8 +1,4 @@
-"""Raw-text cleaning.
-
-Stripping junk charactersm, normalizing text, and preserves case and punctuation
-(the cleaned text feeds an LLM/ontology stage, not a bag-of-words embedder, so meaning and structure must survive).
-"""
+"""Raw-text cleaning that keeps case and punctuation, since the text feeds an LLM stage."""
 
 import re
 import unicodedata
@@ -18,11 +14,7 @@ _HYPHEN_WRAP_RE = re.compile(r"(\w)-\n(\w)")
 
 
 def _strip_control_chars(text: str) -> str:
-    """Remove Unicode control/format characters, keeping newlines and tabs.
-
-    Uses the Unicode category so it is language-agnostic (Vietnamese and other
-    scripts are preserved); only genuine non-text 'junk' is dropped.
-    """
+    """Remove Unicode control/format characters by category, keeping newlines and tabs."""
     return "".join(
         ch
         for ch in text
@@ -31,11 +23,7 @@ def _strip_control_chars(text: str) -> str:
 
 
 def clean_text(text: str) -> str:
-    """Normalize and de-noise raw extracted text.
-
-    Steps: Unicode NFC normalization → unify newlines → strip control chars →
-    join hyphenated line-wraps → collapse whitespace. Idempotent.
-    """
+    """Normalize raw text: NFC, unify newlines, strip control chars, join hyphenated wraps, collapse whitespace. Idempotent."""
     if not text:
         return ""
 

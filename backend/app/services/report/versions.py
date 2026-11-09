@@ -1,10 +1,4 @@
-"""Saved versions of a compiled SRS.
-
-The compiler writes version 1. Every explicit save from the report editor, and every recompile of the same
-standard, freezes the current document under ``versions/<n>.json`` and makes the new text version n + 1,
-so earlier wording can always be reopened or exported. Saves use optimistic concurrency: the caller names the version it edited, and a
-save against an outdated version is rejected instead of overwriting someone else's changes.
-"""
+"""Saved SRS versions with optimistic concurrency: a save against an outdated version is rejected."""
 
 from __future__ import annotations
 
@@ -42,10 +36,7 @@ class VersionConflict(Exception):
 
 
 def traceability_drift(markdown: str, requirements: List[Dict[str, Any]]) -> Dict[str, List[str]]:
-    """Requirement ids missing from the text, and ids the text cites with no requirement record.
-
-    Pass the records synced from this text: then every ``####`` block has its record, and what remains
-    are dangling references, e.g. a cross-reference or RTM row naming a requirement that was deleted."""
+    """Requirement ids missing from the text, and ids cited in the text with no requirement record."""
     in_text = set(_REQ_ID.findall(markdown))
     recorded = {str(req.get("req_id")) for req in requirements if req.get("req_id")}
     return {"missing_req_ids": sorted(recorded - in_text), "unknown_req_ids": sorted(in_text - recorded)}

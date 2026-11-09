@@ -40,10 +40,7 @@ def get_reader(extension: str) -> BaseReader:
 
 
 def parse_document(path: str) -> ParsedDocument:
-    """Parse a document file into a ParsedDocument.
-
-    Raises UnsupportedFormatError, CorruptedFileError, or EmptyDocumentError.
-    """
+    """Parse a document file; raises UnsupportedFormatError, CorruptedFileError or EmptyDocumentError."""
     if not os.path.isfile(path):
         raise CorruptedFileError(f"File not found: {path}")
     reader = get_reader(_extension(path))

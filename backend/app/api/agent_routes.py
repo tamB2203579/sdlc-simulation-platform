@@ -1,8 +1,4 @@
-"""Agent tool API routes: knowledge-graph searches and meeting transcript lookups.
-
-All endpoints return the project's usual ``{success, data}`` envelope. They are
-stateless reads meant to be registered as tools by an external AI agent.
-"""
+"""Agent tool API routes: stateless knowledge-graph and meeting-transcript reads for an external AI agent."""
 
 from __future__ import annotations
 

@@ -16,8 +16,6 @@ class RoundConfig:
     recommended_rounds: int  # upper bound; the meeting may stop earlier once it converges
     complexity: str = "medium"  # low | medium | high
     reasoning: str = ""
-    # Adaptive stop: converged after k quiet rounds whose rate gains stay under epsilon; when recommended_rounds
-    # ends while the meeting still progresses, up to extra_rounds more run.
     convergence_rounds: int = 2
     convergence_epsilon: float = 0.05
     extra_rounds: int = 3

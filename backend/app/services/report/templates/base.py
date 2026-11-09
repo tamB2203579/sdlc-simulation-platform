@@ -1,12 +1,4 @@
-"""Shared building blocks for SRS standard templates (NASA / IEEE / Agile).
-
-A template is an ordered list of ``Section``s; each renders Markdown from a ``RenderContext``.
-Requirement content is rendered deterministically from the numbered requirement records (so the SHALL
-text, attributes and traceability come straight from the grounded ``RequirementSet``); only the
-narrative prose sections call the LLM, and those fall back to a plain summary if the call fails, so a
-report is always produced. Requirement headings carry the bracketed ``[FR-NNN]``-style id that the
-report editor turns into clickable badges for the two-way graph sync.
-"""
+"""Shared building blocks for SRS templates; requirements render deterministically, only narrative prose calls the LLM."""
 
 from __future__ import annotations
 
@@ -109,12 +101,7 @@ def _is_person(name: str, stakeholder_names: set) -> bool:
 
 
 def curated_glossary(project: Dict[str, Any], limit: int = 12, maxlen: int = 140) -> List[str]:
-    """Short, de-duplicated domain terms for a Definitions section.
-
-    The raw graph glossary holds whole node summaries, entries like "requirement #1", and participant
-    names. Dumping them verbatim bloats the document and leaks person names; this keeps only concise
-    domain terms, one short line each.
-    """
+    """Short, de-duplicated domain terms for Definitions, without node summaries or participant names."""
     stakeholder_names = {
         str(s.get("name") or "").strip().lower()
         for s in (project.get("stakeholders") or [])
@@ -206,11 +193,7 @@ def llm_narrative(ctx: RenderContext, instruction: str, grounding: str, fallback
 
 
 def project_grounding(ctx: RenderContext) -> str:
-    """Product-focused grounding: a cleaned description, stakeholders and the real capabilities.
-
-    It deliberately omits the raw brief's meta text, the ontology and the glossary so the narrative does
-    not parrot "simulate a workshop", ontology descriptions or participant names.
-    """
+    """Product-focused grounding without the brief's meta text, ontology or glossary, so prose does not parrot them."""
     p = ctx.project
     stakeholders = "; ".join(
         f"{s.get('name') or s.get('role')} ({s.get('role')})" for s in (p.get("stakeholders") or [])
@@ -245,8 +228,7 @@ _MODALS = ("shall", "must", "will", "phải", "cần", "có thể")
 
 
 def _short_title(statement: str) -> str:
-    """A meaningful short heading from a statement: its first clause, cut on a word boundary with no
-    mid-word ellipsis."""
+    """A short heading from a statement: its first clause, cut on a word boundary."""
     text = " ".join((statement or "").split())
     clause = _TITLE_CLAUSE.split(text, 1)[0]
     if len(clause) > 80:
@@ -255,9 +237,7 @@ def _short_title(statement: str) -> str:
 
 
 def requirement_line(statement: str, lang: str) -> str:
-    """The requirement sentence. Normalized statements are already full sentences, so render them
-    verbatim; only add a '<subject> <modal>' lead-in when the statement lacks its own, in the document's
-    language (avoids 'The system SHALL Hệ thống phải ...')."""
+    """The requirement sentence, adding a '<subject> <modal>' lead-in only when the statement lacks one."""
     text = (statement or "").strip()
     low = text.lower()
     lb = labels(lang)
@@ -268,9 +248,7 @@ def requirement_line(statement: str, lang: str) -> str:
 
 
 def _attr_lines(req: Dict[str, Any], lang: str) -> List[str]:
-    """Only the substantive attributes, kept lean: a 'Critical' tag for must-have requirements, the
-    rationale, and any constraints/interfaces. Priority/verification and traceability are not repeated
-    per requirement — they live in the Qualification/Verification matrix and the RTM chapter."""
+    """Substantive attributes only; priority, verification and traceability live in their own chapters."""
     lb = labels(lang)
     crit = _CRITICALITY.get(lang, _CRITICALITY["en"])
     lines: List[str] = []
@@ -301,11 +279,7 @@ def _acceptance_md(req: Dict[str, Any], lang: str) -> str:
 
 
 def render_requirement(req: Dict[str, Any], *, story: bool = False, lang: str = "en") -> str:
-    """One requirement block. The bracketed id in the heading drives the UI badge / graph sync.
-
-    Kept lean: the statement, the rationale, and acceptance criteria. Per-requirement traceability and the
-    priority/verification matrix are not repeated here — they are in the RTM and Qualification chapters.
-    """
+    """One requirement block; the bracketed heading id drives the UI badge and graph sync."""
     head = f"#### [{req['req_id']}] {_short_title(req.get('statement', ''))}"
     if story:
         actor = (req.get("actors") or ["a user"])[0]
@@ -341,14 +315,7 @@ def render_subsections(
     story: bool = False,
     special: Dict[str, Callable[["RenderContext"], str]] | None = None,
 ) -> str:
-    """Render every subsection of a standard's schema in order, so mandated subsections always appear.
-
-    Only subsections with content get their own heading; the mandated subsections that have no
-    requirement are collapsed into a single "not applicable in this release" line that still names them,
-    so the document stays complete without padding it with a dozen near-empty sections. ``special``
-    supplies bodies for derived subsections (states/modes, criticality), which are always rendered.
-    ``prefix`` numbers the subsections, e.g. prefix="3" gives "3.1 …", "3.2 …".
-    """
+    """Render a standard's subsections in order; empty mandated ones collapse into one 'not applicable' line."""
     special = special or {}
     buckets = group_by(ctx.requirements, classifier, schema)
     lb = labels(ctx.lang)

@@ -1,9 +1,4 @@
-"""Detect the natural language of meeting/report text and normalize tokens for matching.
-
-The pipeline works without a language setting: the project brief, the meeting transcript and the
-normalized requirements all carry enough signal to pick Vietnamese or English deterministically. The
-same token normalization backs requirement deduplication, graph-node matching and glossary filtering.
-"""
+"""Detect Vietnamese vs English in meeting/report text and normalize tokens for matching."""
 
 from __future__ import annotations
 

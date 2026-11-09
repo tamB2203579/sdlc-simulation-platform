@@ -1,8 +1,4 @@
-"""Plain-text and Markdown reader with robust encoding detection.
-
-Read text as UTF-8 directly; sniff the encoding (charset-normalizer, then chardet)
-so non-UTF-8 inputs still decode, falling back to a lossy UTF-8 decode rather than crashing.
-"""
+"""Plain-text and Markdown reader with encoding detection and a lossy UTF-8 fallback."""
 
 import chardet
 from charset_normalizer import from_bytes
@@ -18,11 +14,7 @@ logger = get_logger(__name__)
 
 
 def decode_bytes(raw: bytes) -> str:
-    """Decode raw bytes to text, detecting the encoding; UTF-8 preferred.
-
-    Order: UTF-8 (with BOM handling) → charset-normalizer → chardet →
-    lossy UTF-8. Never raises on decoding — the worst case replaces bad bytes.
-    """
+    """Decode bytes: UTF-8 (BOM-aware) -> charset-normalizer -> chardet -> lossy UTF-8; never raises."""
     if not raw:
         return ""
 

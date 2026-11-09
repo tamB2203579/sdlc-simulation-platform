@@ -1,10 +1,4 @@
-"""Agile requirements template: a lightweight, user-story-oriented backlog (Scrum Guide 2020).
-
-Product Overview (vision + personas), a Product Backlog whose user stories are grouped by MoSCoW
-priority, release-level Non-functional Requirements, Definition of Done & Acceptance, Backlog
-Traceability, and Assumptions & Open Questions. Functional requirements render as
-"As a / I want / so that" stories with their Given/When/Then acceptance criteria.
-"""
+"""Agile requirements template: user stories grouped by MoSCoW with Given/When/Then acceptance (Scrum Guide 2020)."""
 
 from __future__ import annotations
 

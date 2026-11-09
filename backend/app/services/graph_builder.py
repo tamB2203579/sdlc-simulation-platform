@@ -97,11 +97,7 @@ class GraphBuilderService:
         graph_id_callback: Optional[Callable[[str], None]] = None,
         batch_created_callback: Optional[Callable[[str | None, str], None]] = None,
     ) -> GraphBuildResult:
-        """Chunk text, ingest it into a Zep graph and return the extracted graph.
-
-        With resume the chunks must match the persisted batch; the build then
-        only waits for that batch instead of creating a new graph.
-        """
+        """Chunk text, ingest it into a Zep graph and return it; with resume, wait on the persisted batch instead."""
 
         def report(message: str, progress: int) -> None:
             if progress_callback:

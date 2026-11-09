@@ -1,8 +1,4 @@
-"""Delete a project together with its simulations, reports and Zep graphs.
-
-A Zep graph that another project or simulation still uses, or that Zep fails to delete, is kept and
-reported to the caller; a Zep failure never undoes the local deletion.
-"""
+"""Delete a project with its simulations, reports and Zep graphs; shared or undeletable graphs are kept and reported."""
 
 from __future__ import annotations
 

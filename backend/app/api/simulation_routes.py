@@ -190,11 +190,7 @@ def prepare_simulation():
 
 
 def _prepared_info(state: SimulationState) -> dict | None:
-    """Prepare info if the simulation already has a usable config, else None.
-
-    A "preparing" state whose task is gone but whose config was generated is
-    healed to ready. Caller must hold sim_lock.
-    """
+    """Prepare info if the simulation has a usable config, else None; heals a stale 'preparing' state. Caller must hold sim_lock."""
     config = SimulationManager.get_config(state.simulation_id) if state.config_generated else None
     if config is None:
         return None

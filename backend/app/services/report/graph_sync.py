@@ -1,12 +1,4 @@
-"""Feed an edited SRS version back into the project's knowledge graph.
-
-After the editor saves version n, the requirements it added, reworded or deleted relative to version n - 1
-are sent to Zep as text episodes. Zep extracts entities and facts from them, and a "removed" line lets it
-invalidate facts the deleted requirement had asserted. Only the delta is sent, so unchanged requirements
-never create duplicate facts. A reworded requirement names the statement it replaces so Zep can invalidate
-the old fact. Runs in a background thread and never blocks the save; an episode Zep refuses is kept in the
-report's graph_sync_failed.json and sent again, before the new ones, on the next sync.
-"""
+"""Send the requirement delta of an edited SRS version to the Zep graph in the background; refused episodes are retried."""
 
 from __future__ import annotations
 

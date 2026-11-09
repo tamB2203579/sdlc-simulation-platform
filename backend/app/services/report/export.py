@@ -1,10 +1,4 @@
-"""Export a compiled SRS to Markdown, DOCX, PDF, Draw.io and a packaged ZIP.
-
-Markdown is the source of truth; DOCX is built with python-docx from the rendered Markdown, PDF is
-rendered from Markdown→HTML by headless Chromium (Playwright), and the ZIP bundles everything plus a
-manifest. PDF degrades gracefully: if the Chromium binary is not installed, callers get a clear
-``ExportUnavailable`` instead of a crash, and the ZIP is still produced without the PDF.
-"""
+"""Export a compiled SRS to Markdown, DOCX, PDF (Playwright), Draw.io and ZIP; missing Chromium raises ExportUnavailable."""
 
 from __future__ import annotations
 
@@ -32,10 +26,7 @@ _SLUG = re.compile(r"[^A-Za-z0-9]+")
 
 
 def _signoff_banner(report_id: str, version: int) -> str:
-    """A draft label, or an approval sign-off line when the exported version is the one signed off.
-
-    Export must never fail on review state, so any problem reading it yields no banner.
-    """
+    """Draft label or sign-off line for the exported version; never fails on review state."""
     try:
         review = get_review_state(report_id)
     except Exception:  # noqa: BLE001 - review state is advisory for an export

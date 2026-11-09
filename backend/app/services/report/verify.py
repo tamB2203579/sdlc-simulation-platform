@@ -1,16 +1,4 @@
-"""Automatic SRS verification: a quality checklist over the document's requirements, plus metrics.
-
-The engine runs against the requirements the document currently reads (via ``requirements_sync``), so it
-reflects editor changes, not just the last compile. It checks each requirement for traceability, a
-rationale, a verification method, testable acceptance criteria, ambiguous wording and compound
-statements; checks the document for the mandated sections of its standard; and looks for duplicate or
-conflicting requirement pairs (embedding similarity confirmed by the LLM, falling back to lexical
-overlap when embeddings are unavailable). Results are stored per version under ``verify/NNNN.json`` so a
-GET never calls the LLM; a new run only happens when asked, for the current version.
-
-Findings carry a stable ``code`` (not prose) so the UI can localize them; ``severity`` is ``error`` for
-defects that should block sign-off and ``warning`` for ones a reviewer should look at.
-"""
+"""Automatic SRS verification: per-requirement checklist, mandated sections and duplicate/conflict pairs, stored per version."""
 
 from __future__ import annotations
 
@@ -39,8 +27,7 @@ _MAX_LLM_PAIRS = 12
 # Reasoning models spend completion tokens before writing the visible verdict.
 _PAIR_CLASSIFICATION_TOKENS = 1536
 
-# Vague, unverifiable wording, in both document languages. Deliberately short — only clearly vague terms,
-# and only flagged when the requirement has no acceptance criteria, to keep false positives low.
+# Clearly vague wording in both languages, flagged only without acceptance criteria to limit false positives.
 _AMBIGUOUS = [
     r"\bfast\b", r"\bquick(?:ly)?\b", r"\beasy\b", r"\buser[- ]friendly\b", r"\bflexible\b",
     r"\befficient(?:ly)?\b", r"\brobust\b", r"\bintuitive\b", r"\bseamless(?:ly)?\b", r"\bas needed\b",
@@ -63,12 +50,7 @@ def _finding(code: str, severity: str, message: str, req_id: Optional[str] = Non
 
 
 def _is_compound(statement: str) -> bool:
-    """A statement bundling two obligations: a semicolon, or two obligation words ("must", "phải", ...)
-    with an 'and'/'và' or a sentence break between them, so each side states its own duty.
-
-    One obligation with several effects ("confirms the booking and sends an SMS") or a range
-    ("at least 1 hour and at most 4 hours") is one requirement, not a compound one.
-    """
+    """A statement bundling two obligations; one obligation with several effects or a range is not compound."""
     text = _QUOTED_RE.sub('"…"', (statement or "").strip())
     if ";" in text:
         return True

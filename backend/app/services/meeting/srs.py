@@ -68,8 +68,7 @@ class PhaseRule:
     actions: Tuple[SrsAction, ...]
     # Speaks for the need: answers open questions, opens agenda topics, confirms specifications.
     holds_need: bool = False
-    # Drives the meeting toward specifications: proposes only while the agenda is uncovered,
-    # specifies a focus the need holder has just answered on, probes off-agenda proposals.
+    # Drives the meeting toward specifications: proposes while the agenda is uncovered, specifies answered focuses, probes off-agenda proposals.
     facilitates: bool = False
     # Discussion replies keep to the round's focus requirement.
     works_focus: bool = False
@@ -77,8 +76,7 @@ class PhaseRule:
 
 @dataclass(frozen=True)
 class MeetingProtocol:
-    """The rules of one kind of meeting as data: the engine and agents read duties from here
-    instead of checking for particular phases, so another meeting kind is another protocol."""
+    """Meeting rules as data: the engine and agents read duties from here, so a new meeting kind is a new protocol."""
 
     name: str
     round_phases: Tuple[Phase, ...]

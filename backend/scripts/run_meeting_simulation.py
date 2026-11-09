@@ -1,8 +1,4 @@
-"""Run one requirements-analysis meeting simulation in its own process.
-
-Started by SimulationRunner; usage from the backend directory:
-    python scripts/run_meeting_simulation.py --simulation-id sim_xxxxxxxxxxxx --recommended-rounds 8
-"""
+"""Run one meeting simulation in its own process (started by SimulationRunner)."""
 
 import argparse
 import asyncio

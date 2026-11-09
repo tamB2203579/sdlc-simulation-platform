@@ -1,15 +1,4 @@
-"""Per-requirement review and SRS sign-off.
-
-Each requirement carries a review status (pending / approved / rejected / needs_change) and reviewer
-comments, stored in ``reviews.json`` next to the report. Review state lives in its own file so the
-compiled document and its versioning (owned elsewhere) are untouched.
-
-Review survives edits by content: a requirement whose statement is unchanged keeps its status across
-versions, while one whose statement changed falls back to pending so it is looked at again. A report is
-signed off (``approved``) only when every current requirement is approved and the latest verification of
-the current version has no error-severity findings; approval records the version and time so a later edit
-starts a fresh draft.
-"""
+"""Per-requirement review and SRS sign-off in reviews.json; an unchanged statement keeps its status across versions."""
 
 from __future__ import annotations
 

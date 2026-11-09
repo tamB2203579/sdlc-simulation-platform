@@ -1,9 +1,4 @@
-"""Ontology schema generation service for SDLC multi-agent simulation.
-
-Analyzes product descriptions and requirements to generate structured
-Entity Types and Edge Types definitions (Meta-Ontology Schema) compatible
-with Zep Cloud Knowledge Graph.
-"""
+"""Generate Zep-compatible SDLC ontology schemas (entity and edge types) from product documents."""
 
 import logging
 import re
@@ -189,7 +184,6 @@ B. **Specific Types (8 types, dynamically tailored to the input document)**:
 
 
 class OntologyGenerator:
-    """Ontology schema generator for SDLC domain modeling."""
 
     def __init__(self, llm_client: Optional[LLMClient] = None):
         self.llm_client = llm_client or LLMClient()
@@ -200,16 +194,7 @@ class OntologyGenerator:
         simulation_requirement: Optional[str] = None,
         additional_context: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Generate an SDLC ontology schema definition (entity_types and edge_types).
-
-        Args:
-            document_text: Raw text or list of texts of the requirements/project background.
-            simulation_requirement: Specific simulation or SDLC objectives.
-            additional_context: Optional additional domain notes.
-
-        Returns:
-            Dictionary containing 'entity_types', 'edge_types', and 'analysis_summary'.
-        """
+        """Generate an SDLC ontology schema (entity_types and edge_types) from documents and the simulation objective."""
         user_message = self._build_user_message(
             document_text=document_text,
             simulation_requirement=simulation_requirement,

@@ -10,8 +10,7 @@ from app.services.persona_generator import BasePersona, build_profile, get_base_
 from app.services.simulation_config_generator import agent_role, normalize_role, role_group
 from app.utils.language import LANGUAGE_NAMES
 
-# System message of a participant, laid out like the OASIS Reddit user prompt (objective, self-description,
-# response method) but for a requirements workshop; filled by UserInfo.to_custom_system_message.
+# Participant system message, modeled on the OASIS Reddit user prompt; filled by UserInfo.to_custom_system_message.
 MEETING_SYSTEM_TEMPLATE = TextPrompt(
     "# OBJECTIVE\n"
     "You are {name}, the {role} in a software requirements workshop with a Customer, a Business Analyst "

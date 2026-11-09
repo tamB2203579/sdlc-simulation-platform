@@ -25,11 +25,7 @@ def _set_aside_corrupt(path: str, error: ValueError) -> None:
 
 
 def read_json(path: str) -> Optional[Any]:
-    """Load a JSON file, or None when it is missing or unreadable.
-
-    Writes are atomic, so a malformed file is really corrupt: it is renamed to ``<path>.corrupt-<time>``
-    and None is returned, which lets callers start fresh without destroying the old data.
-    """
+    """Load a JSON file, or None; a malformed file is renamed to <path>.corrupt-<time> rather than destroyed."""
     for attempt in range(_LOCK_RETRIES):
         if not os.path.exists(path):
             return None
@@ -47,10 +43,7 @@ def read_json(path: str) -> Optional[Any]:
 
 
 def write_json_atomic(path: str, data: Any) -> None:
-    """Write JSON through a temp file + rename so readers never see a partial file.
-
-    The parent directory must already exist.
-    """
+    """Write JSON atomically via temp file + rename; the parent directory must exist."""
     tmp_path = f"{path}.tmp_{uuid.uuid4().hex[:6]}"
     with open(tmp_path, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)

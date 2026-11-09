@@ -219,8 +219,7 @@ class SimulationConfigGenerator:
                 schema_name="round_config",
             )
 
-            # The schema fixes the shape; the range and enum are still enforced here
-            # because not every provider applies schema constraints strictly.
+            # Enforce range and enum here too; not every provider applies schema constraints strictly.
             rounds = res.get("recommended_rounds")
             if not isinstance(rounds, int) or isinstance(rounds, bool):
                 rounds = Config.OASIS_DEFAULT_MAX_ROUNDS

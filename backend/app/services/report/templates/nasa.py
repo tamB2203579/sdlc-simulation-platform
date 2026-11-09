@@ -1,13 +1,4 @@
-"""NASA SRS template, following the Software Requirements Specification content of NASA SWEHB 5.09
-(NPR 7150.2D, SWE-109) with the MIL-STD-498-style CSCI requirements layout.
-
-Chapters cover the SWE-109 content items a–g: Introduction and System Overview (narrative), the CSCI
-Requirements with all 18 numbered subsections (§3.1–3.18), Qualification Provisions, bidirectional
-Requirements Traceability, Requirements Partitioning for phased delivery, Supporting Requirements
-Rationale, and a Notes appendix of open work items. Narrative chapters are grounded prose; requirement
-subsections render deterministically from the numbered requirement records, and every mandated
-subsection appears even when empty (marked "not applicable") so the structure matches the standard.
-"""
+"""NASA SRS template (SWEHB 5.09, NPR 7150.2D SWE-109) with MIL-STD-498 CSCI layout; mandated subsections always appear."""
 
 from __future__ import annotations
 

@@ -1,27 +1,13 @@
-"""Route normalized requirements into the numbered subsections of each SRS standard.
-
-A requirement's structural fields decide where it belongs: ``kind``
-(functional/interface/data/quality/constraint), the quality/constraint ``categories`` tags, and
-``states_modes``. Templates iterate a standard's schema so every mandated subsection appears in order,
-with a "not applicable" placeholder when the meeting produced no requirement for it.
-
-The schemas here are standard-neutral data; rendering (headings, numbering, placeholders, localization)
-lives in the templates. A category this module does not recognise falls through to the standard's
-catch-all subsection, so a category added later to the requirements model (e.g. training, logistics,
-packaging — coordinated with the shared ``requirements`` module) is placed, never dropped.
-"""
+"""Route normalized requirements into the numbered subsections of each SRS standard."""
 
 from __future__ import annotations
 
 from typing import Any, Callable, Dict, List, Tuple
 
-# A subsection schema entry: (key, English title, Vietnamese title). The key is what a classifier
-# returns; the index in the list gives the subsection number.
+# Subsection schema entry: (key, English title, Vietnamese title); the list index gives the number.
 Subsection = Tuple[str, str, str]
 
-# NASA / MIL-STD-498-style CSCI requirements, §3.1–3.18 (SWEHB 5.09, NPR 7150.2D SWE-109).
-# "states_modes" (§3.1) and "precedence" (§3.18) are derived, not requirement buckets; the template
-# renders their bodies from the requirement set instead of placing requirements in them.
+# NASA / MIL-STD-498 CSCI requirements §3.1–3.18; states_modes and precedence are derived, not buckets.
 NASA_CSCI: List[Subsection] = [
     ("states_modes", "Required States and Modes", "Trạng thái và chế độ yêu cầu"),
     ("functional", "CSCI Capability Requirements", "Yêu cầu năng lực CSCI"),
@@ -77,8 +63,7 @@ _CATEGORY_TO_NASA: Dict[str, str] = {
     "packaging": "packaging",
 }
 
-# Categories that make an IEEE quality requirement a Performance requirement rather than a
-# Software System Attribute.
+# Categories that make an IEEE quality requirement a Performance requirement.
 _IEEE_PERFORMANCE = {"performance", "scalability"}
 
 
@@ -87,12 +72,7 @@ def _categories(req: Dict[str, Any]) -> List[str]:
 
 
 def nasa_subsection(req: Dict[str, Any]) -> str:
-    """The NASA CSCI subsection key a requirement belongs to.
-
-    Functional/interface/data requirements are placed by ``kind``; quality and constraint requirements
-    are placed by their first recognised category (so a security requirement lands in §3.8, a personnel
-    constraint in §3.13), falling back to the generic quality/constraints subsection.
-    """
+    """NASA CSCI subsection key: by kind, or by the first recognised category for quality/constraint requirements."""
     kind = req.get("kind") or "functional"
     if kind == "functional":
         return "functional"

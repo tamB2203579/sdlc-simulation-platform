@@ -14,9 +14,7 @@ from app.services.simulation_config_generator import normalize_role, role_group
 
 _INFO_POST_ID = "CASE WHEN json_valid(t.info) THEN json_extract(t.info, '$.post_id') END"
 
-# trace rows of meeting actions, with the speaker (user) and the requirement (post) they refer to.
-# json_valid guards the join: one trace row whose info is not valid JSON must not make
-# the whole read fail with "malformed JSON".
+# Trace rows of meeting actions with speaker and requirement; json_valid keeps one malformed row from failing the read.
 _UTTERANCE_QUERY = f"""
 SELECT t.rowid, t.user_id, u.name, u.user_name, t.action, t.info, p.content
 FROM trace t
@@ -95,8 +93,7 @@ def fetch_utterances(
             info = json.loads(info_text or "{}")
         except (TypeError, ValueError):
             info = {}
-        # JSON that parses but is not an object (a list, a bare string, a number, null)
-        # carries none of the fields a statement needs.
+        # JSON that parses but is not an object carries none of the fields a statement needs.
         if not isinstance(info, dict):
             info = {}
         verified = info.get("evidence_verified")
@@ -130,12 +127,7 @@ def lookup_utterances(
     limit: int = 50,
     offset: int = 0,
 ) -> Tuple[List[Utterance], int]:
-    """Utterances matching the filters and how many matched before the limit, oldest first.
-
-    roles are role labels or aliases ("Customer", "BA", "Domain Expert"); query is a
-    case-insensitive substring search over the statement, its evidence and the requirement.
-    Actions and post_id are filtered in SQL; roles and query need Python, since roles have aliases.
-    """
+    """Utterances matching the filters, oldest first, plus the match count before the limit; roles accept aliases."""
     utterances = fetch_utterances(
         db_path, after_rowid=after_rowid, until_rowid=until_rowid, actions=actions, post_id=post_id
     )
@@ -304,8 +296,7 @@ def render_meeting_state(utterances: Iterable[Utterance], max_chars: int = 80000
             f"Requirement #{thread.post_id} by {thread.proposal.speaker} ({thread.proposal.role}){tag}: "
             f"{thread.proposal.content}"
         ]
-        # The latest specification already sums up the discussion before it, so only what follows is shown;
-        # this halves long meetings and keeps them under max_chars, whose trimming drops the oldest threads.
+        # Show only what follows the latest spec, which already sums up the discussion before it.
         spec_index = thread.latest_spec_index() or 0
         if spec_index:
             lines.append(f"  - ({spec_index} earlier replies, summed up by the specification below)")

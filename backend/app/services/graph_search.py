@@ -169,10 +169,7 @@ def hybrid_search(
     parallel: bool = False,
     operation: str = "graph search",
 ) -> GraphSearchResult:
-    """Search edges then nodes; read errors that outlast the retries are raised.
-
-    A limit of 0 skips that scope: edge_limit=0 searches nodes only, for callers that need entities alone.
-    """
+    """Search edges then nodes (a limit of 0 skips that scope); errors that outlast the retries are raised."""
     if reranker not in SEARCH_RERANKERS:
         raise ValueError(f"reranker must be one of: {', '.join(SEARCH_RERANKERS)}")
     query = normalize_zep_search_query(query)
@@ -232,11 +229,7 @@ def expand_neighbors(
     parallel: bool = False,
     operation: str = "graph neighborhood",
 ) -> NeighborhoodResult:
-    """Collect the edges incident to each seed node, deduplicated and capped.
-
-    Zep exposes this per node, so every seed is one read; node uuids are graph-wide
-    unique, hence no graph_id is needed here. Errors that outlast the retries are raised.
-    """
+    """Edges incident to each seed node, deduplicated and capped; one Zep read per seed."""
     seeds = list(dict.fromkeys(uuid for uuid in seed_uuids if uuid))[:max_seeds]
     if not seeds:
         return NeighborhoodResult()
@@ -369,12 +362,7 @@ def insight_search(
     context: str = "",
     operation: str = "graph insight search",
 ) -> InsightSearchResult:
-    """Search the question plus up to three LLM-generated sub-queries, then merge.
-
-    Sub-query generation or a failing sub-query degrades to what did work; a failing
-    main query is raised. Each query runs in its own thread, so at most three Zep
-    searches are in flight at once. The optional context steers sub-query generation only.
-    """
+    """Search the question plus up to three LLM sub-queries in parallel and merge; only a failing main query raises."""
     degraded = False
     sub_queries: List[str] = []
     try:
@@ -440,10 +428,7 @@ def insight_forge(
     max_entities: int = MAX_INSIGHT_ENTITIES,
     operation: str = "graph insight forge",
 ) -> InsightForgeResult:
-    """Insight search, then read the entities at the edge endpoints and tie each entity to its facts.
-
-    An endpoint that cannot be read is skipped and marks the result degraded, like a failing sub-query.
-    """
+    """Insight search plus the endpoint entities tied to their facts; an unreadable endpoint marks the result degraded."""
     insight = insight_search(
         zep_client,
         graph_id,
@@ -544,10 +529,7 @@ def panorama_search(
     limit: int = 50,
     max_items: int = MAX_PANORAMA_ITEMS,
 ) -> PanoramaResult:
-    """Read every node and edge, split current from historical facts and rank both against the query.
-
-    Read errors that outlast the retries are raised; a graph past max_items is read up to the cap and flagged truncated.
-    """
+    """Read the whole graph, split current from historical facts and rank both; truncated past max_items."""
     phrase = normalize_zep_search_query(query).casefold()
     keywords = [word for word in phrase.replace(",", " ").replace("，", " ").split() if len(word) > 1]
 
