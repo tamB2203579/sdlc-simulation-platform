@@ -300,6 +300,7 @@ export interface ExportArtifactsDropdownProps {
   historical?: boolean;
   /** Button text in place of the default "Export". */
   label?: string;
+  compactOnNarrowScreens?: boolean;
 }
 
 export interface KnowledgePaneProps {
@@ -311,6 +312,7 @@ export interface KnowledgePaneProps {
   /** True while the pane is collapsed to zero width by a sibling view. */
   inert?: boolean;
   hideLegend?: boolean;
+  focusMaxZoom?: number;
 }
 
 export type Step4View = "split" | "graph" | "chat" | "report";

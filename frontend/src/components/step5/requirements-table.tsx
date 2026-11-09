@@ -69,6 +69,7 @@ function FilterSelect({
 }
 
 export function RequirementsTable({
+  bulkActions,
   rows,
   total,
   priorities,
@@ -80,6 +81,7 @@ export function RequirementsTable({
   onCheckedChange,
   renderDetail,
 }: {
+  bulkActions?: ReactNode;
   /** Rows that pass the filters, in document order. */
   rows: RequirementRow[];
   /** All reviewable requirements, for the "n of m" count. */
@@ -100,8 +102,8 @@ export function RequirementsTable({
   const filtered = filters.status !== "all" || filters.verify !== "all" || filters.priority !== "all";
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-border/80 bg-card px-4 py-2.5 ring-1 ring-foreground/5">
+    <div>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 pb-3">
         <FilterSelect
           label={t("step5.table.status")}
           value={filters.status}
@@ -124,7 +126,7 @@ export function RequirementsTable({
           options={[all, ...priorities.map((p) => ({ value: p, label: p.toUpperCase() }))]}
           onChange={(value) => onFiltersChange({ ...filters, priority: value })}
         />
-        <span className="ml-auto text-[10px] text-muted-foreground">
+        <span className="ml-auto rounded-md bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
           {t("step5.table.count", { shown: rows.length, total })}
         </span>
         {filtered ? (
@@ -138,16 +140,17 @@ export function RequirementsTable({
         ) : null}
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-border/80 bg-card ring-1 ring-foreground/5">
-        <table className="w-full table-fixed border-collapse text-sm">
-          <thead className="bg-muted/40 text-[10px] uppercase tracking-widest text-muted-foreground">
+      {bulkActions}
+      <div className="overflow-x-auto border-t border-border/70">
+        <table className="w-full table-fixed border-collapse text-sm sm:min-w-[36rem]">
+          <thead className="bg-muted/60 text-[11px] text-muted-foreground">
             <tr>
               <th className="w-9 px-2 py-2" aria-label={t("step5.table.select")} />
-              <th className="w-24 px-2 py-2 text-left font-medium">{t("step5.table.id")}</th>
+              <th className="w-20 px-2 py-2 text-left font-medium sm:w-24">{t("step5.table.id")}</th>
               <th className="px-2 py-2 text-left font-medium">{t("step5.table.requirement")}</th>
-              <th className="w-20 px-2 py-2 text-left font-medium">{t("step5.table.criticality")}</th>
-              <th className="w-28 px-2 py-2 text-left font-medium">{t("step5.table.status")}</th>
-              <th className="w-24 px-2 py-2 text-left font-medium">{t("step5.table.verify")}</th>
+              <th className="hidden w-20 px-2 py-2 text-left font-medium sm:table-cell">{t("step5.table.criticality")}</th>
+              <th className="hidden w-28 px-2 py-2 text-left font-medium sm:table-cell">{t("step5.table.status")}</th>
+              <th className="hidden w-24 px-2 py-2 text-left font-medium sm:table-cell">{t("step5.table.verify")}</th>
             </tr>
           </thead>
           <tbody>
@@ -160,15 +163,27 @@ export function RequirementsTable({
             ) : null}
             {rows.map((row) => {
               const open = row.id === selectedId;
+              const toggleRow = () => onSelect(open ? "" : row.id);
+              const verificationBadge = row.errors > 0 ? (
+                <span className="inline-flex items-center gap-1 rounded bg-destructive/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-destructive" aria-label={t("step5.verify.errors", { count: row.errors })}>
+                  <TriangleAlert className="size-3" aria-hidden />
+                  {row.errors}
+                </span>
+              ) : row.warnings > 0 ? (
+                <span className="font-mono text-[10px] text-amber-600 dark:text-amber-400">
+                  {t("step5.table.warnings", { count: row.warnings })}
+                </span>
+              ) : (
+                <span className="font-mono text-[10px] text-chart-3">OK</span>
+              );
               return (
                 <Fragment key={row.id}>
                   <tr
                     id={`review-${row.id}`}
-                    onClick={() => onSelect(open ? "" : row.id)}
-                    aria-expanded={open}
+                    onClick={toggleRow}
                     className={cn(
                       "cursor-pointer border-t border-border/60 align-top transition-colors hover:bg-muted/40",
-                      open && "bg-primary/5",
+                      open && "bg-primary/5 hover:bg-primary/5",
                     )}
                   >
                     <td className="px-2 py-2.5 text-center" onClick={(event) => event.stopPropagation()}>
@@ -183,33 +198,33 @@ export function RequirementsTable({
                       ) : null}
                     </td>
                     <td className="px-2 py-2.5">
-                      <span className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-primary">
+                      <button
+                        type="button"
+                        aria-expanded={open}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          toggleRow();
+                        }}
+                        className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-sm text-left font-mono text-xs font-semibold wrap-anywhere text-primary focus-visible:outline-2 focus-visible:outline-offset-2"
+                      >
                         {open ? <ChevronDown className="size-3" aria-hidden /> : <ChevronRight className="size-3" aria-hidden />}
                         {row.id}
-                      </span>
+                      </button>
                     </td>
                     <td className="px-2 py-2.5">
-                      {row.title ? <p className="truncate font-medium">{row.title}</p> : null}
+                      {row.title ? <p className={cn("font-semibold", !open && "line-clamp-2")}>{row.title}</p> : null}
                       <p className={cn("text-xs text-muted-foreground", open ? "" : "line-clamp-2")}>{row.statement}</p>
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5 sm:hidden">
+                        <ReviewStatusBadge status={row.status} />
+                        {row.priority ? <span className="text-[10px] uppercase text-muted-foreground">{row.priority}</span> : null}
+                        {verificationBadge}
+                      </div>
                     </td>
-                    <td className="px-2 py-2.5 text-[11px] uppercase">{row.priority || "—"}</td>
-                    <td className="px-2 py-2.5">
+                    <td className="hidden px-2 py-2.5 text-[11px] uppercase sm:table-cell">{row.priority || "—"}</td>
+                    <td className="hidden px-2 py-2.5 sm:table-cell">
                       <ReviewStatusBadge status={row.status} />
                     </td>
-                    <td className="px-2 py-2.5">
-                      {row.errors > 0 ? (
-                        <span className="inline-flex items-center gap-1 rounded bg-destructive/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-destructive">
-                          <TriangleAlert className="size-3" aria-hidden />
-                          {row.errors}
-                        </span>
-                      ) : row.warnings > 0 ? (
-                        <span className="font-mono text-[10px] text-amber-600 dark:text-amber-400">
-                          {t("step5.table.warnings", { count: row.warnings })}
-                        </span>
-                      ) : (
-                        <span className="font-mono text-[10px] text-chart-3">OK</span>
-                      )}
-                    </td>
+                    <td className="hidden px-2 py-2.5 sm:table-cell">{verificationBadge}</td>
                   </tr>
                   {open ? (
                     <tr className="border-t border-border/40 bg-muted/20">

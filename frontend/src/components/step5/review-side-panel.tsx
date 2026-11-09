@@ -2,8 +2,8 @@
 
 /** Review side panel for the selected requirement: evidence, comments and history. */
 
-import { useEffect, useState } from "react";
-import { CheckCircle2, CircleAlert, History, Loader2, MessageSquare, Pin, Quote } from "lucide-react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { CheckCircle2, CircleAlert, History, Loader2, MessageSquare, PanelRight, Pin, Quote } from "lucide-react";
 
 import type { ReportRequirement, RequirementReview, ReviewState } from "@/api/report";
 import { lookupTranscript, type TranscriptUtterance } from "@/api/simulation";
@@ -27,6 +27,7 @@ const TABS: { id: Tab; Icon: typeof Quote }[] = [
 ];
 
 interface ReviewSidePanelProps {
+  id: string;
   simulationId: string;
   requirement: ReportRequirement | undefined;
   review: RequirementReview | undefined;
@@ -46,6 +47,7 @@ function formatTime(value: string | null | undefined): string {
 }
 
 export function ReviewSidePanel({
+  id,
   simulationId,
   requirement,
   review,
@@ -59,50 +61,95 @@ export function ReviewSidePanel({
   className,
 }: ReviewSidePanelProps) {
   const { t } = useT();
+  const { focusRequest, focusGraph } = useSrsSync();
   const [tab, setTab] = useState<Tab>("evidence");
+  const hiddenAtFocusNonce = useRef(focusRequest.nonce);
+
+  function selectTab(next: Tab) {
+    if (tab === next) return;
+    if (tab === "evidence") hiddenAtFocusNonce.current = focusRequest.nonce;
+    if (next === "evidence" && focusRequest.nonce !== hiddenAtFocusNonce.current) {
+      focusGraph(focusRequest.nodeIds);
+    }
+    setTab(next);
+  }
+
+  function handleTabKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const current = TABS.findIndex(({ id }) => id === tab);
+    let next: number;
+    switch (event.key) {
+      case "ArrowLeft": next = (current + TABS.length - 1) % TABS.length; break;
+      case "ArrowRight": next = (current + 1) % TABS.length; break;
+      case "Home": next = 0; break;
+      case "End": next = TABS.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    event.currentTarget.querySelectorAll<HTMLButtonElement>("[role=tab]")[next]?.focus();
+    selectTab(TABS[next].id);
+  }
 
   return (
     <aside
+      id={id}
+      aria-labelledby="review-details-heading"
       className={cn(
         "flex min-h-0 flex-col overflow-hidden rounded-xl border border-border/80 bg-card ring-1 ring-foreground/5",
         className,
       )}
     >
-      <div role="tablist" aria-label={t("step5.panel.aria")} className="flex gap-1 border-b border-border/70 p-1.5">
-        {TABS.map(({ id, Icon }) => (
+      <header className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-4 pt-4 pb-2">
+        <PanelRight className="size-4 shrink-0 text-primary" aria-hidden />
+        <h2 id="review-details-heading" className="font-heading text-base font-bold">{t("step5.panel.aria")}</h2>
+        {review ? (
+          <span className="rounded-md bg-primary/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-primary">{review.req_id}</span>
+        ) : null}
+        {requirement?.title ? <p className="basis-full truncate text-xs text-muted-foreground" title={requirement.title}>{requirement.title}</p> : null}
+      </header>
+      <div role="tablist" aria-label={t("step5.panel.aria")} onKeyDown={handleTabKeyDown} className="flex shrink-0 gap-1 border-b border-border/70 px-3">
+        {TABS.map(({ id: tabId, Icon }) => (
           <button
-            key={id}
+            key={tabId}
+            id={`${id}-${tabId}-tab`}
             type="button"
             role="tab"
-            aria-selected={tab === id}
-            onClick={() => setTab(id)}
+            aria-controls={`${id}-${tabId}-panel`}
+            aria-selected={tab === tabId}
+            tabIndex={tab === tabId ? 0 : -1}
+            onClick={() => selectTab(tabId)}
             className={cn(
-              "inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium transition-colors",
-              tab === id ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/50",
+              "inline-flex min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 border-b-2 px-1.5 py-2 text-xs font-medium transition-colors",
+              tab === tabId ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:bg-muted/50",
             )}
           >
-            <Icon className="size-3.5" aria-hidden />
-            {t(`step5.panel.${id}`)}
+            <Icon className="size-3.5 shrink-0 max-[360px]:hidden" aria-hidden />
+            {t(`step5.panel.${tabId}`)}
           </button>
         ))}
       </div>
 
-      {/* Evidence splits its height between graph and statements; the other tabs scroll as a whole. */}
-      <div className={cn("min-h-0 flex-1 p-3", tab === "evidence" ? "flex flex-col" : "overflow-y-auto")}>
-        {tab === "evidence" ? (
-          <EvidenceTab
-            simulationId={simulationId}
-            requirement={requirement}
-            review={review}
-            graph={graph}
-            project={project}
-            graphLoading={graphLoading}
-          />
-        ) : tab === "comments" ? (
-          <CommentsTab review={review} locked={locked} busy={busy} onComment={onComment} />
-        ) : (
-          <HistoryTab reviews={reviews} />
-        )}
+      {/* Keep the graph mounted so changing tabs preserves its layout and viewport. */}
+      <div
+        id={`${id}-evidence-panel`}
+        role="tabpanel"
+        aria-labelledby={`${id}-evidence-tab`}
+        className={cn("min-h-0 flex-1 flex-col overflow-y-auto p-3", tab === "evidence" ? "flex" : "hidden")}
+      >
+        <EvidenceTab
+          active={tab === "evidence"}
+          simulationId={simulationId}
+          requirement={requirement}
+          review={review}
+          graph={graph}
+          project={project}
+          graphLoading={graphLoading}
+        />
+      </div>
+      <div id={`${id}-comments-panel`} role="tabpanel" aria-labelledby={`${id}-comments-tab`} hidden={tab !== "comments"} className="min-h-0 flex-1 overflow-y-auto p-3">
+        <CommentsTab key={`${simulationId}:${review?.req_id}`} review={review} locked={locked} busy={busy} onComment={onComment} />
+      </div>
+      <div id={`${id}-history-panel`} role="tabpanel" aria-labelledby={`${id}-history-tab`} hidden={tab !== "history"} className="min-h-0 flex-1 overflow-y-auto p-3">
+        {tab === "history" ? <HistoryTab reviews={reviews} /> : null}
       </div>
     </aside>
   );
@@ -112,6 +159,7 @@ export function ReviewSidePanel({
 const PIN_MARK = "📌 ";
 
 function EvidenceTab({
+  active,
   simulationId,
   requirement,
   review,
@@ -119,6 +167,7 @@ function EvidenceTab({
   project,
   graphLoading,
 }: {
+  active: boolean;
   simulationId: string;
   requirement: ReportRequirement | undefined;
   review: RequirementReview | undefined;
@@ -128,34 +177,45 @@ function EvidenceTab({
 }) {
   const { t } = useT();
   const postId = postIdOf(requirement?.thread_id);
-  const [loaded, setLoaded] = useState<{ postId: number; items: TranscriptUtterance[] | null } | null>(null);
+  const cacheKey = `${simulationId}:${postId}`;
+  const [transcripts, setTranscripts] = useState(new Map<string, TranscriptUtterance[] | null>());
+  const pending = useRef(new Set<string>());
+  const utterances = transcripts.get(cacheKey);
 
   useEffect(() => {
-    if (postId === null) return;
-    let cancelled = false;
+    if (!active || postId === null || utterances !== undefined || pending.current.has(cacheKey)) return;
+    pending.current.add(cacheKey);
     lookupTranscript(simulationId, postId)
-      .then((items) => !cancelled && setLoaded({ postId, items }))
-      .catch(() => !cancelled && setLoaded({ postId, items: null }));
-    return () => {
-      cancelled = true;
-    };
-  }, [postId, simulationId]);
+      .catch(() => null)
+      .then((items) => {
+        pending.current.delete(cacheKey);
+        setTranscripts((current) => new Map(current).set(cacheKey, items));
+      });
+  }, [active, cacheKey, postId, simulationId, utterances]);
 
-  const utterances = loaded?.postId === postId ? loaded.items : undefined;
+  function retryTranscript() {
+    setTranscripts((current) => {
+      const next = new Map(current);
+      next.delete(cacheKey);
+      return next;
+    });
+  }
+
   const pins = (review?.comments ?? []).filter((c) => c.text.startsWith(PIN_MARK));
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4">
-      {/* Graph and statements share the panel height evenly; the statements scroll inside their half. */}
+    <div className="flex min-h-[28rem] flex-1 flex-col gap-4 xl:min-h-0">
+      {/* Reserve more canvas space on narrow screens where the graph header wraps. */}
       <KnowledgePane
         graph={graph}
         project={project}
         loading={graphLoading}
         hideLegend
-        className="flex min-h-0 flex-1 basis-0 [&>*]:min-h-0!"
+        focusMaxZoom={1.35}
+        className="flex min-h-0 flex-[3] basis-0 xl:flex-1 [&>*]:min-h-0!"
       />
 
-      <div className="min-h-0 flex-1 basis-0 space-y-4 overflow-y-auto">
+      <div className="min-h-0 flex-[2] basis-0 space-y-4 overflow-y-auto xl:flex-1">
 
         {pins.length > 0 ? (
           <section>
@@ -191,7 +251,10 @@ function EvidenceTab({
           ) : utterances === undefined ? (
             <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label={t("step5.loading")} />
           ) : utterances === null ? (
-            <p className="text-xs text-destructive">{t("step5.evidence.failed")}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-xs text-destructive">{t("step5.evidence.failed")}</p>
+              <Button size="xs" variant="outline" onClick={retryTranscript}>{t("step5.evidence.retry")}</Button>
+            </div>
           ) : utterances.length === 0 ? (
             <p className="text-xs text-muted-foreground">{t("step5.evidence.empty")}</p>
           ) : (

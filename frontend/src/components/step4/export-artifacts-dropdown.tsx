@@ -21,12 +21,13 @@ const FORMATS: { fmt: ExportFormat; Icon: LucideIcon }[] = [
   { fmt: "zip", Icon: Package },
 ];
 
-export function ExportArtifactsDropdown({ reportId, version, historical, label }: ExportArtifactsDropdownProps) {
+export function ExportArtifactsDropdown({ reportId, version, historical, label, compactOnNarrowScreens }: ExportArtifactsDropdownProps) {
   const { t } = useT();
   const [open, setOpen] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const disabled = !reportId || preparing;
+  const buttonLabel = preparing ? t("step4.export.preparing") : (label ?? t("step4.report.export"));
 
   useEffect(() => {
     if (!open) return;
@@ -82,10 +83,10 @@ export function ExportArtifactsDropdown({ reportId, version, historical, label }
         aria-haspopup="menu"
         aria-expanded={open}
         className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-        title={preparing ? t("step4.export.preparing") : (label ?? t("step4.report.export"))}
+        title={buttonLabel}
       >
         {preparing ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Download className="size-3.5" aria-hidden />}
-        {preparing ? t("step4.export.preparing") : (label ?? t("step4.report.export"))}
+        <span className={cn(compactOnNarrowScreens && "max-[375px]:sr-only")}>{buttonLabel}</span>
         <ChevronDown className="size-3" aria-hidden />
       </button>
 

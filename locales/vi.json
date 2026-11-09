@@ -678,9 +678,14 @@
   "backToReport": "Quay lại báo cáo",
   "conflict": "SRS vừa được lưu thành v{version} — đã tải lại",
   "staleBaseline": "Baseline v{approved} — tài liệu đã thay đổi sau baseline (hiện là v{version}). Hãy duyệt lại và chốt baseline cho version mới.",
-  "progress": "{approved}/{total} requirement đã duyệt",
+  "progress": "Đã duyệt {approved}/{total} yêu cầu",
   "progressAria": "Tiến độ duyệt",
-  "requirementsHeading": "Requirement ({count})",
+  "requirementsHeading": "Yêu cầu ({count})",
+  "panes": {
+   "aria": "Các khung rà soát",
+   "requirements": "Yêu cầu",
+   "details": "Chi tiết"
+  },
   "noRequirements": "Chương này không có requirement cần duyệt.",
   "submit": "Gửi duyệt",
   "cancel": "Hủy",
@@ -732,11 +737,12 @@
    "title": "Chốt baseline cho SRS này?",
    "body": "Version {version} với {total} requirement đã duyệt sẽ thành baseline chính thức. Mọi chỉnh sửa sau đó tạo version mới và cần duyệt lại.",
    "confirm": "Chốt baseline",
+   "locked": "Bản chuẩn v{version}",
    "done": "v{version} đã là baseline",
    "blocked": "Cần duyệt hết requirement và chạy kiểm tra không lỗi cho version này trước"
   },
   "panel": {
-   "aria": "Chi tiết requirement",
+   "aria": "Chi tiết yêu cầu",
    "evidence": "Bằng chứng",
    "comments": "Bình luận",
    "history": "Lịch sử"
@@ -746,6 +752,7 @@
    "pick": "Chọn một requirement để xem bằng chứng.",
    "noThread": "Requirement này không có thread cuộc họp.",
    "failed": "Không tải được biên bản cuộc họp.",
+   "retry": "Thử lại",
    "empty": "Thread này chưa có phát biểu nào.",
    "verified": "Bằng chứng có trong nguồn",
    "unverified": "Không tìm thấy bằng chứng trong nguồn",

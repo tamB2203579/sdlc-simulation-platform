@@ -34,7 +34,7 @@ const NODE_RADIUS = 13;
 const MAX_ZOOM = 3.5;
 
 /** The pan/zoom that fits `nodes` (with a margin) in a width × height viewport; null when none is placed. */
-function fitTransform(nodes: GraphNode[], width: number, height: number) {
+function fitTransform(nodes: GraphNode[], width: number, height: number, maxZoom = MAX_ZOOM) {
   let minX = Infinity;
   let maxX = -Infinity;
   let minY = Infinity;
@@ -52,7 +52,7 @@ function fitTransform(nodes: GraphNode[], width: number, height: number) {
   const graphH = Math.max(maxY - minY, 1);
   // Fit may zoom out past the pinch limit so a narrow pane shows the whole graph; the margin scales with the viewport.
   const pad = Math.min(NODE_RADIUS + 60, NODE_RADIUS + Math.min(width, height) * 0.05);
-  const k = Math.max(0.05, Math.min(MAX_ZOOM, (width - pad * 2) / graphW, (height - pad * 2) / graphH));
+  const k = Math.max(0.05, Math.min(maxZoom, (width - pad * 2) / graphW, (height - pad * 2) / graphH));
   const cx = (minX + maxX) / 2;
   const cy = (minY + maxY) / 2;
   return { k, x: width / 2 - k * cx, y: height / 2 - k * cy };
@@ -75,6 +75,7 @@ interface ForceGraphProps {
   focusNodeIds?: string[] | ReadonlySet<string> | null;
   /** Bumped on every focus request so repeating the same nodes re-triggers the zoom. */
   focusNonce?: number;
+  focusMaxZoom?: number;
   onSelectNode?: (node: GraphNode) => void;
   onSelectLink?: (link: GraphLink) => void;
   onClearSelection?: () => void;
@@ -103,6 +104,7 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
       selectedLinkId,
       focusNodeIds,
       focusNonce,
+      focusMaxZoom,
       onSelectNode,
       onSelectLink,
       onClearSelection,
@@ -233,7 +235,7 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
   }, []);
 
   // Glide pan/zoom to fit the given nodes, retargeting each frame since the layout may still be moving.
-  const fitNodes = useCallback((subset: GraphNode[]) => {
+  const fitNodes = useCallback((subset: GraphNode[], maxZoom?: number) => {
     const svg = svgRef.current;
     const behavior = zoomRef.current;
     // Measure live: a just-shown pane has its new box before `size` updates; a hidden pane reports 0×0.
@@ -242,7 +244,7 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
     const width = rect.width;
     const height = rect.height;
 
-    const targetNow = () => fitTransform(subset, width, height);
+    const targetNow = () => fitTransform(subset, width, height, maxZoom);
 
     if (!targetNow()) return;
 
@@ -297,9 +299,9 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
     if (!focusSet) return;
     const subset = data.nodes.filter((n) => focusSet.has(n.id));
     if (subset.length === 0) return;
-    const frame = requestAnimationFrame(() => fitNodes(subset));
+    const frame = requestAnimationFrame(() => fitNodes(subset, focusMaxZoom));
     return () => cancelAnimationFrame(frame);
-  }, [focusNonce, focusSet, data.nodes, fitNodes]);
+  }, [focusNonce, focusSet, data.nodes, fitNodes, focusMaxZoom]);
 
   useImperativeHandle(ref, () => ({ fitView }), [fitView]);
 

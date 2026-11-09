@@ -681,6 +681,11 @@
   "progress": "{approved}/{total} requirements approved",
   "progressAria": "Approval progress",
   "requirementsHeading": "Requirements ({count})",
+  "panes": {
+   "aria": "Review workspace panels",
+   "requirements": "Requirements",
+   "details": "Details"
+  },
   "noRequirements": "This chapter has no requirements to review.",
   "submit": "Submit for review",
   "cancel": "Cancel",
@@ -732,6 +737,7 @@
    "title": "Baseline this SRS?",
    "body": "Version {version} with {total} approved requirements becomes the official baseline. Later edits create a new version that needs a new review.",
    "confirm": "Baseline",
+   "locked": "Baseline v{version}",
    "done": "v{version} is now the baseline",
    "blocked": "Approve every requirement and run a clean verification of this version first"
   },
@@ -746,6 +752,7 @@
    "pick": "Select a requirement to see its evidence.",
    "noThread": "This requirement has no meeting thread.",
    "failed": "Could not load the meeting transcript.",
+   "retry": "Retry",
    "empty": "No statements on this thread.",
    "verified": "Evidence found in the source",
    "unverified": "Evidence not found in the source",

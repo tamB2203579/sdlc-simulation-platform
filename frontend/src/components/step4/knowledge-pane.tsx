@@ -28,6 +28,7 @@ export function KnowledgePane({
   className,
   inert,
   hideLegend,
+  focusMaxZoom,
 }: KnowledgePaneProps) {
   const { t } = useT();
   const { focusNodeIds, focusRequest, nodeToReqs, openRequirement, focusGraph, setActiveRequirementId } =
@@ -70,6 +71,7 @@ export function KnowledgePane({
         emptyHint={t("step4.graph.empty")}
         focusNodeIds={focusNodeIds}
         focusRequest={focusRequest}
+        focusMaxZoom={focusMaxZoom}
         onClearFocus={() => {
           setActiveRequirementId(null);
           focusGraph([]);

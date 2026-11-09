@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowLeft, Bot, Loader2, Save, Sparkles, TriangleAlert, Undo2 } from "lucide-react";
+import { ArrowLeft, Bot, ListChecks, Loader2, PanelRight, Save, Sparkles, TriangleAlert, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { ApiError } from "@/api/client";
@@ -44,6 +44,7 @@ import { mapGraphData } from "@/lib/graph-data";
 import { useT } from "@/lib/i18n";
 import { nextFreeId, requirementBlock } from "@/lib/report/review";
 import type { Project } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 const EMPTY_GRAPH: GraphData = { nodes: [], links: [] };
 
@@ -69,6 +70,7 @@ function Step5WorkspaceBody({ simulationId }: { simulationId: string }) {
   const [reviews, setReviews] = useState<ReviewState | null>(null);
   const [verification, setVerification] = useState<Verification | null>(null);
   const [filters, setFilters] = useState<RequirementFilters>(NO_FILTERS);
+  const [mobilePane, setMobilePane] = useState<"requirements" | "details">("requirements");
   const [selectedReqId, setSelectedReqId] = useState<string | null>(null);
   const [busyReqId, setBusyReqId] = useState<string | null>(null);
   const [checkedIds, setCheckedIds] = useState<Set<string>>(new Set());
@@ -187,6 +189,7 @@ function Step5WorkspaceBody({ simulationId }: { simulationId: string }) {
 
   /** Show a requirement even when the filters would hide it. */
   const reveal = (reqId: string) => {
+    setMobilePane("requirements");
     const row = allRows.find((r) => r.id === reqId);
     if (row && !matchesFilters(row, filters)) setFilters(NO_FILTERS);
     setScrollTarget(reqId);
@@ -383,10 +386,16 @@ function Step5WorkspaceBody({ simulationId }: { simulationId: string }) {
   const staleBaseline =
     reviews?.review_status === "approved" && reviews.approved_version !== null && reviews.approved_version !== version;
   const selectedReview = selectedReqId ? reviewById.get(selectedReqId) : undefined;
+  const selectedRequirement = selectedReqId ? requirementById.get(selectedReqId) : undefined;
+
+  const showDetails = () => {
+    setMobilePane("details");
+    if (selectedReqId) focusGraph(resolveNodeIds(selectedReqId));
+  };
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background">
-      <header className="relative z-40 flex h-16 shrink-0 items-center gap-4 border-b border-border/70 bg-card/85 px-6 backdrop-blur">
+      <header className="relative z-40 flex h-16 shrink-0 items-center gap-3 border-b border-border/70 bg-card/85 px-3 backdrop-blur sm:px-5">
         <div className="flex min-w-0 flex-1 items-center gap-3">
           <Link href="/" className="flex shrink-0 items-center gap-2">
             <Image
@@ -400,34 +409,20 @@ function Step5WorkspaceBody({ simulationId }: { simulationId: string }) {
             <span className="hidden font-heading text-xl font-bold tracking-tight md:inline">{APP_NAME}</span>
           </Link>
           <span className="hidden h-8 w-px bg-border md:block" aria-hidden />
-          <div className="hidden min-w-0 md:block">
+          <div className="hidden min-w-0 sm:block">
             <p className="font-mono text-[10px] font-semibold tracking-widest text-primary">
               {t("step5.phaseLabel")}
             </p>
-            <p className="truncate font-heading text-sm font-semibold leading-tight">{t("step5.title")}</p>
+            <h1 className="truncate font-heading text-sm font-semibold leading-tight">{t("step5.title")}</h1>
           </div>
         </div>
-
-        {reportId && reviews ? (
-          <ReviewTopbarActions
-            reportId={reportId}
-            version={version}
-            reviews={reviews}
-            verification={verification}
-            locked={locked}
-            onReviews={setReviews}
-            onVerification={setVerification}
-            onError={handleError}
-            onOpenFinding={openFinding}
-            onFixAll={fixAllErrors}
-          />
-        ) : null}
 
         <div className="flex shrink-0 items-center gap-2">
           {reportId && reviews ? (
             // The signed-off baseline when there is one (with its sign-off line), else the current draft.
             <ExportArtifactsDropdown
               reportId={reportId}
+              compactOnNarrowScreens
               version={reviews.approved_version ?? undefined}
               historical={reviews.approved_version != null && reviews.approved_version !== version}
               label={
@@ -440,6 +435,7 @@ function Step5WorkspaceBody({ simulationId }: { simulationId: string }) {
           <Badge
             render={<Link href={`/simulation/${simulationId}/report`} />}
             className="h-6 bg-primary/10 px-2.5 text-primary [a]:hover:bg-primary/20"
+            aria-label={t("step5.backToReport")}
           >
             <ArrowLeft aria-hidden />
             <span className="hidden lg:inline">{t("step5.backToReport")}</span>
@@ -461,105 +457,144 @@ function Step5WorkspaceBody({ simulationId }: { simulationId: string }) {
           </Link>
         </div>
       ) : (
-        <main className="flex min-h-0 flex-1 gap-5 p-5">
-          <section className="min-h-0 min-w-0 flex-[3] overflow-y-auto">
-            {dirty ? (
-              <div className="sticky top-0 z-10 mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-primary/30 bg-card/95 px-4 py-2.5 shadow-sm ring-1 ring-primary/10 backdrop-blur">
-                <Sparkles className="size-4 shrink-0 text-primary" aria-hidden />
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium">{t("step5.draft.title")}</p>
-                  <p className="text-xs text-muted-foreground">{t("step5.draft.body")}</p>
+        <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden px-3 pt-4 pb-18 sm:px-5 xl:gap-4 xl:pb-5">
+          {reportId && reviews ? (
+            <ReviewTopbarActions
+              reportId={reportId}
+              version={version}
+              reviews={reviews}
+              verification={verification}
+              locked={locked}
+              onReviews={setReviews}
+              onVerification={setVerification}
+              onError={handleError}
+              onOpenFinding={openFinding}
+              onFixAll={fixAllErrors}
+            />
+          ) : null}
+          <div role="group" aria-label={t("step5.panes.aria")} className="grid shrink-0 grid-cols-2 gap-1 rounded-xl border border-border bg-card p-1 xl:hidden">
+            <Button
+              variant={mobilePane === "requirements" ? "secondary" : "ghost"}
+              aria-pressed={mobilePane === "requirements"}
+              aria-controls="review-requirements"
+              onClick={() => setMobilePane("requirements")}
+            >
+              <ListChecks aria-hidden />
+              {t("step5.panes.requirements")}
+            </Button>
+            <Button
+              variant={mobilePane === "details" ? "secondary" : "ghost"}
+              aria-pressed={mobilePane === "details"}
+              aria-controls="review-details"
+              onClick={showDetails}
+            >
+              <PanelRight aria-hidden />
+              {t("step5.panes.details")}
+            </Button>
+          </div>
+          <div className="grid min-h-0 min-w-0 flex-1 grid-rows-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+            <section id="review-requirements" aria-labelledby="review-requirements-heading" className={cn("min-h-0 min-w-0 overflow-y-auto xl:block", mobilePane !== "requirements" && "hidden")}>
+              {dirty ? (
+                <div className="sticky top-0 z-10 mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-primary/30 bg-card/95 px-4 py-2.5 shadow-sm ring-1 ring-primary/10 backdrop-blur">
+                  <Sparkles className="size-4 shrink-0 text-primary" aria-hidden />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium">{t("step5.draft.title")}</p>
+                    <p className="text-xs text-muted-foreground">{t("step5.draft.body")}</p>
+                  </div>
+                  <Button size="sm" variant="ghost" disabled={savingDraft} onClick={() => report.edit(savedMarkdown)}>
+                    <Undo2 aria-hidden />
+                    {t("step5.draft.discard")}
+                  </Button>
+                  <Button size="sm" disabled={savingDraft} onClick={() => void saveDraft()}>
+                    {savingDraft ? <Loader2 className="animate-spin" aria-hidden /> : <Save aria-hidden />}
+                    {t("step5.draft.save", { version: version + 1 })}
+                  </Button>
                 </div>
-                <Button size="sm" variant="ghost" disabled={savingDraft} onClick={() => report.edit(savedMarkdown)}>
-                  <Undo2 aria-hidden />
-                  {t("step5.draft.discard")}
-                </Button>
-                <Button size="sm" disabled={savingDraft} onClick={() => void saveDraft()}>
-                  {savingDraft ? <Loader2 className="animate-spin" aria-hidden /> : <Save aria-hidden />}
-                  {t("step5.draft.save", { version: version + 1 })}
-                </Button>
-              </div>
-            ) : null}
-            {staleBaseline ? (
-              <p className="mb-4 flex items-center gap-2 rounded-lg border border-amber-400/50 bg-amber-400/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
-                <TriangleAlert className="size-3.5 shrink-0" aria-hidden />
-                {t("step5.staleBaseline", { approved: reviews!.approved_version!, version })}
-              </p>
-            ) : null}
+              ) : null}
+              {staleBaseline ? (
+                <p className="mb-4 flex items-center gap-2 rounded-lg border border-amber-400/50 bg-amber-400/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
+                  <TriangleAlert className="size-3.5 shrink-0" aria-hidden />
+                  {t("step5.staleBaseline", { approved: reviews!.approved_version!, version })}
+                </p>
+              ) : null}
 
-            <h2 className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
-              {t("step5.requirementsHeading", { count: allRows.length })}
-            </h2>
-            {allRows.length ? (
-              <div className="space-y-3 pb-4">
-                {locked ? null : (
-                  <ReviewBulkBar
-                    chapterIds={rows.map((row) => row.id)}
-                    selected={checkedIds}
-                    busy={bulkBusy || dirty}
-                    onSelectionChange={setCheckedIds}
-                    onDecide={decideMany}
+              <div className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-xs">
+                <h2 id="review-requirements-heading" className="flex items-center gap-2 px-4 pt-4 pb-3 font-heading text-base font-bold">
+                  <ListChecks className="size-4 shrink-0 text-primary" aria-hidden />
+                  {t("step5.requirementsHeading", { count: allRows.length })}
+                </h2>
+                {allRows.length ? (
+                  <RequirementsTable
+                    bulkActions={locked ? null : (
+                      <ReviewBulkBar
+                        chapterIds={rows.map((row) => row.id)}
+                        selected={checkedIds}
+                        busy={bulkBusy || dirty}
+                        onSelectionChange={setCheckedIds}
+                        onDecide={decideMany}
+                      />
+                    )}
+                    rows={rows}
+                    total={allRows.length}
+                    priorities={priorities}
+                    filters={filters}
+                    onFiltersChange={setFilters}
+                    selectedId={selectedReqId}
+                    onSelect={(id) => (id ? selectRequirement(id) : setSelectedReqId(null))}
+                    checked={checkedIds}
+                    onCheckedChange={
+                      locked
+                        ? undefined
+                        : (id, on) =>
+                          setCheckedIds((prev) => {
+                            const next = new Set(prev);
+                            if (on) next.add(id);
+                            else next.delete(id);
+                            return next;
+                          })
+                    }
+                    renderDetail={(id) => (
+                      <RequirementReviewCard
+                        requirement={requirementById.get(id)}
+                        review={reviewById.get(id)!}
+                        findings={(verification?.version === version ? verification.findings : []).filter(
+                          (f) => f.req_id === id,
+                        )}
+                        selected
+                        locked={locked}
+                        busy={busyReqId === id || bulkBusy}
+                        onSelect={() => selectRequirement(id)}
+                        onShowDetails={showDetails}
+                        draft={dirty}
+                        onRefine={(request) => refineRequirement(id, request)}
+                        onAsk={() => askAbout(id)}
+                        onDecide={(status, comment) => decide(id, status, comment)}
+                      />
+                    )}
                   />
+                ) : (
+                  <p className="px-4 pb-4 text-sm text-muted-foreground">{t("step5.noRequirements")}</p>
                 )}
-                <RequirementsTable
-                  rows={rows}
-                  total={allRows.length}
-                  priorities={priorities}
-                  filters={filters}
-                  onFiltersChange={setFilters}
-                  selectedId={selectedReqId}
-                  onSelect={(id) => (id ? selectRequirement(id) : setSelectedReqId(null))}
-                  checked={checkedIds}
-                  onCheckedChange={
-                    locked
-                      ? undefined
-                      : (id, on) =>
-                        setCheckedIds((prev) => {
-                          const next = new Set(prev);
-                          if (on) next.add(id);
-                          else next.delete(id);
-                          return next;
-                        })
-                  }
-                  renderDetail={(id) => (
-                    <RequirementReviewCard
-                      requirement={requirementById.get(id)}
-                      review={reviewById.get(id)!}
-                      findings={(verification?.version === version ? verification.findings : []).filter(
-                        (f) => f.req_id === id,
-                      )}
-                      selected
-                      locked={locked}
-                      busy={busyReqId === id || bulkBusy}
-                      onSelect={() => selectRequirement(id)}
-                      draft={dirty}
-                      onRefine={(request) => refineRequirement(id, request)}
-                      onAsk={() => askAbout(id)}
-                      onDecide={(status, comment) => decide(id, status, comment)}
-                    />
-                  )}
-                />
               </div>
-            ) : (
-              <p className="text-xs text-muted-foreground">{t("step5.noRequirements")}</p>
-            )}
-          </section>
+            </section>
 
-          <ReviewSidePanel
-            simulationId={simulationId}
-            requirement={selectedReqId ? requirementById.get(selectedReqId) : undefined}
-            review={selectedReview}
-            reviews={reviews}
-            graph={graph}
-            project={project}
-            graphLoading={graphLoading}
-            locked={locked}
-            busy={busyReqId === selectedReqId}
-            onComment={(text) =>
-              selectedReview ? decide(selectedReview.req_id, selectedReview.status, text) : Promise.resolve(false)
-            }
-            className="hidden min-w-0 flex-[2] xl:flex"
-          />
+            <ReviewSidePanel
+              id="review-details"
+              simulationId={simulationId}
+              requirement={selectedRequirement}
+              review={selectedReview}
+              reviews={reviews}
+              graph={graph}
+              project={project}
+              graphLoading={graphLoading}
+              locked={locked}
+              busy={busyReqId === selectedReqId}
+              onComment={(text) =>
+                selectedReview ? decide(selectedReview.req_id, selectedReview.status, text) : Promise.resolve(false)
+              }
+              className={cn("min-w-0 xl:flex", mobilePane !== "details" && "hidden")}
+            />
+          </div>
         </main>
       )}
 

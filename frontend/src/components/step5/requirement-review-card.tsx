@@ -3,7 +3,7 @@
 /** One requirement under review; requesting a change or rejecting needs a reason, stored as a comment. */
 
 import { useState } from "react";
-import { Check, Loader2, PencilLine, Sparkles, TriangleAlert, Users, X } from "lucide-react";
+import { Check, Loader2, PanelRight, PencilLine, Sparkles, TriangleAlert, Users, X } from "lucide-react";
 
 import type {
   ReportRequirement,
@@ -28,6 +28,7 @@ interface RequirementReviewCardProps {
   locked: boolean;
   busy: boolean;
   onSelect: () => void;
+  onShowDetails: () => void;
   /** Bulk-selection checkbox; hidden when omitted. */
   checked?: boolean;
   onCheckedChange?: (checked: boolean) => void;
@@ -49,6 +50,7 @@ export function RequirementReviewCard({
   locked,
   busy,
   onSelect,
+  onShowDetails,
   checked,
   onCheckedChange,
   draft = false,
@@ -73,14 +75,13 @@ export function RequirementReviewCard({
 
   return (
     <article
-      id={`review-${review.req_id}`}
       onClick={onSelect}
       className={cn(
         "cursor-pointer rounded-xl border bg-card p-4 ring-1 ring-foreground/5 transition-colors",
         selected ? "border-primary/60 ring-primary/20" : "border-border/80 hover:border-border",
       )}
     >
-      <header className="flex items-start gap-3">
+      <header className="flex flex-wrap items-start gap-3">
         {onCheckedChange ? (
           <input
             type="checkbox"
@@ -176,6 +177,10 @@ export function RequirementReviewCard({
             </>
           )}
           <div className="ml-auto flex flex-wrap gap-1.5">
+            <Button size="sm" variant="ghost" onClick={onShowDetails} className="xl:hidden">
+              <PanelRight aria-hidden />
+              {t("step5.panes.details")}
+            </Button>
             {onAsk ? (
               <Button size="sm" variant="ghost" onClick={onAsk} className="text-muted-foreground">
                 <Users aria-hidden />

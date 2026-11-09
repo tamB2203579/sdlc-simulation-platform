@@ -50,6 +50,7 @@ interface GraphPanelProps {
   className?: string;
   focusNodeIds?: string[] | ReadonlySet<string> | null;
   focusRequest?: { nonce: number } | null;
+  focusMaxZoom?: number;
   /** Called when the canvas background is clicked, so owners can lift the focus. */
   onClearFocus?: () => void;
   onOpenRequirement?: (nodeId: string) => void;
@@ -72,6 +73,7 @@ export function GraphPanel({
   className,
   focusNodeIds,
   focusRequest,
+  focusMaxZoom,
   onClearFocus,
   onOpenRequirement,
 }: GraphPanelProps) {
@@ -223,6 +225,7 @@ export function GraphPanel({
           showEdgeLabels={showEdgeLabels}
           focusNodeIds={focusNodeIds}
           focusNonce={focusRequest?.nonce}
+          focusMaxZoom={focusMaxZoom}
           selectedNodeId={
             selectedItem?.kind === "node" ? selectedItem.data.id : null
           }
