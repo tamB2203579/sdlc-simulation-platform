@@ -61,7 +61,7 @@ services:
   mongodb:
     image: mongo:9.0
     container_name: agora_mongodb
-    restart: always
+    restart: unless-stopped
     ports:
       - "27017:27017"
     environment:
@@ -82,7 +82,7 @@ services:
   plantuml:
     image: plantuml/plantuml-server:jetty
     container_name: agora_plantuml
-    restart: always
+    restart: unless-stopped
     ports:
       - "8080:8080"
     environment:
@@ -101,7 +101,7 @@ services:
   drawio:
     image: jgraph/drawio:32.6.1
     container_name: agora_drawio
-    restart: always
+    restart: unless-stopped
     ports:
       - "8081:8080"
     environment:
@@ -119,10 +119,10 @@ services:
     profiles: [deploy]
     image: cloudflare/cloudflared:latest
     container_name: agora_cloudflared
+    restart: unless-stopped
     command: [ "tunnel", "--no-autoupdate", "run" ]
     environment:
       TUNNEL_TOKEN: ${TUNNEL_TOKEN}
-    restart: unless-stopped
     depends_on:
       - frontend
     networks:
