@@ -5,14 +5,16 @@ from unittest.mock import MagicMock
 import pytest
 
 from app.config import Config, _int_env
-from app.utils.llm_client import LLMClient, LLMResponseError, _strip_code_fence
+from app.utils.llm_client import LLMClient, LLMResponseError, _SCHEMA_REJECTED, _strip_code_fence
 from app.utils.logger import get_logger
 
 
 @pytest.fixture
 def llm_client():
     """Fixture providing an initialized LLMClient instance."""
-    return LLMClient()
+    _SCHEMA_REJECTED.clear()
+    yield LLMClient()
+    _SCHEMA_REJECTED.clear()
 
 
 @pytest.mark.parametrize(
@@ -186,6 +188,12 @@ def test_chat_json_falls_back_to_json_mode_when_schema_rejected(llm_client, monk
     fallback_messages = calls[1][0]
     assert fallback_messages[-1]["role"] == "system"
     assert '"status"' in fallback_messages[-1]["content"]
+
+    # The rejection is remembered: later calls, even from a new client, go straight to JSON mode.
+    other_client = LLMClient()
+    monkeypatch.setattr(other_client, "chat", fake_chat)
+    other_client.chat_json(messages=[{"role": "user", "content": "x"}], json_schema=_SCHEMA)
+    assert [fmt["type"] for _, fmt in calls] == ["json_schema", "json_object", "json_object"]
 
 
 def test_live_chat_completion(llm_client):

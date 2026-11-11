@@ -12,6 +12,9 @@ from app.config import Config
 
 logger = logging.getLogger(__name__)
 
+# (base_url, model) pairs whose provider rejected json_schema; skip it for the rest of the process.
+_SCHEMA_REJECTED: set = set()
+
 
 class LLMResponseError(ValueError):
     """Raised when the model response cannot be used."""
@@ -124,24 +127,30 @@ class LLMClient:
                     + json.dumps(json_schema, ensure_ascii=False),
                 },
             ]
-            try:
-                content = self.chat(
-                    schema_messages,
-                    temperature=temperature,
-                    max_tokens=max_tokens,
-                    response_format={
-                        "type": "json_schema",
-                        "json_schema": {
-                            "name": schema_name,
-                            "schema": json_schema,
-                            "strict": True,
+            key = (self.base_url, self.model)
+            content = None
+            if key not in _SCHEMA_REJECTED:
+                try:
+                    content = self.chat(
+                        schema_messages,
+                        temperature=temperature,
+                        max_tokens=max_tokens,
+                        response_format={
+                            "type": "json_schema",
+                            "json_schema": {
+                                "name": schema_name,
+                                "schema": json_schema,
+                                "strict": True,
+                            },
                         },
-                    },
-                )
-            except BadRequestError as error:
-                logger.warning(
-                    "Structured output rejected by provider, using JSON mode: %s", error
-                )
+                    )
+                except BadRequestError as error:
+                    logger.warning(
+                        "Structured output rejected by provider, using JSON mode from now on: %s",
+                        error,
+                    )
+                    _SCHEMA_REJECTED.add(key)
+            if content is None:
                 content = self.chat(
                     schema_messages,
                     temperature=temperature,
