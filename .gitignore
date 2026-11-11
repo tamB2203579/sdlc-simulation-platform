@@ -53,3 +53,6 @@ backend/uploads/
 # Documentations
 *.md
 !README.md
+
+# Bash scripts
+*.sh
