@@ -109,10 +109,6 @@ def detect_language(text: str) -> str:
     return "en"
 
 
-def is_vietnamese(text: str) -> bool:
-    return detect_language(text) == "vi"
-
-
 def detect_document_language(primary: str, samples: Iterable[str] = ()) -> str:
     """Document language: the brief dominates, requirement statements break ties."""
     vi_signal, en_signal = _signals(primary)

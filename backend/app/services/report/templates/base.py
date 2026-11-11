@@ -399,7 +399,7 @@ def open_items_md(ctx: RenderContext) -> str:
         return labels(ctx.lang)["noOpen"]
     rows = [
         f"- **{oi.get('id', '')}** ({oi.get('kind', 'TBD')}): {oi.get('text', '')}"
-        + (f" _(ref {oi['item_id']})_" if oi.get("item_id") else "")
+        + (f" _(ref {oi.get('req_id') or oi['item_id']})_" if oi.get("item_id") else "")
         for oi in ctx.open_items
     ]
     return "\n".join(rows)

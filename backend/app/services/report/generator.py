@@ -11,7 +11,13 @@ from app.models.project_model import ProjectManager
 from app.models.report_model import ReportManager, ReportStatus
 from app.models.simulation_model import SimulationManager
 from app.services.meeting.run_state import RunStore
-from app.services.report.identifiers import assign_srs_ids, build_rtm, carry_over_ids, derive_domain
+from app.services.report.identifiers import (
+    assign_srs_ids,
+    build_rtm,
+    canonical_to_srs,
+    carry_over_ids,
+    derive_domain,
+)
 from app.services.report.requirements_sync import current_requirements
 from app.services.report.templates import RenderContext, get_template
 from app.services.requirements import RequirementNormalizer, RequirementSet
@@ -145,7 +151,8 @@ def generate_and_save_report(
         requirements = assign_srs_ids(req_set)
         issued = carry_over_ids(requirements, *_previous_ids(report_id, state.version))
         rtm = build_rtm(requirements)
-        open_items = [oi.to_dict() for oi in req_set.open_items]
+        srs_of = canonical_to_srs(requirements)
+        open_items = [{**oi.to_dict(), "req_id": srs_of.get(oi.item_id)} for oi in req_set.open_items]
 
         template = get_template(state.standard)
         lang = detect_document_language(req_set.project.summary, [str(r.get("statement") or "") for r in requirements])

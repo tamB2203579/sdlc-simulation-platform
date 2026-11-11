@@ -10,7 +10,7 @@ from flask import Blueprint, jsonify, request
 from app.config import Config
 from app.models.project_model import ProjectManager
 from app.models.simulation_model import SimulationManager
-from app.services.graph_search import hybrid_search, insight_forge, panorama_search
+from app.services.graph_search import add_neighbors, hybrid_search, insight_forge, panorama_search
 from app.services.meeting.run_state import RunStore
 from app.services.meeting.srs import SRS_ACTION_VALUES
 from app.services.meeting.transcript import Utterance, lookup_utterances
@@ -192,6 +192,8 @@ def quick_search():
         graph_id: required unless simulation_id or project_id is given
         query: required natural-language search string
         limit: optional 1-50 edges, defaults to 10
+        include_neighbors: optional boolean, defaults to false; adds the edges one hop
+            around the matched entities and edge endpoints
     """
     data = _json_body()
     if data is None:
@@ -200,6 +202,7 @@ def quick_search():
     try:
         graph_id, query = _graph_request(data)
         limit = _bounded_int(data, "limit", DEFAULT_QUICK_LIMIT, MAX_EDGE_LIMIT)
+        include_neighbors = _boolean(data, "include_neighbors", False)
     except ValueError as error:
         return _failure(str(error), 400)
     except LookupError as error:
@@ -209,8 +212,9 @@ def quick_search():
         return _failure("ZEP_API_KEY is not configured", 500)
 
     try:
+        client = get_zep_client(Config.ZEP_API_KEY)
         result = hybrid_search(
-            get_zep_client(Config.ZEP_API_KEY),
+            client,
             graph_id,
             query,
             limit,
@@ -219,6 +223,7 @@ def quick_search():
             parallel=True,
             operation="agent quick search",
         )
+        neighbors = add_neighbors(client, result, operation="agent graph neighborhood") if include_neighbors else None
     except Exception as error:
         return _graph_failure(error, graph_id, "Quick search")
 
@@ -230,6 +235,7 @@ def quick_search():
             "facts": result.facts,
             "entities": result.entities,
             "edges": result.edges,
+            "neighbors": neighbors,
             "constraints": _constraints(result.entities, result.edges),
         },
     })

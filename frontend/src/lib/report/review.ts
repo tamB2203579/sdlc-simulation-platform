@@ -1,4 +1,4 @@
-/** Pure helpers for review & sign-off: a chapter's requirements and its rolled-up status. */
+/** Pure helpers for review & sign-off. */
 
 import type { ReportRequirement, RequirementReviewStatus } from "@/api/report";
 
@@ -8,23 +8,8 @@ export const REQ_ID_SOURCE = String.raw`\b(?:SRS-[A-Z0-9]+|NFR|FR|IF|DR|CON)-\d{
 /** Requirement ids as written in the SRS, bracketed: `[FR-001]`. */
 export const REQ_ID_PATTERN = new RegExp(String.raw`\[(${REQ_ID_SOURCE})\]`, "g");
 
-/** Distinct requirement ids in a piece of markdown, in reading order. */
-export function reqIdsIn(markdown: string): string[] {
-  const ids = Array.from(markdown.matchAll(new RegExp(REQ_ID_PATTERN.source, "g")), (m) => m[1]);
-  return Array.from(new Set(ids));
-}
-
-/** Chapter status shown in the outline; `null` for chapters with no requirements. */
+/** Chapter status shown in the outline. */
 export type SectionReviewStatus = RequirementReviewStatus | "in_review";
-
-export function sectionStatus(statuses: RequirementReviewStatus[]): SectionReviewStatus | null {
-  if (statuses.length === 0) return null;
-  if (statuses.includes("rejected")) return "rejected";
-  if (statuses.includes("needs_change")) return "needs_change";
-  if (statuses.every((s) => s === "approved")) return "approved";
-  if (statuses.some((s) => s === "approved")) return "in_review";
-  return "pending";
-}
 
 /** The meeting post id behind a requirement thread id such as `T-12`. */
 export function postIdOf(threadId: string | undefined): number | null {

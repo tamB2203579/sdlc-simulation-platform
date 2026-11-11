@@ -265,6 +265,26 @@ def expand_neighbors(
     return NeighborhoodResult(edges=edges, seed_uuids=seeds, truncated=truncated)
 
 
+def add_neighbors(zep_client: Any, result: GraphSearchResult, *, operation: str = "graph neighborhood") -> Dict[str, Any]:
+    """Append the edges one hop around the result's entities and edge endpoints; returns what was added."""
+    seeds = [entity["uuid"] for entity in result.entities]
+    for edge in result.edges:
+        seeds.extend((edge["source_node_uuid"], edge["target_node_uuid"]))
+    expansion = expand_neighbors(zep_client, seeds, parallel=True, operation=operation)
+    keys = {edge["uuid"] or edge["fact"] for edge in result.edges}
+    added = 0
+    for edge in expansion.edges:
+        key = edge["uuid"] or edge["fact"]
+        if key in keys or (edge["fact"] and edge["fact"] in result.facts):
+            continue
+        keys.add(key)
+        result.edges.append(edge)
+        if edge["fact"]:
+            result.facts.append(edge["fact"])
+        added += 1
+    return {"seed_nodes": len(expansion.seed_uuids), "edges_added": added, "truncated": expansion.truncated}
+
+
 def _clean_queries(raw: Any, original: str) -> List[str]:
     """Usable sub-queries: whitespace-collapsed, deduplicated against each other and the original."""
     if not isinstance(raw, list):

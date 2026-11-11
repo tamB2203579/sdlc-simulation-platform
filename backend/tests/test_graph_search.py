@@ -14,6 +14,7 @@ from app.services.graph_search import (
     MAX_NEIGHBOR_EDGES,
     MAX_NEIGHBOR_SEEDS,
     SEARCH_RERANKERS,
+    add_neighbors,
     expand_neighbors,
     hybrid_search,
     insight_forge,
@@ -402,6 +403,22 @@ def test_expand_neighbors_propagates_node_errors(zep):
         expand_neighbors(zep, ["node-a"])
 
     assert zep.graph.node.calls == ["node-a"]
+
+
+def test_add_neighbors_appends_only_new_edges_around_the_result(zep):
+    zep.graph.responder = _basic_responder
+    result = hybrid_search(zep, "graph", "refund", 5, 5)
+    zep.graph.node.by_node = {
+        "node-1": [_edge("edge-1", "Refund policy constrains the refund flow"), _edge("e2", "Refund needs a receipt")],
+        "source-node": [_edge("e3", "Refund needs a receipt")],
+    }
+
+    meta = add_neighbors(zep, result)
+
+    assert [edge["uuid"] for edge in result.edges] == ["edge-1", "e2"]
+    assert result.facts[-1] == "Refund needs a receipt"
+    assert result.edges[-1]["seed_uuid"] == "node-1"
+    assert meta == {"seed_nodes": 3, "edges_added": 1, "truncated": False}
 
 
 # ---- insight_search ----

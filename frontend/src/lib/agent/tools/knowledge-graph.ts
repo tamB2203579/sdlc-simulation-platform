@@ -52,6 +52,7 @@ interface QuickSearchResponse {
   query: string;
   entities: RawEntity[];
   edges: RawEdge[];
+  neighbors: { seed_nodes: number; edges_added: number; truncated: boolean } | null;
   constraints: Constraints;
 }
 
@@ -168,12 +169,16 @@ export function quickSearchTool(context: AgentContext) {
     inputSchema: z.object({
       query: querySchema,
       limit: boundedInt(1, 50, 10).describe("How many relations to return (default 10)."),
+      include_neighbors: booleanFlag(false).describe(
+        "Also return relations one hop around the matched entities; use when asking how something " +
+          "connects to other rules or entities.",
+      ),
     }),
-    execute: async ({ query, limit }) => {
+    execute: async ({ query, limit, include_neighbors }) => {
       try {
         const data = await callBackend<QuickSearchResponse>("/api/agent/tools/quick_search", {
           method: "POST",
-          json: { ...graphTarget(context), query, limit },
+          json: { ...graphTarget(context), query, limit, include_neighbors },
           timeoutMs: GRAPH_TIMEOUT_MS,
         });
 

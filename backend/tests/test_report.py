@@ -40,7 +40,7 @@ def _req_set() -> RequirementSet:
                       statement="respond within 2 seconds", priority="should", verification_method="test",
                       source_rowids=[20]),
     ]
-    rs.open_items = [OpenItem(id="OI-1", kind="TBD", text="payment gateway not decided")]
+    rs.open_items = [OpenItem(id="OI-1", kind="TBD", text="payment gateway not decided", item_id="REQ-1.1")]
     return rs
 
 
@@ -589,6 +589,7 @@ def test_generate_and_save_report_streams_document(report_dirs, monkeypatch):
     assert content["domain"] == "COURTB"
     assert [r["req_id"] for r in content["requirements"]] == ["FR-001", "NFR-001"]
     assert len(content["rtm"]) == 2 and content["sections"][0]["level"] == 1
+    assert "_(ref FR-001)_" in content["markdown_content"]  # open items cite the SRS id, not REQ-1.1
     assert ReportManager.get_state(state.report_id).status is ReportStatus.COMPLETED
 
 
