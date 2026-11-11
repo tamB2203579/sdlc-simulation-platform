@@ -295,7 +295,7 @@ export function Step3Workspace({
           } catch (startErr) {
             const startMsg = startErr instanceof Error ? startErr.message : String(startErr);
             setStats((prev) => ({ ...prev, is_running: false, is_starting: false }));
-            toast.error(t("step3.toast.startFailed", { message: startMsg }));
+            toast.error(t("step3.toast.startFailed"));
             appendLog("warn", "Start simulation failed: " + startMsg);
           }
         } else if (simState.status === "completed") {
@@ -361,9 +361,8 @@ export function Step3Workspace({
             } else if (run.status === "stopped") {
               appendLog("warn", "Meeting stopped.");
             } else if (run.status === "failed") {
-              const reason = (run.error || "unknown error").slice(0, 300);
-              toast.error(t("step3.toast.meetingFailed", { reason: reason.slice(0, 160) }));
-              appendLog("warn", "Meeting failed: " + reason);
+              toast.error(t("step3.toast.meetingFailed"));
+              appendLog("warn", "Meeting failed: " + (run.error || "unknown error"));
             }
           }
           finished = run.status === "completed" || run.status === "stopped" || run.status === "failed";
@@ -493,11 +492,12 @@ export function Step3Workspace({
       setPollRun((run) => run + 1);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      toast.error(t("step3.toast.startFailed", { message }));
+      toast.error(t("step3.toast.startFailed"));
+      appendLog("warn", "Start simulation failed: " + message);
     } finally {
       setIsActionLoading(false);
     }
-  }, [simId, t]);
+  }, [appendLog, simId, t]);
 
   // Leaving this workspace closes the environment a finished meeting kept open
   const closeOpenEnv = useCallback(async () => {

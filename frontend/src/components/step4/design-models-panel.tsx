@@ -137,14 +137,16 @@ export function DesignModelsPanel({ reportId, className }: DesignModelsPanelProp
             return;
           }
           if (task.status === "failed") {
-            setError(task.error || t("step4.diagrams.genFailed"));
+            if (task.error) console.error("Diagram generation failed", task.error);
+            setError(t("step4.diagrams.genFailed"));
             return;
           }
           await sleep(1200);
         }
         if (mountedRef.current) setError(t("step4.diagrams.genStillRunning"));
       } catch (err) {
-        if (mountedRef.current) setError(err instanceof Error ? err.message : t("step4.diagrams.genFailed"));
+        console.error("Diagram generation failed", err);
+        if (mountedRef.current) setError(t("step4.diagrams.genFailed"));
       } finally {
         if (mountedRef.current) setBusyType(null);
       }
@@ -161,7 +163,8 @@ export function DesignModelsPanel({ reportId, className }: DesignModelsPanelProp
         await deleteDiagram(reportId, diagram.diagram_id);
         if (mountedRef.current) await load();
       } catch (err) {
-        if (mountedRef.current) setError(err instanceof Error ? err.message : t("step4.diagrams.deleteFailed"));
+        console.error("Diagram delete failed", err);
+        if (mountedRef.current) setError(t("step4.diagrams.deleteFailed"));
       } finally {
         if (mountedRef.current) setDeleting(false);
       }

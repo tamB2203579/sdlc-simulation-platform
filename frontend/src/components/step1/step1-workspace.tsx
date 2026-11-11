@@ -138,10 +138,11 @@ export function Step1Workspace({
   const failBuild = useCallback(
     (message: string) => {
       setBuildState("error");
-      setBuildMessage(message);
+      // Raw errors go to the system dashboard only; the panel shows a generic message.
+      setBuildMessage(t("workspace.log.buildFailed"));
       appendLog("warn", message);
     },
-    [appendLog],
+    [appendLog, t],
   );
 
   const loadGraph = useCallback(
@@ -354,7 +355,7 @@ export function Step1Workspace({
         setIsGeneratingOntology(false);
         const msg = errorMessage(error, t("workspace.log.ontologyFailed"));
         appendLog("warn", msg);
-        toast.error(msg);
+        toast.error(t("workspace.log.ontologyFailed"));
       }
     };
 
@@ -454,9 +455,8 @@ export function Step1Workspace({
       const sim = await openSimulation(id, project?.graph_id ?? null);
       router.push(`/simulation/${sim.simulation_id}`);
     } catch (error) {
-      const msg = errorMessage(error, t("workspace.toast.proceedFailed"));
-      toast.error(msg);
-      appendLog("warn", msg);
+      toast.error(t("workspace.toast.proceedFailed"));
+      appendLog("warn", errorMessage(error, t("workspace.toast.proceedFailed")));
       setProceeding(false);
     }
   }

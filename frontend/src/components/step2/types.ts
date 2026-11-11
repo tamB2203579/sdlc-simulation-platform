@@ -33,7 +33,6 @@ export interface SetupPanelProps {
   profiles: AgentProfile[];
   draft: Draft | null;
   setDraft: Dispatch<SetStateAction<Draft | null>>;
-  errorText: string | null;
   saving: boolean;
   /** Effective round count (`draft.recommendedRounds` or the config estimate). */
   rounds: number;

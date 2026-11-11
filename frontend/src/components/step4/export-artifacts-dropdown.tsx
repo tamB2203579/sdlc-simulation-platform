@@ -54,7 +54,8 @@ export function ExportArtifactsDropdown({ reportId, version, historical, label, 
         return false;
       }
     } catch (err) {
-      toast.error(t("step4.export.prepareFailed"), { description: err instanceof Error ? err.message : undefined });
+      console.error("Diagram export failed", err);
+      toast.error(t("step4.export.prepareFailed"));
       return fmt !== "drawio";
     } finally {
       setPreparing(false);

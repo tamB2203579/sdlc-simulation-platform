@@ -93,7 +93,8 @@ export function ReviewTopbarActions({
             }
             setVerifying(false);
           } else if (task.status === "failed") {
-            toast.error(task.error || t("step5.verify.failed"));
+            if (task.error) console.error("Verification failed", task.error);
+            toast.error(t("step5.verify.failed"));
             setVerifying(false);
           } else {
             pollRef.current = setTimeout(poll, POLL_MS);

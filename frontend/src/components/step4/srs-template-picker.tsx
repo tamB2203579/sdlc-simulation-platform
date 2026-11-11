@@ -31,7 +31,7 @@ export function SrsTemplatePicker({
   const errorText =
     error === "meeting-not-finished"
       ? t("step4.report.setup.meetingNotFinished")
-      : error;
+      : error && t("step4.report.setup.startFailed");
 
   return (
     <div className="flex h-full items-center justify-center overflow-y-auto p-4">

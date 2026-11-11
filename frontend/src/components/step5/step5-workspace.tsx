@@ -225,7 +225,8 @@ function Step5WorkspaceBody({ simulationId }: { simulationId: string }) {
         reload();
         return;
       }
-      toast.error(error instanceof Error ? error.message : t("step5.actionFailed"));
+      console.error("Review action failed", error);
+      toast.error(t("step5.actionFailed"));
     },
     [reload, t],
   );

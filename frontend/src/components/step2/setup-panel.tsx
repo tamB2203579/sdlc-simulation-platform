@@ -55,7 +55,6 @@ export function SetupPanel({
   profiles,
   draft,
   setDraft,
-  errorText,
   saving,
   rounds,
   recommended,
@@ -102,7 +101,7 @@ export function SetupPanel({
 
         {phase === "failed" && (
           <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
-            {errorText || t("step2.toast.prepareFailed")}
+            {t("step2.toast.prepareFailed")}
           </div>
         )}
 

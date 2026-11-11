@@ -290,9 +290,9 @@
   "subtitle": "Theo dõi các bên liên quan tranh luận, phản biện giả định và đúc kết đặc tả yêu cầu phần mềm trong môi trường OASIS.",
   "eyebrow": "Mô phỏng Cuộc họp SDLC",
   "toast": {
-   "startFailed": "Không thể khởi động phiên họp: {message}",
+   "startFailed": "Không thể khởi động phiên họp. Xem chi tiết ở System Dashboard.",
    "backendUnreachable": "Không thể kết nối backend ({url}). Vui lòng đảm bảo backend Flask đang chạy.",
-   "meetingFailed": "Phiên họp thất bại: {reason}"
+   "meetingFailed": "Phiên họp thất bại. Xem chi tiết ở System Dashboard."
   },
   "status": {
    "running": "ĐANG DIỄN RA",
@@ -473,7 +473,8 @@
     "loadError": "Không tải được báo cáo.",
     "retry": "Thử lại",
     "cancel": "Huỷ",
-    "discardUnsaved": "Editor đang có thay đổi chưa lưu. Vẫn tạo lại? Các phiên bản đã lưu của báo cáo hiện tại vẫn được giữ."
+    "discardUnsaved": "Editor đang có thay đổi chưa lưu. Vẫn tạo lại? Các phiên bản đã lưu của báo cáo hiện tại vẫn được giữ.",
+    "startFailed": "Không thể bắt đầu tổng hợp SRS."
    },
    "outline": {
     "title": "Mục lục",
@@ -545,7 +546,8 @@
    "collapseGraph": "Ẩn đồ thị tri thức",
    "expandGraph": "Hiện đồ thị tri thức",
    "collapseReport": "Ẩn trình soạn SRS",
-   "expandReport": "Hiện trình soạn SRS"
+   "expandReport": "Hiện trình soạn SRS",
+   "failedDetail": "Tạo tài liệu thất bại. Hãy thử lại hoặc xem log máy chủ để biết chi tiết."
   },
   "diagrams": {
    "noReport": "Hãy sinh SRS trước để tạo sơ đồ.",

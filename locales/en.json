@@ -290,9 +290,9 @@
   "subtitle": "Watch stakeholders debate, challenge assumptions, and synthesize software requirements in the OASIS environment.",
   "eyebrow": "SDLC Meeting Simulation",
   "toast": {
-   "startFailed": "Could not start the meeting: {message}",
+   "startFailed": "Could not start the meeting. Details are in the system dashboard.",
    "backendUnreachable": "Could not reach the backend ({url}). Make sure the Flask backend is running.",
-   "meetingFailed": "The meeting failed: {reason}"
+   "meetingFailed": "The meeting failed. Details are in the system dashboard."
   },
   "status": {
    "running": "RUNNING",
@@ -473,7 +473,8 @@
     "loadError": "The report could not be loaded.",
     "retry": "Retry",
     "cancel": "Cancel",
-    "discardUnsaved": "You have unsaved changes in the editor. Regenerate anyway? Saved versions of the current report are kept."
+    "discardUnsaved": "You have unsaved changes in the editor. Regenerate anyway? Saved versions of the current report are kept.",
+    "startFailed": "The synthesis could not be started."
    },
    "outline": {
     "title": "Outline",
@@ -545,7 +546,8 @@
    "collapseGraph": "Hide the knowledge graph",
    "expandGraph": "Show the knowledge graph",
    "collapseReport": "Hide the SRS editor",
-   "expandReport": "Show the SRS editor"
+   "expandReport": "Show the SRS editor",
+   "failedDetail": "Generation failed. Try again, or check the server logs for details."
   },
   "diagrams": {
    "noReport": "Generate the SRS first to create diagrams.",

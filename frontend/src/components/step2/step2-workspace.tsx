@@ -60,7 +60,6 @@ export function Step2Workspace({
   const [config, setConfig] = useState<SimulationConfig | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
-  const [errorText, setErrorText] = useState<string | null>(null);
   const [logs, setLogs] = useState<LogLine[]>([]);
   // Graph (left panel) state.
   const [project, setProject] = useState<Project | null>(null);
@@ -153,6 +152,7 @@ export function Step2Workspace({
       ]);
       if (!mountedRef.current) return;
       let status: SimulationStatus | null = null;
+      let failure: string | null = null;
       if (pr.status === "fulfilled") {
         setProfiles(pr.value.profiles);
         setStage(pr.value.generation_stage);
@@ -171,11 +171,12 @@ export function Step2Workspace({
       if (cr.status === "fulfilled") {
         if (cr.value.config) setConfig(cr.value.config);
         status = cr.value.status;
-        if (cr.value.error) setErrorText(cr.value.error);
+        failure = cr.value.error || null;
       }
       if (status === "failed") {
         setPhase("failed");
         appendLog("warn", t("step2.log.failed"));
+        if (failure) appendLog("warn", failure);
         return;
       }
       if (status && statusToPhase(status) === "ready") {
@@ -200,9 +201,7 @@ export function Step2Workspace({
         appendLog("info", t("step2.log.created", { id: sim.simulation_id }));
         if (sim.status === "failed") {
           setPhase("failed");
-          const msg = sim.error || t("step2.toast.prepareFailed");
-          setErrorText(msg);
-          appendLog("warn", msg);
+          appendLog("warn", sim.error || t("step2.toast.prepareFailed"));
           return;
         }
         // Reopening an already-prepared session resumes at the review stage.
@@ -217,10 +216,9 @@ export function Step2Workspace({
       } catch (error) {
         if (!mountedRef.current) return;
         setPhase("failed");
-        const msg = errorMessage(error, t("step2.toast.prepareFailed"));
-        setErrorText(msg);
-        appendLog("warn", msg);
-        toast.error(msg);
+        // Raw provider errors go to the system dashboard only; the UI shows a generic message.
+        appendLog("warn", errorMessage(error, t("step2.toast.prepareFailed")));
+        toast.error(t("step2.toast.prepareFailed"));
       }
     })();
   }, [appendLog, poll, simId, t]);
@@ -263,9 +261,8 @@ export function Step2Workspace({
       // The meeting workspace starts the simulation when it mounts.
       router.push(`/simulation/${simId}/start`);
     } catch (error) {
-      const msg = errorMessage(error, t("step2.toast.startFailed"));
-      toast.error(msg);
-      appendLog("warn", msg);
+      toast.error(t("step2.toast.startFailed"));
+      appendLog("warn", errorMessage(error, t("step2.toast.startFailed")));
     } finally {
       setSaving(false);
     }
@@ -288,7 +285,6 @@ export function Step2Workspace({
           profiles={profiles}
           draft={draft}
           setDraft={setDraft}
-          errorText={errorText}
           saving={saving}
           rounds={rounds}
           recommended={recommended}

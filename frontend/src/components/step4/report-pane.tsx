@@ -209,7 +209,7 @@ export function ReportPane({ className, inert }: ReportPaneProps) {
                 {t("step4.report.status.failed")}
               </p>
               <p className="max-w-xs text-xs leading-relaxed text-muted-foreground">
-                {report.error ?? t("step4.report.setup.loadError")}
+                {t("step4.report.failedDetail")}
               </p>
             </div>
             <div className="flex items-center gap-2">

@@ -327,6 +327,7 @@ export function useSrsReport(simulationId: string): UseSrsReport {
         void refreshReports();
         return true;
       } catch (err) {
+        console.error("SRS synthesis start failed", err);
         // 409 also means "already compiling"; only the unfinished-meeting case has its own message.
         setStartError(
           err instanceof ApiError && err.status === 409 && /meeting/i.test(err.message)
