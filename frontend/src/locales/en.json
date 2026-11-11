@@ -841,16 +841,5 @@
    "baseline": "Export baseline v{version}",
    "draft": "Export draft"
   }
- },
- "runMode": {
-  "label": "Run mode",
-  "auto": "Auto",
-  "step": "Step by step",
-  "hybrid": "Hybrid",
-  "hint": {
-   "auto": "Runs Step 1→4 without stopping, then waits at review.",
-   "step": "Stops after every step for you to review and continue.",
-   "hybrid": "Stops only at the ontology and the final SRS."
-  }
  }
 }

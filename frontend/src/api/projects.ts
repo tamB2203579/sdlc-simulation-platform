@@ -39,30 +39,3 @@ export async function deleteProject(projectId: string): Promise<void> {
     method: "DELETE",
   });
 }
-
-export type RunMode = "auto" | "step" | "hybrid";
-
-export interface RunModeStep {
-  step: string;
-  requires_approval: boolean;
-}
-
-export interface RunModeState {
-  project_id: string;
-  run_mode: RunMode;
-  steps: RunModeStep[];
-  log: { step: string; action: string; note: string | null; at: string }[];
-}
-
-/** The project's pipeline run mode and per-step approval gates. */
-export function getRunMode(projectId: string): Promise<RunModeState> {
-  return apiData<RunModeState>(`/api/graph/project/${projectId}/run-mode`);
-}
-
-/** Change the project's run mode (auto | step | hybrid). */
-export function setRunMode(projectId: string, mode: RunMode): Promise<RunModeState> {
-  return apiData<RunModeState>(`/api/graph/project/${projectId}/run-mode`, {
-    method: "PUT",
-    json: { run_mode: mode },
-  });
-}

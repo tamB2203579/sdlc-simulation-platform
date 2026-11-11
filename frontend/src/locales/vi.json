@@ -841,16 +841,5 @@
    "baseline": "Xuất baseline v{version}",
    "draft": "Xuất bản nháp"
   }
- },
- "runMode": {
-  "label": "Chế độ chạy",
-  "auto": "Tự động",
-  "step": "Từng bước",
-  "hybrid": "Kết hợp",
-  "hint": {
-   "auto": "Chạy Step 1→4 không dừng, rồi dừng ở bước duyệt.",
-   "step": "Dừng sau mỗi bước để bạn xem lại và tiếp tục.",
-   "hybrid": "Chỉ dừng ở duyệt ontology và SRS cuối."
-  }
  }
 }
