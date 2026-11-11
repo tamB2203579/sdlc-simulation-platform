@@ -1,6 +1,6 @@
 "use client";
 
-/** EN/VI i18n from repo-root `locales/`; the saved choice loads after mount to avoid hydration mismatch. */
+/** EN/VI i18n from `src/locales/`; the saved choice loads after mount to avoid hydration mismatch. */
 
 import {
   createContext,
@@ -11,8 +11,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import en from "@locales/en.json";
-import vi from "@locales/vi.json";
+import en from "@/locales/en.json";
+import vi from "@/locales/vi.json";
 
 export type Lang = "en" | "vi";
 export const LANGS: Lang[] = ["en", "vi"];

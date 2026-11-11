@@ -33,10 +33,6 @@ const nextConfig: NextConfig = {
   },
   // The MongoDB driver opens raw sockets and ships native bits; load it from node_modules at runtime.
   serverExternalPackages: ["mongodb"],
-  // Pin the Turbopack root to the repo root so imports from the shared `locales/` folder work.
-  turbopack: {
-    root: path.resolve(__dirname, ".."),
-  },
 };
 
 export default nextConfig;
