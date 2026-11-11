@@ -1,0 +1,135 @@
+name: agora
+
+services:
+  frontend:
+    image: agora_frontend:1.0.0
+    container_name: agora_frontend
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      BACKEND_INTERNAL_URL: http://backend:5000
+      LLM_API_KEY: ${LLM_API_KEY:?LLM_API_KEY is required}
+      LLM_BASE_URL: ${COMPOSE_LLM_BASE_URL:?COMPOSE_LLM_BASE_URL is required}
+      LLM_MODEL_NAME: ${LLM_MODEL_NAME:?LLM_MODEL_NAME is required}
+      MONGODB_URI: mongodb://${MONGO_ROOT_USERNAME}:${MONGO_ROOT_PASSWORD}@mongodb:27017/${MONGODB_DB}?authSource=admin
+      MONGODB_DB: ${MONGODB_DB:?MONGODB_DB is required}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      backend:
+        condition: service_healthy
+      mongodb:
+        condition: service_healthy
+    networks:
+      - agora_network
+
+  backend:
+    image: agora_backend:1.0.0
+    container_name: agora_backend
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    init: true
+    expose:
+      - "5000"
+    environment:
+      FRONTEND_ORIGINS: ${FRONTEND_ORIGINS:?FRONTEND_ORIGINS is required}
+      LLM_API_KEY: ${LLM_API_KEY:?LLM_API_KEY is required}
+      LLM_BASE_URL: ${COMPOSE_LLM_BASE_URL:?COMPOSE_LLM_BASE_URL is required}
+      LLM_MODEL_NAME: ${LLM_MODEL_NAME:?LLM_MODEL_NAME is required}
+      LLM_EMBEDDING_MODEL: ${LLM_EMBEDDING_MODEL:?LLM_EMBEDDING_MODEL is required}
+      ZEP_API_KEY: ${ZEP_API_KEY}
+      PLANTUML_URL: http://plantuml:8080
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./backend/uploads:/app/backend/uploads
+    healthcheck:
+      test: [ "CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:5000/api/health', timeout=3).close()" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    depends_on:
+      plantuml:
+        condition: service_healthy
+    networks:
+      - agora_network
+
+  mongodb:
+    image: mongo:9.0
+    container_name: agora_mongodb
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:?MONGO_ROOT_USERNAME is required}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?MONGO_ROOT_PASSWORD is required}
+    volumes:
+      - mongodb_data:/data/db
+      - mongodb_config:/data/configdb
+    healthcheck:
+      test: [ "CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - agora_network
+
+  plantuml:
+    image: plantuml/plantuml-server:jetty
+    container_name: agora_plantuml
+    restart: unless-stopped
+    environment:
+      PLANTUML_SECURITY_PROFILE: SANDBOX
+    volumes:
+      - plantuml_temp:/tmp/jetty
+    healthcheck:
+      test: [ "CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8080/" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - agora_network
+
+  drawio:
+    image: jgraph/drawio:32.6.1
+    container_name: agora_drawio
+    restart: unless-stopped
+    environment:
+      DRAWIO_SERVER_URL: /drawio/
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8080/drawio/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - agora_network
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: agora_cloudflared
+    restart: unless-stopped
+    command: [ "tunnel", "--no-autoupdate", "run" ]
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?TUNNEL_TOKEN is required}
+    depends_on:
+      - frontend
+    networks:
+      - agora_network
+
+networks:
+  agora_network:
+    name: agora_network
+    driver: bridge
+
+volumes:
+  mongodb_data:
+  mongodb_config:
+  plantuml_temp:

@@ -115,19 +115,6 @@ services:
     networks:
       - agora_network
 
-  cloudflared:
-    profiles: [deploy]
-    image: cloudflare/cloudflared:latest
-    container_name: agora_cloudflared
-    restart: unless-stopped
-    command: [ "tunnel", "--no-autoupdate", "run" ]
-    environment:
-      TUNNEL_TOKEN: ${TUNNEL_TOKEN}
-    depends_on:
-      - frontend
-    networks:
-      - agora_network
-
 networks:
   agora_network:
     name: agora_network
