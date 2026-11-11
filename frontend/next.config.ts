@@ -12,11 +12,14 @@ const flask = process.env.BACKEND_INTERNAL_URL?.trim().replace(/\/$/, "") ||
 const plantuml = dockerBuild ? "http://plantuml:8080" : "http://localhost:8080";
 const drawio = dockerBuild ? "http://drawio:8080/drawio" : "http://localhost:8081/drawio";
 
+const projectRoot = dockerBuild ? path.resolve(__dirname, "..") : __dirname;
+
 const nextConfig: NextConfig = {
   ...(dockerBuild && {
     output: "standalone",
-    outputFileTracingRoot: path.resolve(__dirname, ".."),
+    outputFileTracingRoot: projectRoot,
   }),
+  turbopack: { root: projectRoot },
   // Draw.io resolves relative assets from the directory URL.
   skipTrailingSlashRedirect: true,
   experimental: {
