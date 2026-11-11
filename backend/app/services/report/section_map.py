@@ -57,7 +57,7 @@ _CATEGORY_TO_NASA: Dict[str, str] = {
     "resources": "resources",
     "adaptation": "adaptation",
     "personnel": "personnel",
-    # Forward-compatible with categories the requirements model may gain (S4-01 coordination).
+    # Forward-compatible with categories the requirements model may gain.
     "training": "training",
     "logistics": "logistics",
     "packaging": "packaging",

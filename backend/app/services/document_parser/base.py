@@ -17,7 +17,7 @@ class ParsedDocument:
 
 
 class BaseReader(ABC):
-    """Interface every format reader implements; a new format registers a reader in the factory (NFR-17)."""
+    """Interface every format reader implements; a new format registers a reader in the factory."""
 
     @abstractmethod
     def read(self, path: str) -> ParsedDocument:

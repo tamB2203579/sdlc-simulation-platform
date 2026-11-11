@@ -319,7 +319,6 @@ export function Step1Workspace({
         });
         if (!mountedRef.current) return;
 
-        // Clean up temporary RAM store and update state with real project_id
         clearPendingUpload();
         setCurrentId(newProject.project_id);
         applyProject(newProject);

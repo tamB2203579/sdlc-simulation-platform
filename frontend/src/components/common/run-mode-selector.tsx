@@ -1,6 +1,6 @@
 "use client";
 
-/** Pipeline run-mode selector (S4-09): auto, step or hybrid, stored as the project's `run_mode`. */
+/** Pipeline run-mode selector: auto, step or hybrid, stored as the project's `run_mode`. */
 
 import { useEffect, useState } from "react";
 

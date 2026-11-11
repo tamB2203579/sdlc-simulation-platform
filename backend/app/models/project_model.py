@@ -74,7 +74,7 @@ class Project:
     chunk_size: int = Config.DEFAULT_CHUNK_SIZE
     chunk_overlap: int = Config.DEFAULT_CHUNK_OVERLAP
 
-    # Pipeline run mode (S4-09): "auto" | "step" | "hybrid"; run_mode_log audits each manual continue.
+    # Pipeline run mode: "auto" | "step" | "hybrid"; run_mode_log audits each manual continue.
     run_mode: str = "step"
     run_mode_log: List[Dict[str, Any]] = field(default_factory=list)
 

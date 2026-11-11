@@ -1,4 +1,4 @@
-"""Flask development entrypoint.
+"""Backend entrypoint: Flask dev server when DEBUG is set, waitress otherwise.
 
 Run with: `uv run python run.py` (or via `npm run backend` from the repo root).
 """
