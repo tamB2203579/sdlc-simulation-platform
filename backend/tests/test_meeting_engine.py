@@ -646,21 +646,21 @@ def test_customer_is_shown_the_ba_question_not_the_last_reply(tmp_path, model):
     assert "- #1: Refunds go back within 7 days." not in prompt
 
 
-def test_meeting_state_shows_a_specified_thread_from_its_latest_specification():
-    """Discussion before the latest specification is summed up by it, so the prompt skips it."""
+def test_meeting_state_keeps_the_discussion_a_specification_answers():
+    """A challenge raised before the latest specification stays visible; only older specifications are replaced."""
     state = render_meeting_state([
         _u(1, 0, SrsAction.PROPOSE_REQUIREMENT, 1, "Refund policy"),
         _u(2, 1, SrsAction.CLARIFY_QUESTION, 1, "How many hours before?"),
         _u(3, 0, SrsAction.ELABORATE_DETAIL, 1, "24 hours"),
-        _u(4, 1, SrsAction.SYNTHESIZE_SPEC, 1, "Full refund up to 24 hours before the slot."),
-        _u(5, 0, SrsAction.CONFIRM_SPEC, 1, "Agreed"),
-        _u(6, 0, SrsAction.PROPOSE_REQUIREMENT, 2, "Hourly booking"),
-        _u(7, 1, SrsAction.CLARIFY_QUESTION, 2, "Which hours?"),
+        _u(4, 1, SrsAction.SYNTHESIZE_SPEC, 1, "Refund up to 12 hours before the slot."),
+        _u(5, 2, SrsAction.CHALLENGE_ASSUMPTION, 1, "12 hours contradicts the 24 hours stated"),
+        _u(6, 1, SrsAction.SYNTHESIZE_SPEC, 1, "Full refund up to 24 hours before the slot."),
+        _u(7, 0, SrsAction.CONFIRM_SPEC, 1, "Agreed"),
     ])
-    assert "Refund policy" in state and "How many hours before?" not in state
-    assert "(2 earlier replies, summed up by the specification below)" in state
+    assert "How many hours before?" in state and "24 hours" in state
+    assert "12 hours contradicts the 24 hours stated" in state
+    assert "Refund up to 12 hours" not in state and "replaced by a later one" in state
     assert "Full refund up to 24 hours" in state and "Agreed" in state
-    assert "Which hours?" in state  # a thread without a specification keeps its whole discussion
 
 
 def test_graph_context_is_fenced_off_as_data(tmp_path, model):

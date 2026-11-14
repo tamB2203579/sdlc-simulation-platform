@@ -10,7 +10,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 from app.models.project_model import Project, ProjectManager
 from app.models.simulation_model import SimulationManager, SimulationStatus
 from app.services.graph_search import hybrid_search
-from app.utils.language import detect_language
+from app.utils.language import project_language
 from app.utils.llm_client import LLMClient
 from app.utils.logger import get_logger
 from app.utils.timestamps import utc_now_iso
@@ -478,7 +478,7 @@ class PersonaGenerator:
         context = build_role_context(persona, project, index, document_text, self.zep_client, self.graph_id)
         data, source = generate_role_profile(persona, context, self.llm_client, taken_names)
         # Same rule as the meeting engine's language, so names and speech agree.
-        language = detect_language((project.simulation_requirement or "").strip() or document_text)
+        language = project_language(document_text, project.simulation_requirement or "")
         return build_profile(persona, data, source, language)
 
     def generate(

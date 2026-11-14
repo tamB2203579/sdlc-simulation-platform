@@ -45,6 +45,9 @@ interface TranscriptToolResponse {
   utterances: RawUtterance[];
 }
 
+/** An SRS requirement id such as FR-019 or NFR-003. */
+const SRS_ID = /\b[A-Z]{2,4}-\d{1,4}\b/;
+
 /** A single turn longer than this is cut; the anchor and the gist stay intact. */
 const CONTENT_CHARS = 1_500;
 const EVIDENCE_CHARS = 600;
@@ -72,10 +75,12 @@ export function transcriptTool(context: AgentContext) {
       "Read verbatim statements from the simulation meeting: who said what, in which round, with the evidence they quoted. " +
       "Filter by participant role (as get_simulation_overview lists them), by action (propose_requirement, assert_constraint, confirm_spec, …), " +
       "by requirement thread (post_id), or by a case-insensitive text query. " +
+      "SRS ids such as FR-019 never appear in the meeting: to read what was said about a requirement, pass the " +
+      "post_id of its thread (thread_id T-4 → post_id 4, from lookup_requirements). " +
       "Use this for anything about what was said, agreed, rejected or left unanswered.",
     inputSchema: z.object({
       query: optionalText(z.string().max(200)).describe(
-        "Case-insensitive substring over statement, evidence and requirement text.",
+        "Text over statement, evidence and requirement text; the exact phrase first, else any of its words.",
       ),
       // The backend validates role names and aliases, so new roles need no change here.
       roles: optionalText(z.array(z.string().min(1).max(60)).max(10)),
@@ -113,6 +118,14 @@ export function transcriptTool(context: AgentContext) {
           has_more: nextOffset < data.total,
           next_offset: nextOffset < data.total ? nextOffset : undefined,
           utterances: data.utterances.map(compactUtterance),
+          // An empty search by requirement id is the common miss: point the model at the thread instead.
+          ...(data.total === 0 && query && SRS_ID.test(query)
+            ? {
+                hint:
+                  "SRS ids are not in the meeting transcript. Look the requirement up with lookup_requirements, " +
+                  "then call this tool with post_id = the number of its thread_id (T-4 → 4).",
+              }
+            : {}),
         };
 
         const trimmed = trimFieldsToBudget(

@@ -31,7 +31,7 @@ from app.services.meeting.transcript import (
     spec_coverage,
     uncovered_agenda,
 )
-from app.utils.language import detect_language
+from app.utils.language import project_language
 from app.utils.llm_client import LLMClient
 from app.utils.timestamps import utc_now_iso
 
@@ -496,7 +496,8 @@ class MeetingRun:
             if simulation is not None and simulation.project_id else None
         )
         brief = str(getattr(project, "simulation_requirement", "") or "").strip()
-        meeting_language = detect_language(brief or self.goal)
+        documents = ProjectManager.get_extracted_text(project.project_id) if project is not None else ""
+        meeting_language = project_language(documents or "", brief or self.goal)
         for profile in profiles:
             profile["language"] = meeting_language
 

@@ -192,6 +192,16 @@ def test_lookup_searches_the_requirement_and_the_speaker_too(db_path):
     assert _rowids(speaker) == [5]
 
 
+def test_lookup_falls_back_to_query_words_when_the_phrase_is_absent(db_path):
+    exact, _ = lookup_utterances(db_path, query="by phone")
+    words, total = lookup_utterances(db_path, query="calling by telephone or PHONE please")
+
+    assert _rowids(exact) == [4]
+    # No statement holds that phrase; the one sharing its words comes back instead of nothing.
+    assert _rowids(words)[0] == 4 and total >= 1
+    assert lookup_utterances(db_path, query="FR-019")[1] == 0
+
+
 def test_lookup_combines_filters(db_path):
     utterances, total = lookup_utterances(db_path, roles=["Customer"], query="phone", post_id=1)
 

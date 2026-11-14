@@ -45,8 +45,8 @@ ACTION_GUIDE: Dict[SrsAction, str] = {
     SrsAction.ELABORATE_DETAIL: "add concrete detail, scenarios or examples to a requirement",
     SrsAction.ASSERT_CONSTRAINT: "state a business rule, regulation, standard or feasibility constraint",
     SrsAction.CHALLENGE_ASSUMPTION: "question an assumption or point out a conflict or risk",
-    SrsAction.SYNTHESIZE_SPEC: "write a plain-prose specification for one requirement that covers purpose and rationale, actors and main flow, behaviour in abnormal states (error, offline, overload), external systems touched, stated constraints and thresholds (else [TBD]), and Given/When/Then acceptance criteria",
-    SrsAction.CONFIRM_SPEC: "confirm the latest specification matches your need",
+    SrsAction.SYNTHESIZE_SPEC: "write a plain-prose specification for one requirement that covers purpose and rationale, actors and main flow, behaviour in abnormal states (error, offline, overload), external systems touched, stated constraints and thresholds (else [TBD]), and Given/When/Then acceptance criteria; it settles every conflict or challenge raised on the requirement, or marks it [TBD]",
+    SrsAction.CONFIRM_SPEC: "confirm the latest specification matches your need and settles the points raised on it",
 }
 
 

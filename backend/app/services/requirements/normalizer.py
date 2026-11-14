@@ -32,9 +32,9 @@ from app.services.requirements.model import (
 from app.utils.language import (
     LANGUAGE_NAMES,
     content_tokens,
-    detect_document_language,
     detect_language,
     normalize_text,
+    project_language,
     short_title,
 )
 from app.utils.llm_client import LLMClient
@@ -56,6 +56,8 @@ GRAPH_LINK_BATCH = 12
 GRAPH_LINK_MAX_TOKENS = 8192
 # Recorded in the set's stats; a saved set linked another way is relinked when an SRS is compiled.
 GRAPH_LINK_METHOD = "llm-confirmed-v1"
+# Recorded in the set's stats; a saved set written before this rule, with text in another language, is redone once.
+LANGUAGE_RULE = "translate-all-v1"
 
 # Only these kinds are deduplicated across threads; functional items keep their own thread even when similar.
 DEDUP_KINDS = frozenset({"constraint", "quality"})
@@ -347,6 +349,8 @@ class RequirementNormalizer:
         brief = str(project.simulation_requirement or "").strip() if project else ""
         analysis = str(project.analysis_summary or "").strip()[:600] if project else ""
         project_summary = brief or analysis
+        # Every requirement is written in the project's language, whatever language a thread drifted into.
+        language = project_language((ProjectManager.get_extracted_text(project_id) if project_id else "") or "", brief)
 
         profiles = SimulationManager.get_agents(sim_id) or []
         stakeholders = [
@@ -384,7 +388,8 @@ class RequirementNormalizer:
                 "dedup_lexical_merged": 0,
                 "dedup_llm_merged": 0,
                 "dedup_llm_skipped": False,
-                "language": detect_document_language(project_summary),
+                "language": language,
+                "language_rule": LANGUAGE_RULE,
             }
             return req_set
 
@@ -392,7 +397,7 @@ class RequirementNormalizer:
         max_workers = min(4, len(threads))
         with ThreadPoolExecutor(max_workers=max_workers) as executor:
             future_to_thread = {
-                executor.submit(self._normalize_thread, thread): thread for thread in threads
+                executor.submit(self._normalize_thread, thread, language): thread for thread in threads
             }
             for future in as_completed(future_to_thread):
                 thread_results.append(future.result())
@@ -415,7 +420,7 @@ class RequirementNormalizer:
                 totals[k] += stats.get(k, 0)
 
         # De-duplicate cross-thread restatements before graph linking, so merged items cost one search.
-        doc_language = detect_document_language(project_summary, [item.statement for item in all_items])
+        doc_language = language
         all_items, remap, dedup_stats = self._dedup(all_items, doc_language)
         totals.update(dedup_stats)
         if remap:
@@ -445,6 +450,7 @@ class RequirementNormalizer:
             "by_kind": by_kind,
             "by_status": by_status,
             "language": doc_language,
+            "language_rule": LANGUAGE_RULE,
             **totals,
         }
         return req_set
@@ -664,7 +670,7 @@ class RequirementNormalizer:
         return merged
 
     def _normalize_thread(
-        self, thread: RequirementThread
+        self, thread: RequirementThread, language: Optional[str] = None
     ) -> Tuple[ThreadSummary, List[CanonicalItem], List[OpenItem], Dict[str, int]]:
         """Normalize one thread into atomic items with deterministic validation."""
         post_id = thread.post_id
@@ -682,8 +688,8 @@ class RequirementNormalizer:
             f"[#{u.rowid}] {u.speaker} ({u.role}) {u.action}: {u.content}"
             for u in thread_utterances
         )
-        thread_language = detect_language(thread_transcript)
-        # What each action in this transcript means, from the meeting protocol.
+        # Without a project language, judge only what was said: Vietnamese speaker names must not count.
+        thread_language = language or detect_language("\n".join(u.content for u in thread_utterances))
         action_legend = "\n".join(
             f"- {action}: {ACTION_GUIDE[action]}"
             for action in dict.fromkeys(u.action for u in thread_utterances)
@@ -701,7 +707,8 @@ class RequirementNormalizer:
             "2. Ground every statement and detail strictly in what participants said in this thread. Never invent facts.\n"
             "3. Every statement, constraint, criterion, interface, and exception flow MUST cite the [#rowid] from this thread that supports it in source_rowids.\n"
             "4. Do not include figures, laws or business rules that are not in the thread text; write them as [TBD].\n"
-            f"5. Write in {LANGUAGE_NAMES[thread_language]}.\n"
+            f"5. Write everything in {LANGUAGE_NAMES[thread_language]}, translating from the transcript when it "
+            "uses another language: this includes quoted UI messages, labels, error texts and enumerated values.\n"
             "6. Do not split notifications into separate requirements: loading notices, error messages, timeout "
             "warnings, empty states and retry prompts belong in the acceptance_criteria or exception_flows of the "
             "feature that owns them.\n"
@@ -709,6 +716,8 @@ class RequirementNormalizer:
             "(the report adds the modal).\n"
             "8. The title is a 3-6 word noun phrase naming the capability, in the same language, with no id and no "
             "trailing punctuation.\n"
+            "9. Describe the product only: never name participants, their discussion roles (business analyst, "
+            "domain expert), the meeting, this thread or #numbers. Actors are product users or external systems.\n"
         )
         user_message = (
             f"Requirement Thread #{post_id}\n"
@@ -731,7 +740,7 @@ class RequirementNormalizer:
                 title=short_title(latest_utterance.content),
                 categories=["operational_state"],
                 rationale=thread.proposal.content if latest_utterance != thread.proposal else "",
-                actors=[thread.proposal.speaker],
+                actors=[],  # the proposer is a meeting participant, not a product actor
                 priority=stated_priority or "unknown",
                 source_rowids=[latest_utterance.rowid],
                 verification_method="inspection",

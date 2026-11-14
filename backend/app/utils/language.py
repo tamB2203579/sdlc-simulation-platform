@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from typing import Iterable, List, Set
+from typing import Callable, Iterable, List, Set, TypeVar
+
+T = TypeVar("T")
 
 LANGUAGE_NAMES = {"en": "English", "vi": "Vietnamese (Tiếng Việt)"}
 
@@ -78,6 +80,25 @@ def content_tokens(text: str, *, drop_generic: bool = True) -> Set[str]:
     return tokens
 
 
+def _word_hits(words: Set[str], text: str) -> int:
+    """How many query words the text contains, a word matching its plural or longer form (refund ~ refunds)."""
+    tokens = content_tokens(text, drop_generic=False)
+    return sum(
+        1 for w in words
+        if any(t == w or (len(w) >= 4 and t.startswith(w)) or (len(t) >= 4 and w.startswith(t)) for t in tokens)
+    )
+
+
+def rank_by_words(query: str, records: List[T], text_of: Callable[[T], str]) -> List[T]:
+    """Records sharing any word with the query, most shared words first, original order among equals."""
+    # Generic words ("system", "user") still count when they are all the query has.
+    words = content_tokens(query) or content_tokens(query, drop_generic=False)
+    if not words:
+        return list(records)
+    scored = [(_word_hits(words, text_of(r)), i, r) for i, r in enumerate(records)]
+    return [r for score, _, r in sorted((s for s in scored if s[0] > 0), key=lambda s: (-s[0], s[1]))]
+
+
 def _signals(text: str) -> tuple[int, int]:
     """(Vietnamese signal, English signal) for one block of text."""
     raw_words = _WORD.findall((text or "").lower())
@@ -119,6 +140,13 @@ def detect_document_language(primary: str, samples: Iterable[str] = ()) -> str:
         vi_signal += sample_vi
         en_signal += sample_en
     return "vi" if vi_signal > en_signal else "en"
+
+
+def project_language(document_text: str, brief: str = "") -> str:
+    """The one language of a project's meeting and SRS: the uploaded documents decide, the brief only without them."""
+    source = (document_text or "").strip() or (brief or "").strip()
+    # Word-share signals, not detect_language: a few Vietnamese names must not flip an English document.
+    return detect_document_language(source[:20000]) if source else "en"
 
 
 def short_title(text: str, max_words: int = 6) -> str:

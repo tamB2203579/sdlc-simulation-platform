@@ -12,6 +12,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 from app.services.meeting.roles import duty_holder, holds_need
 from app.services.meeting.srs import SRS_ACTION_VALUES, SrsAction
 from app.services.simulation_config_generator import normalize_role, role_group
+from app.utils.language import rank_by_words
 
 _INFO_POST_ID = "CASE WHEN json_valid(t.info) THEN json_extract(t.info, '$.post_id') END"
 
@@ -128,7 +129,7 @@ def lookup_utterances(
     limit: int = 50,
     offset: int = 0,
 ) -> Tuple[List[Utterance], int]:
-    """Utterances matching the filters, oldest first, plus the match count before the limit; roles accept aliases."""
+    """Utterances matching the filters, oldest first (closest first when only query words match), plus the match count before the limit."""
     utterances = fetch_utterances(
         db_path, after_rowid=after_rowid, until_rowid=until_rowid, actions=actions, post_id=post_id
     )
@@ -140,16 +141,17 @@ def lookup_utterances(
     }
     needle = (query or "").strip().casefold()
 
-    matched: List[Utterance] = []
-    for utterance in utterances:
-        if role_groups and role_group(normalize_role(utterance.role)) not in role_groups:
-            continue
-        if needle and not any(
-            needle in part.casefold()
-            for part in (utterance.content, utterance.evidence, utterance.post_content, utterance.speaker)
-        ):
-            continue
-        matched.append(utterance)
+    def text(utterance: Utterance) -> str:
+        return " ".join((utterance.content, utterance.evidence, utterance.post_content, utterance.speaker))
+
+    pool = [
+        u for u in utterances
+        if not role_groups or role_group(normalize_role(u.role)) in role_groups
+    ]
+    matched = [u for u in pool if needle in text(u).casefold()] if needle else pool
+    if needle and not matched:
+        # The exact phrase rarely appears in a multi-word query; then any of its words may match, closest first.
+        matched = rank_by_words(needle, pool, text)
 
     return matched[offset : offset + limit], len(matched)
 
@@ -298,11 +300,14 @@ def render_meeting_state(utterances: Iterable[Utterance], max_chars: int = 80000
             f"Requirement #{thread.post_id} by {thread.proposal.speaker} ({thread.proposal.role}){tag}: "
             f"{thread.proposal.content}"
         ]
-        # Show only what follows the latest spec, which already sums up the discussion before it.
-        spec_index = thread.latest_spec_index() or 0
-        if spec_index:
-            lines.append(f"  - ({spec_index} earlier replies, summed up by the specification below)")
-        lines.extend(f"  - {reply.to_line()}" for reply in thread.replies[spec_index:])
+        # Only older specifications are replaced; a spec is not trusted to sum up the discussion it answers.
+        spec_index = thread.latest_spec_index()
+        lines.extend(
+            f"  - {reply.speaker} ({reply.role}) wrote an earlier specification, replaced by a later one"
+            if reply.action == SrsAction.SYNTHESIZE_SPEC.value and index != spec_index
+            else f"  - {reply.to_line()}"
+            for index, reply in enumerate(thread.replies)
+        )
         blocks.append("\n".join(lines))
     text = "\n\n".join(blocks) or "No requirements have been raised yet."
     if len(text) > max_chars:
