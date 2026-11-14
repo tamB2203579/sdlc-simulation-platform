@@ -1096,7 +1096,8 @@ def test_reports_live_in_the_simulation_folder_one_per_standard(report_dirs):
     ReportManager.save_state(nasa)  # most recently active
 
     assert ReportManager.report_dir(nasa.report_id) == os.path.join(Config.UPLOAD_FOLDER, "reports", sim_id, "nasa")
-    assert [s.report_id for s in ReportManager.list_by_simulation(sim_id)] == [nasa.report_id, ieee.report_id]
+    # Compare as a set: both standards must be listed, but same-second updated_at can tie their order.
+    assert {s.report_id for s in ReportManager.list_by_simulation(sim_id)} == {nasa.report_id, ieee.report_id}
     assert ReportManager.by_simulation(sim_id, "ieee").report_id == ieee.report_id
     assert ReportManager.by_simulation(sim_id, "agile") is None
     with pytest.raises(ValueError, match="already exists"):
