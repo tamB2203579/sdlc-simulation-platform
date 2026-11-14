@@ -58,6 +58,8 @@ GRAPH_LINK_MAX_TOKENS = 8192
 GRAPH_LINK_METHOD = "llm-confirmed-v1"
 # Recorded in the set's stats; a saved set written before this rule, with text in another language, is redone once.
 LANGUAGE_RULE = "translate-all-v1"
+# Recorded in the set's stats; bump it when the statement or rationale wording changes so saved sets are redone once.
+WRITING_RULE = "predicate-statement-product-need-v2"
 
 # Only these kinds are deduplicated across threads; functional items keep their own thread even when similar.
 DEDUP_KINDS = frozenset({"constraint", "quality"})
@@ -390,6 +392,7 @@ class RequirementNormalizer:
                 "dedup_llm_skipped": False,
                 "language": language,
                 "language_rule": LANGUAGE_RULE,
+                "writing_rule": WRITING_RULE,
             }
             return req_set
 
@@ -451,6 +454,7 @@ class RequirementNormalizer:
             "by_status": by_status,
             "language": doc_language,
             "language_rule": LANGUAGE_RULE,
+            "writing_rule": WRITING_RULE,
             **totals,
         }
         return req_set

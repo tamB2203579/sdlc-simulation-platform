@@ -234,7 +234,12 @@ def thread_normalizer_schema() -> Dict[str, Any]:
                         },
                         "statement": {
                             "type": "string",
-                            "description": "Single unambiguous, verifiable statement of what is required, written as a bare predicate.",
+                            "description": (
+                                "Single unambiguous, verifiable statement of what is required, in the thread language, "
+                                "written as a bare predicate that reads correctly after 'The system shall' (in "
+                                "Vietnamese, after 'Hệ thống phải'): '<action> when <condition>', not 'if "
+                                "<condition>, <action>' and not '<quantity> is <value>'."
+                            ),
                         },
                         "categories": {
                             "type": "array",
@@ -246,7 +251,11 @@ def thread_normalizer_schema() -> Dict[str, Any]:
                         },
                         "rationale": {
                             "type": "string",
-                            "description": "Business reason or purpose stated in the thread for this item.",
+                            "description": (
+                                "Business reason or purpose stated in the thread for this item, in the thread "
+                                "language, written as what the product or its users need and why, never as who asked "
+                                "for it (not 'the Customer prefers...' or 'the Domain Expert requires...')."
+                            ),
                         },
                         "actors": {
                             "type": "array",
