@@ -154,6 +154,64 @@ def test_states_and_criticality_subsections_are_derived():
     assert "[FR-001]" in crit and "[NFR-001]" in crit
 
 
+class _ChapterLLM:
+    """Calls the requirements tool three times, then answers with the given chapter."""
+
+    def __init__(self, chapter):
+        self.replies = ['<tool_call>{"name": "query_requirements", "parameters": {}}</tool_call>'] * 3
+        self.replies.append("Final Answer:\n" + chapter)
+
+    def chat(self, messages, **kwargs):
+        return self.replies.pop(0)
+
+
+def _agent_ctx(chapter):
+    from app.services.report.react_writer import build_tools
+
+    ctx = _ctx()
+    ctx.llm = _ChapterLLM(chapter)
+    ctx.tools = build_tools(ctx.requirements)
+    steps = []
+    ctx.on_step = lambda action, details: steps.append((action, details))
+    return ctx, steps
+
+
+def test_agent_writes_the_requirements_chapter_when_every_block_survives():
+    from app.services.report.templates.ieee import _specific_requirements, _specific_requirements_md
+
+    written = "These are the specific requirements.\n\n" + _specific_requirements_md(_ctx())
+    ctx, steps = _agent_ctx(written)
+
+    assert _specific_requirements(ctx) == written
+    assert ("rejected", {"reason": "format_check"}) not in steps
+
+
+def test_agent_chapter_falls_back_when_a_requirement_is_dropped_or_reworded():
+    from app.services.report.templates.ieee import _specific_requirements, _specific_requirements_md
+
+    full = _specific_requirements_md(_ctx())
+    dropped = full.split("#### [NFR-001]")[0]
+    reworded = full.replace("respond within 2 seconds", "respond quickly")
+    for chapter in (dropped, reworded):
+        ctx, steps = _agent_ctx(chapter)
+        assert _specific_requirements(ctx) == full
+        assert ("rejected", {"reason": "format_check"}) in steps
+
+
+def test_agent_verification_matrix_must_keep_each_recorded_method():
+    from app.services.report.templates.base import verification_chapter, verification_matrix
+
+    chapter = verification_chapter("Verification")
+    table = verification_matrix(_ctx())
+    written = "Each requirement is verified as follows.\n\n" + table
+    ctx, _ = _agent_ctx(written)
+    assert chapter(ctx) == written
+
+    ctx, steps = _agent_ctx(table.replace("| Test |", "| Inspection |", 1))
+    assert chapter(ctx) == table
+    assert ("rejected", {"reason": "format_check"}) in steps
+
+
 # ---- Requirements sync + verify (S4-02) ----
 
 def test_sync_drops_deleted_keeps_attrs_and_adds_new():
@@ -308,6 +366,32 @@ def test_verify_checklist_flags_requirement_defects():
         llm=None,
     )
     assert any(f["code"] == "possible_duplicate" for f in dup)
+
+
+def test_recheck_clears_a_changed_requirement_only_when_its_evidence_supports_it(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.services.report import verify
+
+    said = {42: "retry the inventory update three times, then mark the cancellation pending"}
+    monkeypatch.setattr(verify, "fetch_utterances", lambda db, after_rowid, until_rowid: (
+        [SimpleNamespace(content=said[until_rowid])] if until_rowid in said else []))
+
+    class _Judge:
+        def chat(self, messages, **kwargs):
+            return "Yes." if "pending" in messages[-1]["content"].split("Requirement:")[1] else "no"
+
+    reqs = [
+        {"req_id": "A", "statement": "mark the cancellation pending", "source_rowids": [42],
+         "traceability_needs_review": True},
+        {"req_id": "B", "statement": "refund the player", "source_rowids": [42], "traceability_needs_review": True},
+        {"req_id": "C", "statement": "mark the cancellation pending", "source_rowids": [7],
+         "traceability_needs_review": True},  # its evidence is gone, so nothing to check against
+        {"req_id": "D", "statement": "mark the cancellation pending", "source_rowids": [42]},  # unchanged
+    ]
+
+    assert verify._recheck_traceability(reqs, _Judge(), "db") == ["A"]
+    assert verify._recheck_traceability(reqs, None, "db") == []
 
 
 def test_run_and_load_verification_persists_per_version(report_dirs):
@@ -912,6 +996,33 @@ def test_export_docx_is_a_valid_office_file(report_dirs):
     res = export_docx(_completed_report_with_content())
     assert res.filename.endswith(".docx") and res.data[:2] == b"PK" and len(res.data) > 1000
 
+    import io
+    from docx import Document
+
+    doc = Document(io.BytesIO(res.data))
+    xml = doc.element.xml
+    assert 'TOC \\o' in xml and "w:tblHeader" in xml and "updateFields" not in doc.settings.element.xml
+    texts = [p.text for p in doc.paragraphs]
+    assert texts.count("Court Booking SRS") == 1  # cover only, body H1 skipped
+    assert texts.count("2. Requirements") == 2  # prefilled TOC entry plus the heading itself
+
+
+def test_markdown_to_docx_renders_inline_marks_lists_and_code():
+    from docx import Document
+    from app.services.report.export import _markdown_to_docx
+
+    doc = Document()
+    _markdown_to_docx(doc, "Use *must* and `api_key` for snake_case_name, see [docs](http://x).\n\n"
+                           "1. first\n2) second\n\n```\nGET /a\n# not a heading\n```\nafter")
+    first = doc.paragraphs[0]
+    assert first.text == "Use must and api_key for snake_case_name, see docs."
+    assert [r.text for r in first.runs if r.italic] == ["must"]
+    assert [r.text for r in first.runs if r.font.name == "Consolas"] == ["api_key"]
+    texts = [p.text for p in doc.paragraphs]
+    assert texts[1:3] == ["1. first", "2) second"]
+    assert "GET /a\n# not a heading" in texts[3] and texts[4] == "after"
+    assert not any(p.style.name.startswith("Heading") for p in doc.paragraphs)
+
 
 def test_export_zip_bundles_md_docx_and_manifest(report_dirs):
     import io
@@ -1160,6 +1271,9 @@ from app.services.report.templates.base import (  # noqa: E402
     curated_glossary,
     render_requirement,
     requirement_line,
+    rtm_table,
+    srs_requirements,
+    without_elicitation,
     _short_title,
 )
 
@@ -1198,17 +1312,58 @@ def test_document_language_is_not_flipped_by_one_accented_word():
     assert detect_document_language("", ["Hệ thống phải hiển thị mọi sân gần người dùng."]) == "vi"
 
 
-def test_srs_language_follows_the_brief_not_the_requirements():
-    from app.services.report.generator import _document_language
+def test_project_language_follows_the_uploaded_documents_not_the_brief():
+    from app.utils.language import project_language
 
-    # An English brief stays English even when many requirement statements are Vietnamese.
-    vi_reqs = [{"statement": "Hệ thống phải cho phép người dùng đặt sân."} for _ in range(12)]
-    assert _document_language("Build an online court-booking platform for players.", vi_reqs) == "en"
-    # A Vietnamese brief stays Vietnamese even when a statement is English.
-    assert _document_language("Xây dựng nền tảng đặt sân trực tuyến cho người chơi.",
-                              [{"statement": "The system can list nearby courts."}]) == "vi"
-    # No brief: fall back to the requirements.
-    assert _document_language("", [{"statement": "The system shall list nearby courts."}]) == "en"
+    english_doc = (
+        "Players in Hà Nội and Đà Nẵng want to find a badminton court near them and book it online. "
+        "Court owners such as Nguyễn Văn Hùng set the opening hours and the price of each court."
+    )
+    # A short Vietnamese brief does not override an English document, nor do Vietnamese names in it.
+    assert project_language(english_doc, "ứng dụng đặt sân cầu lông") == "en"
+    assert project_language("Người chơi muốn tìm sân cầu lông gần nhà và đặt sân trực tuyến.", "court booking") == "vi"
+    # Without documents the brief decides; with neither the default is English.
+    assert project_language("", "ứng dụng đặt sân cầu lông") == "vi"
+    assert project_language("", "") == "en"
+
+
+def test_saved_requirements_in_another_language_are_normalized_again(report_dirs, monkeypatch):
+    from app.services.report import generator as gen
+
+    _CountingNormalizer.calls = 0
+    monkeypatch.setattr(gen, "RequirementNormalizer", _CountingNormalizer)
+    sim_id, _ = _finished_simulation()
+    store = RunStore(SimulationManager.sim_dir(sim_id))
+    saved = _req_set().to_dict()
+    saved["stats"] = {"language": "vi"}
+    store.save_requirements(saved)
+
+    gen._meeting_requirements(sim_id, None, None, None, "vi")
+    assert _CountingNormalizer.calls == 0
+    gen._meeting_requirements(sim_id, None, None, None, "en")
+    assert _CountingNormalizer.calls == 1
+
+
+def test_an_english_set_with_untranslated_vietnamese_is_redone_once(report_dirs, monkeypatch):
+    from app.services.report import generator as gen
+    from app.services.requirements.normalizer import LANGUAGE_RULE
+
+    _CountingNormalizer.calls = 0
+    monkeypatch.setattr(gen, "RequirementNormalizer", _CountingNormalizer)
+    sim_id, _ = _finished_simulation()
+    store = RunStore(SimulationManager.sim_dir(sim_id))
+    mixed = _req_set()
+    mixed.items[0].statement = "display message “Không tìm thấy sân phù hợp” when no courts match"
+    mixed.stats = {"language": "en"}
+    store.save_requirements(mixed.to_dict())
+
+    gen._meeting_requirements(sim_id, None, None, None, "en")
+    assert _CountingNormalizer.calls == 1
+    # Written under the translate rule: kept even if the model left a literal untranslated.
+    mixed.stats = {"language": "en", "language_rule": LANGUAGE_RULE}
+    store.save_requirements(mixed.to_dict())
+    gen._meeting_requirements(sim_id, None, None, None, "en")
+    assert _CountingNormalizer.calls == 1
 
 
 def test_export_errors_have_their_own_types():
@@ -1226,6 +1381,60 @@ def test_curated_glossary_drops_person_names():
     }
     out = "\n".join(curated_glossary(project))
     assert "Appointment" in out and "Maya Patel" not in out and "Sofia" not in out
+
+
+def test_glossary_keeps_only_definitions_not_who_raised_the_term():
+    project = {
+        "stakeholders": [{"name": "Emily Turner", "role": "BA"}, {"name": "Nguyễn Văn Hùng", "role": "Customer"}],
+        "glossary": [
+            {"name": "price filter", "summary": "Emily Turner (BA) asked Nguyễn Văn Hùng (Customer) to specify the range."},
+            {"name": "giao diện người chơi", "summary": "Nguyễn Văn Hùng confirmed requirement #8 on 2026-11-14."},
+            {"name": "Discount Service", "summary": "An external pricing API. For requirement #5, the app calls it."},
+            {"name": "Sân", "summary": "Sân cầu lông cho thuê. Người chơi đặt tối đa ba lần."},
+            {"name": "yêu cầu #3", "summary": "Main flow: the player pays."},
+            {"name": "sync", "summary": "Keeps calendars aligned. He also asked about latency."},
+        ],
+    }
+    out = "\n".join(curated_glossary(project))
+    assert "price filter" not in out and "giao diện người chơi" not in out and "#3" not in out
+    assert "- **sync:** Keeps calendars aligned." in out
+    assert "- **Discount Service:** An external pricing API." in out
+    assert "ba lần" in out  # the Vietnamese word "ba" is not the BA role
+
+
+def test_glossary_keeps_to_the_srs_language():
+    project = {"glossary": [
+        {"name": "Cơ sở dữ liệu sân", "summary": "The court database is queried by the search flow."},
+        {"name": "price management", "summary": 'Errors include "Mức giảm vượt giới hạn" for big discounts.'},
+        {"name": "court database", "summary": "Under the updated round 24 specification, results are paged. It stores courts."},
+        {"name": "Google Maps API", "summary": "Dịch vụ bản đồ dùng để tìm sân gần người chơi."},
+    ]}
+    en = "\n".join(curated_glossary(project, lang="en"))
+    assert "Cơ sở dữ liệu sân" not in en and "price management" not in en
+    assert "- **court database:** It stores courts." in en
+    # English technical names stay in a Vietnamese SRS; only definitions in another language go.
+    vi = "\n".join(curated_glossary(project, lang="vi"))
+    assert "Google Maps API" in vi and "court database" not in vi
+
+
+def test_srs_text_drops_participants_and_meeting_traces():
+    names = ["Emily Turner"]
+    text = "- Players book courts. Emily Turner asked about refunds.\nAs discussed in the meeting, it is fast."
+    assert without_elicitation(text, names) == "- Players book courts."
+    reqs = srs_requirements(
+        [{"req_id": "FR-001", "actors": ["Emily Turner", "Player"], "rationale": "Players hate calling. Raised in thread #3.",
+          "constraints": [{"text": "Refund rules as described in #14."}, {"text": "Max 3 retries."}]}],
+        names,
+    )
+    assert reqs[0]["actors"] == ["Player"] and reqs[0]["rationale"] == "Players hate calling."
+    assert [c["text"] for c in reqs[0]["constraints"]] == ["Max 3 retries."]
+
+
+def test_rtm_shows_category_priority_and_verification_not_meeting_or_graph():
+    table = rtm_table(_ctx())
+    assert "| Requirement | Category | Priority | Verification Method |" in table
+    assert "| [NFR-001] | Quality & Performance Requirements | Major (Should) | Test |" in table
+    assert "T-1" not in table and "#10" not in table and "Graph" not in table
 
 
 def test_clean_product_summary_strips_meta():

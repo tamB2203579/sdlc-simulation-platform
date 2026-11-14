@@ -9,6 +9,9 @@ from typing import Any, Dict, List, Optional, Tuple
 import mistune
 
 from app.models.report_model import ReportManager, ReportStatus
+from app.models.simulation_model import SimulationManager
+from app.services.meeting.run_state import RunStore
+from app.services.meeting.transcript import fetch_utterances
 from app.services.report.requirements_sync import current_requirements
 from app.services.report.templates import get_template
 from app.utils.embeddings import similar_pairs
@@ -177,6 +180,44 @@ def _classify_pair(llm: Any, a: str, b: str) -> str:
     return answer if answer in ("conflict", "duplicate", "distinct") else "inconclusive"
 
 
+def _evidence_supports(llm: Any, statement: str, evidence: List[str]) -> bool:
+    """True only when the LLM answers that the meeting evidence supports every part of the statement."""
+    prompt = (
+        "Meeting statements:\n" + "\n".join(f"- {line}" for line in evidence)
+        + f"\n\nRequirement: {statement}\n\n"
+        "Is every part of the requirement stated or directly implied by the meeting statements? "
+        "Answer with one word: 'yes' or 'no'."
+    )
+    try:
+        answer = llm.chat(
+            [{"role": "system", "content": "You check requirements against their source. Reply with one word only."},
+             {"role": "user", "content": prompt}],
+            temperature=0.0,
+            max_tokens=_PAIR_CLASSIFICATION_TOKENS,
+        ).strip().lower().rstrip(".")
+    except Exception as exc:  # noqa: BLE001 - the recheck must never break verification
+        logger.warning("Traceability recheck failed: %s", exc)
+        return False
+    return answer == "yes"
+
+
+def _recheck_traceability(reqs: List[Dict[str, Any]], llm: Any, db_path: str) -> List[str]:
+    """Ids of changed requirements whose meeting evidence still supports the new statement."""
+    flagged = [r for r in reqs if r.get("traceability_needs_review") and r.get("source_rowids")]
+    if llm is None or not flagged:
+        return []
+    confirmed = []
+    for req in flagged:
+        evidence = [
+            u.content for rowid in req["source_rowids"]
+            for u in fetch_utterances(db_path, after_rowid=int(rowid) - 1, until_rowid=int(rowid))
+            if u.content
+        ]
+        if evidence and _evidence_supports(llm, str(req.get("statement") or ""), evidence):
+            confirmed.append(req["req_id"])
+    return confirmed
+
+
 def _duplicate_findings(reqs: List[Dict[str, Any]], llm: Any,
                         coverage: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
     """Duplicate/conflict findings from embedding (or lexical) similarity confirmed by the LLM."""
@@ -268,6 +309,11 @@ def run_verification(report_id: str, *, llm_client: Any = None) -> Dict[str, Any
         content = ReportManager.get_content(report_id) or {}
     domain = content.get("domain") or ""
     reqs = current_requirements(content, domain)
+    # Approving the changed statement is the reviewer's confirmation that its evidence still holds.
+    from app.services.report.review import approved_unchanged  # review imports this module
+
+    confirmed = approved_unchanged(report_id, reqs)
+    reqs = [{**r, "traceability_needs_review": False} if r.get("req_id") in confirmed else r for r in reqs]
     markdown = content.get("markdown_content") or ""
     standard = state.standard
 
@@ -278,6 +324,9 @@ def run_verification(report_id: str, *, llm_client: Any = None) -> Dict[str, Any
             llm_client = LLMClient()
         except Exception:  # noqa: BLE001 - verification still runs its deterministic checks without an LLM
             llm_client = None
+
+    rechecked = _recheck_traceability(reqs, llm_client, RunStore(SimulationManager.sim_dir(state.simulation_id)).db_path)
+    reqs = [{**r, "traceability_needs_review": False} if r.get("req_id") in rechecked else r for r in reqs]
 
     findings = _requirement_findings(reqs)
     findings += _structure_findings(markdown, standard)
@@ -294,6 +343,7 @@ def run_verification(report_id: str, *, llm_client: Any = None) -> Dict[str, Any
         "language": detect_document_language(content.get("markdown_content") or "", [r.get("statement", "") for r in reqs]),
         "metrics": _metrics(reqs, findings, rtm),
         "pair_check": pair_check,
+        "traceability_rechecked": rechecked,
         "findings": sorted(findings, key=lambda f: 0 if f["severity"] == "error" else 1),
         "generated_at": utc_now_iso(),
     }

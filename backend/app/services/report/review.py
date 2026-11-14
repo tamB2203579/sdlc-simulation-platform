@@ -106,6 +106,17 @@ def _reconcile(reviews: Dict[str, Any], requirements: List[Dict[str, Any]]) -> b
     return dirty
 
 
+def approved_unchanged(report_id: str, requirements: List[Dict[str, Any]]) -> set[str]:
+    """Ids of requirements a reviewer approved with the statement they still have."""
+    items = _read(report_id)["items"]
+    return {
+        rid for req in requirements
+        if (item := items.get(rid := str(req.get("req_id") or "")))
+        and item.get("status") == "approved"
+        and item.get("statement_hash") == _statement_hash(req.get("statement") or "")
+    }
+
+
 def get_review_state(report_id: str) -> Dict[str, Any]:
     """The review state reconciled against the current requirements (persisted if reconciliation changed it)."""
     with ReportManager.report_lock(report_id):

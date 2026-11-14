@@ -16,6 +16,7 @@ import nh3
 from app.models.project_model import ProjectManager
 from app.models.report_model import ReportManager, ReportStatus
 from app.services.report.review import get_review_state
+from app.utils.language import detect_language
 from app.utils.logger import get_logger
 from app.utils.timestamps import utc_now_iso
 
@@ -121,37 +122,169 @@ def export_md(report_id: str, version: Optional[int] = None) -> ExportResult:
     return ExportResult(data, f"{base}.md", "text/markdown; charset=utf-8")
 
 
-_BOLD = re.compile(r"\*\*(.+?)\*\*")
+# **bold** | `code` | *italic* | _italic_ (not inside snake_case) | [text](url)
+_INLINE = re.compile(
+    r"\*\*(.+?)\*\*|`([^`]+)`|\*([^*\s][^*]*?)\*|(?<!\w)_([^_\s][^_]*?)_(?!\w)|\[([^\]]+)\]\([^)\s]+\)"
+)
+_NUMBERED = re.compile(r"^\d+[.)]\s+")
+_CODE_FONT = "Consolas"
+_ACCENT = (0x1F, 0x3A, 0x5F)
+_DOCX_LABELS = {
+    "en": {"standard": "Standard", "version": "Version", "toc": "Table of Contents",
+           "tocHint": "Right-click here and choose Update Field to build the table of contents."},
+    "vi": {"standard": "Tiêu chuẩn", "version": "Phiên bản", "toc": "Mục lục",
+           "tocHint": "Nhấp chuột phải vào đây và chọn Update Field để tạo mục lục."},
+}
 
 
 def _add_runs(paragraph, text: str) -> None:
-    """Add text to a paragraph, honouring **bold** spans."""
+    """Add text to a paragraph, honouring bold, italic, inline code and link spans."""
     pos = 0
-    for m in _BOLD.finditer(text):
+    for m in _INLINE.finditer(text):
         if m.start() > pos:
             paragraph.add_run(text[pos:m.start()])
-        paragraph.add_run(m.group(1)).bold = True
+        bold, code, italic, italic_alt, link = m.groups()
+        run = paragraph.add_run(bold or code or italic or italic_alt or link)
+        if bold:
+            run.bold = True
+        elif code:
+            run.font.name = _CODE_FONT
+        elif link is None:
+            run.italic = True
         pos = m.end()
     if pos < len(text):
         paragraph.add_run(text[pos:])
 
 
+_TOC_FIELD = 'TOC \\o "1-3" \\h \\z \\u'
+
+
+def _field_char(paragraph, kind: str) -> None:
+    """Append a field begin/separate/end marker run."""
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    fld = OxmlElement("w:fldChar")
+    fld.set(qn("w:fldCharType"), kind)
+    paragraph.add_run()._r.append(fld)
+
+
+def _field_start(paragraph, instruction: str) -> None:
+    """Open a Word field: begin marker, instruction, separator; the cached result follows."""
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    _field_char(paragraph, "begin")
+    instr = OxmlElement("w:instrText")
+    instr.set(qn("xml:space"), "preserve")
+    instr.text = f" {instruction} "
+    paragraph.add_run()._r.append(instr)
+    _field_char(paragraph, "separate")
+
+
+def _add_field(paragraph, instruction: str, placeholder: str = "") -> None:
+    """Insert a one-paragraph Word field (PAGE, NUMPAGES) showing placeholder until Word computes it."""
+    _field_start(paragraph, instruction)
+    paragraph.add_run(placeholder)
+    _field_char(paragraph, "end")
+
+
+def _fill_toc(document, anchor, hint: str) -> None:
+    """Replace anchor with a TOC field prefilled with the document headings, so it reads well without page numbers."""
+    from docx.shared import Cm, Pt
+
+    entries = [
+        (int(p.style.name[-1]), p.text) for p in document.paragraphs
+        if p.style.name in ("Heading 1", "Heading 2", "Heading 3") and p.text.strip()
+    ] or [(1, hint)]
+    top = min(level for level, _ in entries)
+    for n, (level, text) in enumerate(entries):
+        p = anchor.insert_paragraph_before()
+        p.paragraph_format.left_indent = Cm(0.6 * (level - top))
+        p.paragraph_format.space_after = Pt(2)
+        if n == 0:
+            _field_start(p, _TOC_FIELD)
+        p.add_run(text).bold = level == top
+        if n == len(entries) - 1:
+            _field_char(p, "end")
+    anchor._p.getparent().remove(anchor._p)
+
+
+def _style_document(document, header_text: str) -> None:
+    """Page margins, body and heading typography, and a running header and page-number footer."""
+    from docx.shared import Cm, Pt, RGBColor
+
+    accent = RGBColor(*_ACCENT)
+    normal = document.styles["Normal"]
+    normal.font.name = "Calibri"
+    normal.font.size = Pt(11)
+    normal.paragraph_format.space_after = Pt(6)
+    normal.paragraph_format.line_spacing = 1.15
+    for name, size in (("Title", 26), ("Heading 1", 16), ("Heading 2", 13), ("Heading 3", 12), ("Heading 4", 11)):
+        style = document.styles[name]
+        style.font.color.rgb = accent
+        style.font.size = Pt(size)
+    for name in ("Heading 1", "Heading 2"):
+        document.styles[name].paragraph_format.space_before = Pt(18 if name == "Heading 1" else 12)
+
+    for section in document.sections:
+        section.top_margin = section.bottom_margin = Cm(2.5)
+        section.left_margin = section.right_margin = Cm(2.2)
+        section.different_first_page_header_footer = True  # keep the cover page clean
+        head = section.header.paragraphs[0]
+        head.alignment = 2
+        run = head.add_run(header_text)
+        run.font.size = Pt(9)
+        run.font.color.rgb = RGBColor(0x80, 0x80, 0x80)
+        foot = section.footer.paragraphs[0]
+        foot.alignment = 1
+        _add_field(foot, "PAGE", "1")
+        foot.add_run(" / ")
+        _add_field(foot, "NUMPAGES", "1")
+
+
 def _render_table(document, rows: List[str]) -> None:
     """Render a Markdown pipe-table (header, separator, body) into a Word table."""
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
     cells = [[c.strip() for c in r.strip().strip("|").split("|")] for r in rows]
     header, body = cells[0], cells[2:]
     table = document.add_table(rows=1, cols=len(header))
     table.style = "Light Grid Accent 1"
+    repeat = OxmlElement("w:tblHeader")  # repeat the header row on every page the table spans
+    repeat.set(qn("w:val"), "true")
+    table.rows[0]._tr.get_or_add_trPr().append(repeat)
     for i, h in enumerate(header):
-        _add_runs(table.rows[0].cells[i].paragraphs[0], h)
+        paragraph = table.rows[0].cells[i].paragraphs[0]
+        _add_runs(paragraph, h)
+        for run in paragraph.runs:
+            run.bold = True
     for row in body:
         wc = table.add_row().cells
         for i, val in enumerate(row[: len(header)]):
             _add_runs(wc[i].paragraphs[0], val)
+    document.add_paragraph()
 
 
-def _markdown_to_docx(document, md: str) -> None:
+def _render_code(document, code_lines: List[str]) -> None:
+    """Render a fenced code block as one monospaced, indented paragraph."""
+    from docx.shared import Cm, Pt
+
+    paragraph = document.add_paragraph()
+    paragraph.paragraph_format.left_indent = Cm(0.6)
+    for n, text in enumerate(code_lines):
+        run = paragraph.add_run(text)
+        run.font.name = _CODE_FONT
+        run.font.size = Pt(9)
+        if n < len(code_lines) - 1:
+            run.add_break()
+
+
+def _markdown_to_docx(document, md: str, skip_title: str = "") -> None:
     """A focused Markdown→DOCX renderer for the subset our templates emit."""
+    from docx.shared import Cm
+
     lines = md.splitlines()
     i = 0
     while i < len(lines):
@@ -159,6 +292,14 @@ def _markdown_to_docx(document, md: str) -> None:
         stripped = line.strip()
         if not stripped:
             i += 1
+            continue
+        if stripped.startswith(("```", "~~~")):
+            fence = stripped[:3]
+            j = i + 1
+            while j < len(lines) and not lines[j].strip().startswith(fence):
+                j += 1
+            _render_code(document, lines[i + 1:j])
+            i = j + 1
             continue
         if stripped.startswith("|") and i + 1 < len(lines) and set(lines[i + 1].strip()) <= set("|-: "):
             block = [line]
@@ -169,15 +310,23 @@ def _markdown_to_docx(document, md: str) -> None:
             _render_table(document, block)
             i = j
             continue
+        indent = (len(line) - len(line.lstrip())) // 2
         if stripped.startswith("#"):
             level = len(stripped) - len(stripped.lstrip("#"))
-            document.add_heading(stripped.lstrip("# ").strip(), level=min(level, 4))
-        elif stripped.startswith(("- ", "* ")):
-            indent = (len(line) - len(line.lstrip())) // 2
+            text = stripped.lstrip("# ").strip()
+            if not (level == 1 and text == skip_title):  # the cover page already shows the title
+                document.add_heading(text, level=min(level, 4))
+        elif stripped.startswith(("- ", "* ", "+ ")):
             p = document.add_paragraph(style="List Bullet 2" if indent else "List Bullet")
             _add_runs(p, stripped[2:])
+        elif _NUMBERED.match(stripped):
+            # Keep the source number as text: Word's List Number would continue counting across lists.
+            p = document.add_paragraph()
+            p.paragraph_format.left_indent = Cm(0.63 * (indent + 1))
+            p.paragraph_format.first_line_indent = Cm(-0.63)
+            _add_runs(p, stripped)
         elif stripped.startswith(">"):
-            document.add_paragraph(stripped.lstrip("> ").strip(), style="Intense Quote")
+            _add_runs(document.add_paragraph(style="Intense Quote"), stripped.lstrip("> ").strip())
         else:
             _add_runs(document.add_paragraph(), stripped)
         i += 1
@@ -185,31 +334,46 @@ def _markdown_to_docx(document, md: str) -> None:
 
 def export_docx(report_id: str, version: Optional[int] = None) -> ExportResult:
     from docx import Document
-    from docx.shared import Pt
+    from docx.shared import Pt, RGBColor
 
     state, content, diagrams, base = _load(report_id, version)
+    doc_title = content.get("title", "Software Requirements Specification")
+    lb = _DOCX_LABELS[detect_language(doc_title)]
     document = Document()
+    _style_document(document, doc_title)
 
-    document.add_paragraph()
-    title = document.add_heading(content.get("title", "Software Requirements Specification"), level=0)
+    for _ in range(6):  # push the cover block down the page
+        document.add_paragraph()
+    title = document.add_heading(doc_title, level=0)
     title.alignment = 1
     meta = document.add_paragraph()
     meta.alignment = 1
     run = meta.add_run(
-        f"Standard: {state.standard.upper()}  ·  Version {version or state.version}  ·  {utc_now_iso()[:10]}"
+        f"{lb['standard']}: {state.standard.upper()}  ·  {lb['version']} {version or state.version}"
+        f"  ·  {utc_now_iso()[:10]}"
     )
-    run.font.size = Pt(11)
+    run.font.size = Pt(12)
+    run.font.color.rgb = RGBColor(*_ACCENT)
     banner = _signoff_banner(report_id, version or state.version)
     if banner:
         status_p = document.add_paragraph()
         status_p.alignment = 1
-        status_p.add_run(re.sub(r"[>*]", "", banner).strip()).font.size = Pt(11)
+        status_run = status_p.add_run(re.sub(r"[>*]", "", banner).strip())
+        status_run.font.size = Pt(11)
+        status_run.bold = True
     document.add_page_break()
 
-    _markdown_to_docx(document, content.get("markdown_content", ""))
+    toc_heading = document.add_paragraph(lb["toc"], style="Title")
+    toc_heading.runs[0].font.size = Pt(18)
+    toc_anchor = document.add_paragraph()
+    document.add_page_break()
+
+    _markdown_to_docx(document, content.get("markdown_content", ""), skip_title=doc_title)
 
     # Diagrams: embed a PNG when one was saved, else note where to view it (DOCX has no SVG).
     if diagrams:
+        section = document.sections[-1]
+        usable = section.page_width - section.left_margin - section.right_margin
         document.add_heading("Design Diagrams", level=1)
         for d in diagrams:
             document.add_heading(d.get("title", d.get("type", "Diagram")), level=2)
@@ -218,7 +382,11 @@ def export_docx(report_id: str, version: Optional[int] = None) -> ExportResult:
             if png.startswith("data:image") and "," in png:
                 try:
                     raw = base64.b64decode(png.split(",", 1)[1])
-                    document.add_picture(io.BytesIO(raw))
+                    picture = document.add_picture(io.BytesIO(raw))
+                    if picture.width > usable:
+                        picture.height = int(picture.height * usable / picture.width)
+                        picture.width = usable
+                    document.paragraphs[-1].alignment = 1
                     added = True
                 except Exception:  # noqa: BLE001
                     added = False
@@ -228,6 +396,7 @@ def export_docx(report_id: str, version: Optional[int] = None) -> ExportResult:
                     style="Intense Quote",
                 )
 
+    _fill_toc(document, toc_anchor, lb["tocHint"])
     buf = io.BytesIO()
     document.save(buf)
     return ExportResult(

@@ -249,6 +249,13 @@ def test_saving_syncs_edited_fields_and_verification_uses_them(report_id):
     assert {f["code"] for f in result["findings"]} >= {"untestable", "traceability_needs_review"}
     assert result["metrics"]["source_grounding"] == 0
 
+    from app.services.report.review import set_requirement_review
+
+    set_requirement_review(report_id, "SRS-X-001", "approved", ReportManager.get_state(report_id).version)
+    result = run_verification(report_id)
+    assert "traceability_needs_review" not in {f["code"] for f in result["findings"]}
+    assert result["metrics"]["source_grounding"] == 100
+
 
 def test_an_old_edited_report_keeps_live_ids_but_never_reuses_them_after_deletion(report_id):
     from app.services.report.requirements_sync import current_requirements
