@@ -1,13 +1,15 @@
-"""Shared building blocks for SRS templates; requirements render deterministically, only narrative prose calls the LLM."""
+"""Shared building blocks for SRS templates; the ReACT agent writes every chapter, the deterministic renderers are its fallback."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+import json
 import re
-from typing import Any, Callable, Dict, List
+from typing import Any, Callable, Dict, List, Optional
 
+from app.services.report.react_writer import write_section
 from app.services.report.section_map import Subsection, distinct_states, group_by
-from app.utils.llm_client import LLMResponseError
+from app.utils.language import detect_language
 
 _SLUG_NON_WORD = re.compile(r"[^a-z0-9]+")
 
@@ -27,9 +29,10 @@ LABELS = {
         "rationale": "Rationale", "priority": "Priority", "verification": "Verification", "kind": "Kind",
         "actors": "Actors", "states": "states", "tags": "tags", "data": "data", "constraint": "Constraint",
         "interface": "Interface", "acceptance": "Acceptance criteria", "given": "Given", "when": "When",
-        "then": "Then", "traceability": "Traceability", "thread": "thread", "nodes": "graph node(s)",
-        "noGraph": "no graph link", "refDocs": "Reference documents", "definitions": "Definitions & Key Terms",
-        "reqCol": "Requirement", "graphCol": "Graph nodes", "threadCol": "Thread", "evidenceCol": "Meeting evidence",
+        # Not rendered any more; requirements_sync still reads them in documents written before.
+        "traceability": "Traceability", "thread": "thread",
+        "then": "Then", "refDocs": "Reference documents", "definitions": "Definitions & Key Terms",
+        "reqCol": "Requirement", "categoryCol": "Category",
         "verifCol": "Verification Method", "noneCat": "_No requirements in this category._",
         "noTrace": "_No requirements to trace._", "noVerify": "_No requirements to verify._",
         "noOpen": "_No open items._", "subject": "the system", "modal": "SHALL",
@@ -48,9 +51,9 @@ LABELS = {
         "rationale": "Lý do", "priority": "Ưu tiên", "verification": "Kiểm chứng", "kind": "Loại",
         "actors": "Tác nhân", "states": "trạng thái", "tags": "nhãn", "data": "dữ liệu", "constraint": "Ràng buộc",
         "interface": "Giao diện", "acceptance": "Tiêu chí chấp nhận", "given": "Khi", "when": "Lúc",
-        "then": "Thì", "traceability": "Truy vết", "thread": "luồng", "nodes": "nút đồ thị",
-        "noGraph": "không liên kết đồ thị", "refDocs": "Tài liệu tham chiếu", "definitions": "Định nghĩa & thuật ngữ",
-        "reqCol": "Yêu cầu", "graphCol": "Nút đồ thị", "threadCol": "Luồng", "evidenceCol": "Bằng chứng họp",
+        "traceability": "Truy vết", "thread": "luồng",
+        "then": "Thì", "refDocs": "Tài liệu tham chiếu", "definitions": "Định nghĩa & thuật ngữ",
+        "reqCol": "Yêu cầu", "categoryCol": "Danh mục",
         "verifCol": "Phương pháp kiểm chứng", "noneCat": "_Không có yêu cầu trong mục này._",
         "noTrace": "_Không có yêu cầu để truy vết._", "noVerify": "_Không có yêu cầu để kiểm chứng._",
         "noOpen": "_Không có hạng mục tồn đọng._", "subject": "hệ thống", "modal": "phải",
@@ -100,23 +103,26 @@ def _is_person(name: str, stakeholder_names: set) -> bool:
     return any(low in sn or sn in low for sn in stakeholder_names if sn)
 
 
-def curated_glossary(project: Dict[str, Any], limit: int = 12, maxlen: int = 140) -> List[str]:
-    """Short, de-duplicated domain terms for Definitions, without node summaries or participant names."""
-    stakeholder_names = {
-        str(s.get("name") or "").strip().lower()
-        for s in (project.get("stakeholders") or [])
-        if s.get("name")
-    }
+def curated_glossary(project: Dict[str, Any], limit: int = 12, maxlen: int = 140, lang: str = "") -> List[str]:
+    """Short, de-duplicated domain terms for Definitions, without participant names or how the term came up."""
+    names = participants(project)
+    stakeholder_names = {n.lower() for n in names}
     seen: set = set()
     out: List[str] = []
     for g in project.get("glossary") or []:
         name = str(g.get("name") or "").strip()
-        summary = truncate(str(g.get("summary") or ""), maxlen)
+        # Graph summaries also record the meeting that mentioned the term; only the definition stays.
+        summary = truncate(without_elicitation(str(g.get("summary") or ""), names), maxlen)
         key = name.lower()
         if not name or not summary or key in seen:
             continue
         # Skip non-term dumps, over-long names, and participant names.
-        if _NON_TERM.match(name) or len(name) > 40 or len(name.split()) > 5 or _is_person(name, stakeholder_names):
+        if (_NON_TERM.match(name) or _ELICITATION.search(name) or len(name) > 40 or len(name.split()) > 5
+                or _is_person(name, stakeholder_names)):
+            continue
+        # A term named or defined in another language mixes languages; English names inside a
+        # Vietnamese SRS are normal technical terms, so only a Vietnamese name in an English SRS is dropped.
+        if lang and (detect_language(summary) != lang or (lang == "en" and detect_language(name) == "vi")):
             continue
         seen.add(key)
         out.append(f"- **{name}:** {summary}")
@@ -138,6 +144,9 @@ class RenderContext:
     open_items: List[Dict[str, Any]]
     lang: str = "en"  # document language ("en" | "vi"); labels follow it
     llm: Any = None  # LLMClient, or None to force deterministic prose
+    tools: Dict[str, Any] = field(default_factory=dict)  # ReACT tools; empty means the deterministic fallback
+    previous: List[str] = field(default_factory=list)  # chapters written so far, for the next chapter's context
+    on_step: Optional[Callable[[str, Dict[str, Any]], None]] = None
 
 
 @dataclass
@@ -167,6 +176,63 @@ _META_SENTENCE = re.compile(
 )
 
 
+# Traces of how a requirement was elicited (who said it, in which meeting, thread or graph), not of the product.
+_ELICITATION = re.compile(
+    r"\b(meetings?|workshops?|transcripts?|knowledge graph|simulation|business analysts?|domain experts?)\b"
+    r"|(?-i:\bBA\b)|cuộc họp|buổi họp|biên bản|đồ thị tri thức|mô phỏng|nhà phân tích nghiệp vụ"
+    r"|chuyên gia (?:miền|lĩnh vực|nghiệp vụ)|(?<![\w&/])#\s*\d+\b|\b20\d\d-\d\d-\d\d\b"
+    r"|\((?:BA|Customer|Domain Expert|Khách hàng)\)|\b(?:he|she|they) (?:also )?(?:asked|proposed|said|noted)\b"
+    r"|\bround \d+\b|\bvòng \d+\b",
+    re.IGNORECASE,
+)
+_LIST_MARKER = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
+
+
+def participants(project: Dict[str, Any]) -> List[str]:
+    """Names of the people the requirements were elicited from."""
+    return [str(s.get("name") or "").strip() for s in project.get("stakeholders") or [] if s.get("name")]
+
+
+def without_elicitation(text: str, names: List[str]) -> str:
+    """The text without sentences that name a participant or refer to the meeting, a thread, the graph or a date."""
+    lowered = [n.casefold() for n in names if n]
+    out: List[str] = []
+    for line in (text or "").split("\n"):
+        # Headings are chapter structure; "### 2.1" would otherwise read as a "#2" thread reference.
+        if not line.strip() or line.lstrip().startswith("#"):
+            out.append(line)
+            continue
+        marker = _LIST_MARKER.match(line)
+        prefix = marker.group(0) if marker else ""
+        sentences = re.split(r"(?<=[.!?…])\s+", line[len(prefix):])
+        kept = [
+            s for s in sentences
+            if s.strip() and not _ELICITATION.search(s) and not any(n in s.casefold() for n in lowered)
+        ]
+        if kept:
+            out.append(prefix + " ".join(kept))
+    return "\n".join(out).strip()
+
+
+def srs_requirements(requirements: List[Dict[str, Any]], names: List[str]) -> List[Dict[str, Any]]:
+    """Requirement records as the SRS shows them: no participants as actors, no elicitation story in the rationale."""
+    lowered = {n.casefold() for n in names if n}
+    out = []
+    for r in requirements:
+        rec = dict(r)
+        rec["actors"] = [a for a in r.get("actors") or [] if str(a).strip().casefold() not in lowered]
+        if r.get("rationale"):
+            rec["rationale"] = without_elicitation(str(r["rationale"]), names)
+        if r.get("constraints"):
+            rec["constraints"] = [
+                {**c, "text": text}
+                for c in r["constraints"]
+                if (text := without_elicitation(str(c.get("text") or ""), names))
+            ]
+        out.append(rec)
+    return out
+
+
 def clean_product_summary(summary: str) -> str:
     """Drop meta sentences (about the workshop/ontology/document) so only product description remains."""
     sentences = re.split(r"(?<=[.!?])\s+", summary or "")
@@ -174,42 +240,163 @@ def clean_product_summary(summary: str) -> str:
     return " ".join(kept).strip()
 
 
-def llm_narrative(ctx: RenderContext, instruction: str, grounding: str, fallback: str) -> str:
-    """One or two grounded paragraphs of prose; falls back to `fallback` if the LLM is unavailable."""
-    if ctx.llm is None:
-        return fallback
-    lang_name = "Vietnamese" if ctx.lang == "vi" else "English"
-    system = (
-        "You write one section of a Software Requirements Specification about a software product. "
-        "Use only the grounding provided; do not invent facts, figures, laws or product names. "
-        "Describe the product and its purpose. Do NOT mention the requirements workshop, the simulation, the "
-        "meeting, the ontology, the knowledge graph, any prompt, or how this document was produced. "
-        f"Write plain prose with no Markdown headings, in {lang_name}. Be concise and factual."
-    )
-    user = f"{instruction}\n\n# Grounding\n{grounding}"
+Renderer = Callable[[RenderContext], str]
+Check = Callable[[str], bool]
+
+
+def llm_chapter(ctx: RenderContext, instruction: str, data: str, fallback: Renderer,
+                check: Optional[Check] = None) -> str:
+    """A whole chapter written by the ReACT agent; the fallback renders it when the agent fails or breaks the format."""
+    if ctx.llm is None or not ctx.tools:
+        return fallback(ctx)
     try:
-        text = ctx.llm.chat(
-            [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            temperature=0.3,
-            max_tokens=1200,
-        ).strip()
-        return text or fallback
-    except (LLMResponseError, Exception):  # noqa: BLE001 - prose must never break generation
-        return fallback
+        text = write_section(
+            ctx.llm,
+            instruction=instruction,
+            grounding=data,
+            previous="\n\n".join(ctx.previous),
+            tools=ctx.tools,
+            lang=ctx.lang,
+            on_step=ctx.on_step,
+            # Room for every requirement block or table row the chapter carries.
+            max_tokens=min(16000, 2000 + 300 * len(ctx.requirements)),
+        )
+    except Exception:  # noqa: BLE001 - a chapter must never break generation
+        return fallback(ctx)
+    if check is None:
+        # The prompt forbids it, and this guard keeps any participant or meeting mention out of the prose anyway.
+        # Checked chapters skip it: it could cut a requirement whose product domain is meetings.
+        text = without_elicitation(text, participants(ctx.project))
+    if text and (check is None or check(text)):
+        return text
+    if ctx.on_step:
+        ctx.on_step("rejected", {"reason": "format_check"})
+    return fallback(ctx)
+
+
+def agent_chapter(instruction: str, fallback: Renderer, data: Optional[Renderer] = None,
+                  check: Optional[Callable[[RenderContext], Check]] = None) -> Renderer:
+    """A section renderer: the agent writes the chapter from data(ctx), the product grounding by default."""
+    def render(ctx: RenderContext) -> str:
+        return llm_chapter(ctx, instruction, (data or project_grounding)(ctx), fallback,
+                           check(ctx) if check else None)
+    return render
+
+
+_EMPHASIS = re.compile(r"[*_`]")
+
+
+def _plain(text: str) -> str:
+    return " ".join(_EMPHASIS.sub("", text or "").split()).casefold()
+
+
+def blocks_check(reqs: List[Dict[str, Any]]) -> Check:
+    """Every requirement exactly once as its own #### block keeping its statement, and no block without an id."""
+    expected = {r["req_id"]: _plain(r.get("statement", "")) for r in reqs}
+
+    def check(text: str) -> bool:
+        # requirements_sync imports this module, so its parser is imported on use.
+        from app.services.report.requirements_sync import _REQ_ID, _iter_requirement_blocks
+
+        bodies: Dict[str, str] = {}
+        for heading, body, _ in _iter_requirement_blocks(text):
+            m = _REQ_ID.search(heading)
+            if not m or m.group(1) in bodies:
+                return False
+            bodies[m.group(1)] = _plain(body)
+        return bodies.keys() == expected.keys() and all(expected[i] in bodies[i] for i in expected)
+    return check
+
+
+def matrix_check(reqs: List[Dict[str, Any]]) -> Check:
+    """The verification matrix gives every requirement its own recorded method, as the editor reads it back."""
+    expected = {r["req_id"]: r.get("verification_method") or "inspection" for r in reqs}
+
+    def check(text: str) -> bool:
+        from app.services.report.requirements_sync import _verification_rows
+
+        found, methods = _verification_rows(text)
+        return (found or not expected) and all(methods.get(i) == m for i, m in expected.items())
+    return check
+
+
+def mentions_check(ids: List[str]) -> Check:
+    """Every listed requirement id appears in the chapter."""
+    return lambda text: all(f"[{i}]" in text for i in ids)
+
+
+_RECORD_FIELDS = ("req_id", "kind", "categories", "priority", "statement", "rationale", "actors", "states_modes",
+                  "constraints", "interfaces", "acceptance_criteria", "verification_method")
+
+REQUIREMENT_RULES = (
+    "Copy each requirement's id, statement and attribute values exactly; do not add, merge, split, reword or drop "
+    "requirements, and write no #### heading other than the requirement blocks."
+)
+
+
+def requirement_records(reqs: List[Dict[str, Any]], section_of: Optional[Callable[[Dict[str, Any]], str]] = None) -> str:
+    """The requirement records as one JSON object per line, for the agent to write from."""
+    lines = []
+    for r in reqs:
+        rec = {k: r[k] for k in _RECORD_FIELDS if r.get(k)}
+        if section_of:
+            rec["section"] = section_of(r)
+        lines.append(json.dumps(rec, ensure_ascii=False))
+    return "\n".join(lines) or "(no requirements)"
+
+
+def requirements_data(ctx: RenderContext, reqs: List[Dict[str, Any]], *, story: bool = False,
+                      schema: Optional[List[Subsection]] = None,
+                      classifier: Optional[Callable[[Dict[str, Any]], str]] = None, prefix: str = "") -> str:
+    """Subsection order, the block format by example, and the records each tagged with its subsection."""
+    out = []
+    section_of = None
+    if schema and classifier:
+        titles = {
+            key: f"{prefix}.{i} {vi if ctx.lang == 'vi' else en}" if prefix else (vi if ctx.lang == "vi" else en)
+            for i, (key, en, vi) in enumerate(schema, start=1)
+        }
+        section_of = lambda r: titles.get(classifier(r), "")  # noqa: E731
+        out.append("Subsections, in this order: " + "; ".join(titles.values()))
+    if reqs:
+        out.append("Format of one requirement block (an example from the first record; keep the heading line, the "
+                   "statement line and only the attribute lines a record has):\n"
+                   + render_requirement(reqs[0], story=story, lang=ctx.lang))
+    out.append("Requirement records, one JSON object per line:\n" + requirement_records(reqs, section_of))
+    return "\n\n".join(out)
+
+
+def introduction_data(ctx: RenderContext) -> str:
+    """Product grounding plus the reference documents and the glossary terms the Introduction lists."""
+    docs = ", ".join(ctx.project.get("source_documents") or []) or "N/A"
+    gloss = "\n".join(curated_glossary(ctx.project, lang=ctx.lang)) or "N/A"
+    return f"{project_grounding(ctx)}\nReference documents: {docs}\nGlossary terms:\n{gloss}"
+
+
+def introduction_md(ctx: RenderContext) -> str:
+    """Deterministic Introduction: the product summary, the reference documents and the glossary."""
+    lb = labels(ctx.lang)
+    docs = ", ".join(ctx.project.get("source_documents") or []) or "N/A"
+    desc = clean_product_summary(ctx.project.get("summary") or "")
+    lead = ("Tài liệu này đặc tả các yêu cầu phần mềm cho" if ctx.lang == "vi"
+            else "This document specifies the software requirements for")
+    out = [f"{lead} {ctx.project_name}. {desc}".strip(), "", f"**{lb['refDocs']}:** {docs}"]
+    gloss = curated_glossary(ctx.project, lang=ctx.lang)
+    if gloss:
+        out += ["", f"### {lb['definitions']}", *gloss]
+    return "\n".join(out)
 
 
 def project_grounding(ctx: RenderContext) -> str:
-    """Product-focused grounding without the brief's meta text, ontology or glossary, so prose does not parrot them."""
+    """Product-focused grounding without the brief's meta text, glossary or the elicitation participants."""
     p = ctx.project
-    stakeholders = "; ".join(
-        f"{s.get('name') or s.get('role')} ({s.get('role')})" for s in (p.get("stakeholders") or [])
-    )
+    actors = list(dict.fromkeys(str(a) for r in ctx.requirements for a in r.get("actors") or [] if a))
     capabilities = [truncate(r.get("statement", ""), 120) for r in ctx.requirements[:8] if r.get("statement")]
     caps_text = "\n".join(f"- {c}" for c in capabilities) or "N/A"
     return (
         f"Product name: {ctx.project_name}\n"
         f"Product description: {clean_product_summary(p.get('summary') or '') or 'N/A'}\n"
-        f"Stakeholders: {stakeholders or 'N/A'}\n"
+        f"Users and external systems: {', '.join(actors[:10]) or 'N/A'}\n"
         f"Key capabilities (from the requirements):\n{caps_text}"
     )
 
@@ -372,15 +559,20 @@ def criticality_md(ctx: RenderContext) -> str:
 
 
 def rtm_table(ctx: RenderContext) -> str:
-    """Requirements Traceability Matrix as a Markdown table (req ↔ graph nodes ↔ thread ↔ evidence)."""
+    """Requirements Traceability Matrix: each requirement to its category, priority and verification method."""
     lb = labels(ctx.lang)
-    if not ctx.rtm:
+    if not ctx.requirements:
         return lb["noTrace"]
-    header = f"| {lb['reqCol']} | {lb['graphCol']} | {lb['threadCol']} | {lb['evidenceCol']} |\n|---|---|---|---|"
+    crit = _CRITICALITY.get(ctx.lang, _CRITICALITY["en"])
+    verif = _VERIFICATION.get(ctx.lang, _VERIFICATION["en"])
+    header = (
+        f"| {lb['reqCol']} | {lb['categoryCol']} | {lb['priority']} | {lb['verifCol']} |\n|---|---|---|---|"
+    )
     rows = [
-        f"| [{r['req_id']}] | {len(r.get('graph_node_ids') or [])} | {r.get('thread_id', '')} | "
-        f"{', '.join('#' + str(x) for x in (r.get('source_rowids') or [])) or '—'} |"
-        for r in ctx.rtm
+        f"| [{r['req_id']}] | {lb['groups'].get(r.get('kind'), r.get('kind') or '—')} | "
+        f"{crit.get(r.get('priority', 'unknown'), crit['unknown'])} | "
+        f"{verif.get(r.get('verification_method', 'inspection'), verif['inspection'])} |"
+        for r in ctx.requirements
     ]
     return header + "\n" + "\n".join(rows)
 
@@ -409,6 +601,62 @@ def open_items_md(ctx: RenderContext) -> str:
         for oi in ctx.open_items
     ]
     return "\n".join(rows)
+
+
+def _verification_label(r: Dict[str, Any], lang: str) -> str:
+    verif = _VERIFICATION.get(lang, _VERIFICATION["en"])
+    return verif.get(r.get("verification_method") or "inspection", verif["inspection"])
+
+
+def verification_data(ctx: RenderContext) -> str:
+    """The matrix the editor reads back: its exact header and each requirement with its method label."""
+    lb = labels(ctx.lang)
+    rows = "\n".join(f"- [{r['req_id']}] {_verification_label(r, ctx.lang)}: {truncate(r.get('statement', ''), 120)}"
+                     for r in ctx.requirements) or "(no requirements)"
+    return (
+        f"Write one Markdown table with exactly the header | {lb['reqCol']} | {lb['verifCol']} | and one row "
+        f"per requirement, | [<id>] | <method label> |, using the method label given below. Prose around the "
+        f"table is allowed.\n\nRequirements:\n{rows}"
+    )
+
+
+def rtm_data(ctx: RenderContext) -> str:
+    """Each requirement with the category, priority and verification labels its traceability row shows."""
+    lb = labels(ctx.lang)
+    crit = _CRITICALITY.get(ctx.lang, _CRITICALITY["en"])
+    rows = "\n".join(
+        f"- [{r['req_id']}] {lb['groups'].get(r.get('kind'), r.get('kind') or '—')} | "
+        f"{crit.get(r.get('priority', 'unknown'), crit['unknown'])} | {_verification_label(r, ctx.lang)}"
+        for r in ctx.requirements
+    ) or "(no requirements)"
+    return (
+        f"Write the matrix as one Markdown table with the columns | {lb['reqCol']} | {lb['categoryCol']} | "
+        f"{lb['priority']} | {lb['verifCol']} |, one row per requirement, the id as [<id>].\n\nRequirements:\n{rows}"
+    )
+
+
+def open_items_data(ctx: RenderContext) -> str:
+    """The unresolved TBD / TBR items and the requirement each one affects."""
+    rows = [json.dumps({k: v for k, v in {"id": oi.get("id"), "kind": oi.get("kind"), "text": oi.get("text"),
+                                           "requirement": oi.get("req_id")}.items() if v}, ensure_ascii=False)
+            for oi in ctx.open_items]
+    return "Open items, one JSON object per line:\n" + ("\n".join(rows) or "(none: say there are no open items)")
+
+
+def verification_chapter(instruction: str) -> Renderer:
+    """A verification matrix chapter the agent writes, checked so the editor can still read every method."""
+    return agent_chapter(instruction, verification_matrix, verification_data, lambda ctx: matrix_check(ctx.requirements))
+
+
+def rtm_chapter(instruction: str, fallback: Optional[Renderer] = None) -> Renderer:
+    """A traceability matrix chapter the agent writes, checked to cover every requirement."""
+    return agent_chapter(instruction, fallback or rtm_table, rtm_data,
+                         lambda ctx: mentions_check([r["req_id"] for r in ctx.requirements]))
+
+
+def open_items_chapter(instruction: str) -> Renderer:
+    """An open items chapter the agent writes from the TBD / TBR records."""
+    return agent_chapter(instruction, open_items_md, open_items_data)
 
 
 class SrsTemplate:

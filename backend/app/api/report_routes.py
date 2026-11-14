@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import threading
 from typing import Any, Dict
 
@@ -15,6 +16,7 @@ from app.services.report.export import ExportError, ExportFormatError, ExportNot
 from app.services.report.generator import generate_and_save_report
 from app.services.report.graph_sync import sync_in_background
 from app.services.report.identifiers import build_rtm
+from app.services.report.react_writer import AgentLog
 from app.services.report.requirements_sync import current_requirements
 from app.services.report.review import (
     ReviewConflict,
@@ -139,6 +141,16 @@ def report_realtime(report_id: str):
     if state is None:
         return jsonify({"success": False, "error": "Report not found"}), 404
     return jsonify({"success": True, "data": _realtime_payload(state)})
+
+
+@report_bp.get("/<report_id>/agent-log")
+def report_agent_log(report_id: str):
+    """The chapter writer's steps from line from_line on (tool calls, results, rejections), for live display."""
+    if not ReportManager.is_valid_report_id(report_id) or ReportManager.get_state(report_id) is None:
+        return jsonify({"success": False, "error": "Report not found"}), 404
+    from_line = max(0, request.args.get("from_line", 0, type=int) or 0)
+    path = os.path.join(ReportManager.report_dir(report_id), "agent_log.jsonl")
+    return jsonify({"success": True, "data": AgentLog.read(path, from_line)})
 
 
 def _settle_simulation_reports(sim_id: str) -> None:

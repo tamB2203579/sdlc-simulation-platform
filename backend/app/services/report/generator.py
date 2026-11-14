@@ -18,12 +18,14 @@ from app.services.report.identifiers import (
     carry_over_ids,
     derive_domain,
 )
+from app.services.report.react_writer import MAX_TOOL_CALLS, PREVIOUS_CHAPTER_CHARS, AgentLog, build_tools
 from app.services.report.requirements_sync import current_requirements
 from app.services.report.templates import RenderContext, get_template
+from app.services.report.templates.base import participants, srs_requirements
 from app.services.requirements import RequirementNormalizer, RequirementSet
-from app.services.requirements.normalizer import GRAPH_LINK_METHOD
+from app.services.requirements.normalizer import GRAPH_LINK_METHOD, LANGUAGE_RULE
 from app.utils.json_store import write_json_atomic
-from app.utils.language import detect_document_language, detect_language
+from app.utils.language import detect_document_language, detect_language, project_language
 from app.utils.llm_client import LLMClient
 from app.utils.locks import KeyedLocks
 from app.utils.logger import get_logger
@@ -36,18 +38,6 @@ ProgressCallback = Callable[[str, int], None]
 # Standards compiling at once wait for the first one to normalize the meeting.
 _requirement_locks: KeyedLocks[threading.Lock] = KeyedLocks(threading.Lock)
 
-
-def _document_language(summary: str, requirements: List[dict]) -> str:
-    """SRS language follows the input brief; the requirements only decide when the brief is empty.
-
-    A long run of requirement statements used to outweigh the brief (and English
-    sentences with "can"/"no" even read as Vietnamese stopwords), flipping an
-    English brief to a Vietnamese document - so the brief is now authoritative.
-    """
-    brief = (summary or "").strip()
-    if brief:
-        return detect_language(brief)
-    return detect_document_language("", [str(r.get("statement") or "") for r in requirements])
 
 _SUBHEADING = re.compile(r"^###\s+(.*)$", re.MULTILINE)
 def _toc_entry(title: str, anchor: str, body: str) -> dict:
@@ -87,30 +77,57 @@ def outline_from_markdown(markdown: str, previous: Optional[List[dict]] = None) 
     return toc
 
 
-def _meeting_requirements(simulation_id: str, llm_client: Any, zep_client: Any, graph_id: Optional[str]) -> RequirementSet:
-    """The meeting's one requirement set, normalized once so every standard and the agent share its ids."""
+def _zep(zep_client: Any, graph_id: Optional[str]) -> Any:
+    """The given Zep client, else a configured one when there is a graph, else None."""
+    if zep_client is not None or not graph_id:
+        return zep_client
+    try:
+        from app.utils.zep_client import get_zep_client
+
+        return get_zep_client()
+    except Exception as exc:  # noqa: BLE001 - graph links and graph search are optional
+        logger.warning("Zep unavailable, the report will have no graph links or graph search: %s", exc)
+        return None
+
+
+def _mixes_languages(req_set: RequirementSet, language: str) -> bool:
+    """True when an English set still carries Vietnamese text, such as untranslated UI messages."""
+    # Only this direction is reliable: English terms inside Vietnamese text are normal and read as English.
+    if language != "en":
+        return False
+    texts = [item.statement for item in req_set.items]
+    texts += [str(ac.get(key) or "") for item in req_set.items for ac in item.acceptance_criteria for key in ("given", "when", "then")]
+    texts += [str(c.get("text") or "") for item in req_set.items for c in item.constraints]
+    return any(detect_language(text) == "vi" for text in texts)
+
+
+def _meeting_requirements(
+    simulation_id: str, llm_client: Any, zep: Any, graph_id: Optional[str], language: str
+) -> RequirementSet:
+    """The meeting's one requirement set in the project language, normalized once so every standard shares its ids."""
     store = RunStore(SimulationManager.sim_dir(simulation_id))
     with _requirement_locks.get(simulation_id):
         saved = store.load_requirements()
-        zep = zep_client
-        if zep is None and graph_id:
-            try:
-                from app.utils.zep_client import get_zep_client
-
-                zep = get_zep_client()
-            except Exception as exc:  # noqa: BLE001 - graph links are optional
-                logger.warning("Zep unavailable, requirements will have no graph links: %s", exc)
         normalizer = RequirementNormalizer(llm_client=llm_client, zep_client=zep, graph_id=graph_id)
         if saved is not None:
             req_set = RequirementSet.from_dict(saved)
-            # Linked by an older method: refresh only the graph links, so ids and statements stay put.
-            if zep is not None and graph_id and req_set.stats.get("graph_link_method") != GRAPH_LINK_METHOD:
-                try:
-                    req_set = normalizer.relink(req_set, graph_id)
-                    store.save_requirements(req_set.to_dict())
-                except Exception as exc:  # noqa: BLE001 - the old links are still usable
-                    logger.warning("Relinking requirements to the graph failed; keeping the saved links: %s", exc)
-            return req_set
+            written_in = req_set.stats.get("language") or detect_document_language(
+                "", [item.statement for item in req_set.items]
+            )
+            # A set in another language, or written before literals were translated and still mixing
+            # languages, would mix them in the SRS too, so it is normalized again.
+            stale_mix = req_set.stats.get("language_rule") != LANGUAGE_RULE and _mixes_languages(req_set, language)
+            if written_in == language and not stale_mix:
+                # Linked by an older method: refresh only the graph links, so ids and statements stay put.
+                if zep is not None and graph_id and req_set.stats.get("graph_link_method") != GRAPH_LINK_METHOD:
+                    try:
+                        req_set = normalizer.relink(req_set, graph_id)
+                        store.save_requirements(req_set.to_dict())
+                    except Exception as exc:  # noqa: BLE001 - the old links are still usable
+                        logger.warning("Relinking requirements to the graph failed; keeping the saved links: %s", exc)
+                return req_set
+            logger.info("Requirements of %s are in %s, the project in %s: normalizing again",
+                        simulation_id, written_in, language)
 
         req_set = normalizer.normalize(simulation_id)
         store.save_requirements(req_set.to_dict())
@@ -152,8 +169,15 @@ def generate_and_save_report(
         project_name = project.name if project else state.project_id
         graph_id = state.graph_id or (sim.graph_id if sim else None)
 
+        # Same rule as the personas, the meeting and the normalizer: the uploaded documents set the language.
+        lang = project_language(
+            (ProjectManager.get_extracted_text(state.project_id) if state.project_id else "") or "",
+            (project.simulation_requirement if project else "") or "",
+        )
+
         report("Analyzing meeting results...", 8)
-        req_set = _meeting_requirements(state.simulation_id, llm_client, zep_client, graph_id)
+        zep = _zep(zep_client, graph_id)
+        req_set = _meeting_requirements(state.simulation_id, llm_client, zep, graph_id, lang)
         write_json_atomic(
             os.path.join(ReportManager.report_dir(report_id), "requirement_set.json"),
             req_set.to_dict(),
@@ -168,18 +192,25 @@ def generate_and_save_report(
         open_items = [{**oi.to_dict(), "req_id": srs_of.get(oi.item_id)} for oi in req_set.open_items]
 
         template = get_template(state.standard)
-        lang = _document_language(req_set.project.summary, requirements)
+        project_meta = req_set.project.to_dict()
+        # The SRS stands alone: the records it renders carry no trace of who raised them or where.
+        shown = srs_requirements(requirements, participants(project_meta))
         ctx = RenderContext(
             project_name=project_name,
             domain=domain,
             standard=state.standard,
-            project=req_set.project.to_dict(),
-            requirements=requirements,
+            project=project_meta,
+            requirements=shown,
             rtm=rtm,
             open_items=open_items,
             lang=lang,
             llm=llm_client,
+            tools=build_tools(
+                shown, RunStore(SimulationManager.sim_dir(state.simulation_id)).db_path, zep, graph_id
+            ),
         )
+        agent_log = AgentLog(os.path.join(ReportManager.report_dir(report_id), "agent_log.jsonl"))
+        agent_log.reset()
 
         title = f"{template.title_for(lang)} — {project_name}"
         parts: List[str] = [f"# {title}\n"]
@@ -187,9 +218,19 @@ def generate_and_save_report(
         sections = template.sections()
         span = 95 - 25  # progress window reserved for rendering
         for idx, section in enumerate(sections):
-            report(f"Writing: {section.title}", 25 + int(span * idx / max(1, len(sections))))
-            body = section.render(ctx)
             heading = section.title_for(lang)
+            stage = f"Writing: {section.title}"
+            pct = 25 + int(span * idx / max(1, len(sections)))
+            report(stage, pct)
+
+            def on_step(action: str, details: dict, heading=heading, stage=stage, pct=pct) -> None:
+                agent_log.log(action, heading, details)
+                if action == "tool_call":
+                    report(f"{stage} — {details['name']} {details['count']}/{MAX_TOOL_CALLS}", pct)
+
+            ctx.on_step = on_step
+            body = section.render(ctx)
+            ctx.previous.append(f"{heading}\n{body[:PREVIOUS_CHAPTER_CHARS]}")
             parts.append(f"## {heading}\n\n{body}")
             toc.append(_toc_entry(heading, section.anchor, body))
             content = {

@@ -91,6 +91,22 @@ def test_llm_chat_no_choices(llm_client, monkeypatch):
         llm_client.chat(messages=[{"role": "user", "content": "hello"}])
 
 
+def test_chat_with_stop_streams_and_cuts_at_the_first_stop_string(llm_client, monkeypatch):
+    """Verify chat with stop streams, cuts the content at the stop string, closes the stream, and sends no stop param."""
+    pieces = ['<tool_call>{"name": "x"}</tool', '_call>Result of x: made up', " and more"]
+    chunks = [MagicMock(choices=[MagicMock(delta=MagicMock(content=p), finish_reason=None)]) for p in pieces]
+    stream = MagicMock()
+    stream.__iter__.return_value = iter(chunks)
+    sent = {}
+    monkeypatch.setattr(llm_client.client.chat.completions, "create", lambda **kw: sent.update(kw) or stream)
+
+    reply = llm_client.chat(messages=[{"role": "user", "content": "hi"}], stop=["</tool_call>"])
+
+    assert reply == '<tool_call>{"name": "x"}'
+    assert sent["stream"] is True and "stop" not in sent
+    stream.close.assert_called_once()
+
+
 def test_llm_chat_truncated_length(llm_client, monkeypatch):
     """Verify chat raises LLMResponseError with finish_reason='length' when truncated."""
     mock_choice = MagicMock()

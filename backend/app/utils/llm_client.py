@@ -77,6 +77,7 @@ class LLMClient:
         temperature: float = 0.7,
         max_tokens: Optional[int] = 4096,
         response_format: Optional[Dict] = None,
+        stop: Optional[List[str]] = None,
     ) -> str:
         """Send a chat request and return the response text."""
 
@@ -87,6 +88,8 @@ class LLMClient:
             kwargs["max_tokens"] = max_tokens
         if response_format is not None:
             kwargs["response_format"] = response_format
+        if stop:
+            return self._chat_until(kwargs, stop)
 
         response = self.client.chat.completions.create(**kwargs)
         choices = response.choices or []
@@ -100,6 +103,30 @@ class LLMClient:
                 finish_reason="length",
             )
         return _strip_code_fence(choice.message.content or "")
+
+    def _chat_until(self, kwargs: Dict[str, Any], stop: List[str]) -> str:
+        """Stream the reply and cut it at the first stop string in the content, closing the stream there."""
+        # Not the API stop parameter: reasoning models' providers match it inside the reasoning and return nothing.
+        stream = self.client.chat.completions.create(**kwargs, stream=True)
+        text, finish, seen = "", None, False
+        try:
+            for chunk in stream:
+                if not chunk.choices:
+                    continue
+                seen = True
+                choice = chunk.choices[0]
+                text += (choice.delta.content if choice.delta else None) or ""
+                finish = choice.finish_reason or finish
+                cuts = [i for s in stop if (i := text.find(s)) >= 0]
+                if cuts:
+                    return _strip_code_fence(text[: min(cuts)])
+        finally:
+            stream.close()
+        if not seen:
+            raise LLMResponseError("LLM returned no choices")
+        if finish == "length":
+            raise LLMResponseError("LLM output was truncated at the token limit", finish_reason="length")
+        return _strip_code_fence(text)
 
     def chat_json(
         self,
