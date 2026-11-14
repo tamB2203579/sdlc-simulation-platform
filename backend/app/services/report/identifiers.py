@@ -72,6 +72,7 @@ def _requirement_record(item: CanonicalItem, req_id: str) -> Dict[str, Any]:
         "thread_id": item.thread_id,
         "status": item.status,
         "kind": item.kind,
+        "title": item.title,
         "statement": item.statement,
         "categories": list(item.categories),
         "rationale": item.rationale,

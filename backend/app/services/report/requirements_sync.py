@@ -22,13 +22,22 @@ _HIGHER_HEADING = re.compile(r"^#{1,3}\s")
 _BOLD = re.compile(r"\*\*")
 # The rendered obligation lead-in the templates prepend; stripped to recover the core statement.
 _LEAD_IN = re.compile(r"^(the system|hệ thống)\s+(shall|must|phải|cần)\s+", re.IGNORECASE)
-_STORY = re.compile(r"^\*\*As\*\* (.+?), \*\*I want\*\* (.+?)(?: \*\*so that\*\* (.+?))?\.$", re.IGNORECASE)
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 
 
 def _labels(key: str) -> str:
     """Regex alternation of one rendered field label in every document language."""
     return "|".join(re.escape(LABELS[lang][key]) for lang in LABELS)
+
+
+# The user-story line in either language; the lead before the statement is optional, as older documents lack it.
+_STORY = re.compile(
+    rf"^\*\*(?:{_labels('storyAs')})\*\* (.+?), \*\*(?:{_labels('storyWant')})\*\* (?:(?:{_labels('storyLead')}) )?(.+?)"
+    rf"(?: \*\*(?:{_labels('storySo')})\*\* (.+?))?\.$",
+    re.IGNORECASE,
+)
+# The actor a story names when its record has none, so it is not mistaken for an edited actor.
+_DEFAULT_ACTORS = {LABELS[lang]["storyActor"] for lang in LABELS}
 
 
 # The attribute lines the templates render (see templates/base.py), parsed back from an edited block.
@@ -288,8 +297,10 @@ def sync_requirements(
                     record["rationale"] = rationale
             if "actors" in fields or "actors" in prior_fields:
                 record["actors"] = fields.get("actors", [])
-            story = next((_STORY.fullmatch(line.strip()) for line in body.splitlines() if line.startswith("**As** ")), None)
-            if story and "actors" not in fields and story.group(1) != (record.get("actors") or ["a user"])[0]:
+            story = next((m for line in body.splitlines() if (m := _STORY.fullmatch(line.strip()))), None)
+            current = (record.get("actors") or [None])[0]
+            if story and "actors" not in fields and story.group(1) != current and (
+                    current or story.group(1) not in _DEFAULT_ACTORS):
                 record["actors"] = [story.group(1)]
             if "constraints" in fields or "constraints" in prior_fields:
                 original = {truncate(c.get("text", ""), 200): c for c in record.get("constraints") or []}

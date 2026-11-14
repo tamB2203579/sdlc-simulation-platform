@@ -21,9 +21,8 @@ from app.services.report.identifiers import (
 from app.services.report.react_writer import MAX_TOOL_CALLS, PREVIOUS_CHAPTER_CHARS, AgentLog, build_tools
 from app.services.report.requirements_sync import current_requirements
 from app.services.report.templates import RenderContext, get_template
-from app.services.report.templates.base import participants, srs_requirements
 from app.services.requirements import RequirementNormalizer, RequirementSet
-from app.services.requirements.normalizer import GRAPH_LINK_METHOD, LANGUAGE_RULE
+from app.services.requirements.normalizer import GRAPH_LINK_METHOD, LANGUAGE_RULE, WRITING_RULE
 from app.utils.json_store import write_json_atomic
 from app.utils.language import detect_document_language, detect_language, project_language
 from app.utils.llm_client import LLMClient
@@ -117,7 +116,9 @@ def _meeting_requirements(
             # A set in another language, or written before literals were translated and still mixing
             # languages, would mix them in the SRS too, so it is normalized again.
             stale_mix = req_set.stats.get("language_rule") != LANGUAGE_RULE and _mixes_languages(req_set, language)
-            if written_in == language and not stale_mix:
+            # A set written under older statement or rationale wording would carry that wording into the SRS.
+            stale_wording = req_set.stats.get("writing_rule") != WRITING_RULE
+            if written_in == language and not stale_mix and not stale_wording:
                 # Linked by an older method: refresh only the graph links, so ids and statements stay put.
                 if zep is not None and graph_id and req_set.stats.get("graph_link_method") != GRAPH_LINK_METHOD:
                     try:
@@ -126,8 +127,8 @@ def _meeting_requirements(
                     except Exception as exc:  # noqa: BLE001 - the old links are still usable
                         logger.warning("Relinking requirements to the graph failed; keeping the saved links: %s", exc)
                 return req_set
-            logger.info("Requirements of %s are in %s, the project in %s: normalizing again",
-                        simulation_id, written_in, language)
+            logger.info("Requirements of %s are in %s (wording rule %s), the project in %s: normalizing again",
+                        simulation_id, written_in, req_set.stats.get("writing_rule"), language)
 
         req_set = normalizer.normalize(simulation_id)
         store.save_requirements(req_set.to_dict())
@@ -162,7 +163,6 @@ def generate_and_save_report(
             progress_callback(message, progress)
 
     try:
-        # Without a client the narrative chapters, product context and glossary fall back to plain text.
         llm_client = llm_client or LLMClient()
         sim = SimulationManager.get_simulation(state.simulation_id)
         project = ProjectManager.get_project(state.project_id) if state.project_id else None
@@ -193,20 +193,18 @@ def generate_and_save_report(
 
         template = get_template(state.standard)
         project_meta = req_set.project.to_dict()
-        # The SRS stands alone: the records it renders carry no trace of who raised them or where.
-        shown = srs_requirements(requirements, participants(project_meta))
         ctx = RenderContext(
             project_name=project_name,
             domain=domain,
             standard=state.standard,
             project=project_meta,
-            requirements=shown,
+            requirements=requirements,
             rtm=rtm,
             open_items=open_items,
             lang=lang,
             llm=llm_client,
             tools=build_tools(
-                shown, RunStore(SimulationManager.sim_dir(state.simulation_id)).db_path, zep, graph_id
+                requirements, RunStore(SimulationManager.sim_dir(state.simulation_id)).db_path, zep, graph_id
             ),
         )
         agent_log = AgentLog(os.path.join(ReportManager.report_dir(report_id), "agent_log.jsonl"))
@@ -216,6 +214,7 @@ def generate_and_save_report(
         parts: List[str] = [f"# {title}\n"]
         toc: List[dict] = []
         sections = template.sections()
+        ctx.outline = [section.title_for(lang) for section in sections]
         span = 95 - 25  # progress window reserved for rendering
         for idx, section in enumerate(sections):
             heading = section.title_for(lang)

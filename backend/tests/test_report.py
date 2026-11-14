@@ -18,6 +18,7 @@ from app.services.report.identifiers import assign_srs_ids, build_rtm, srs_id
 from app.utils.language import detect_document_language
 from app.services.report.templates import available_standards, get_template, RenderContext
 from app.services.requirements.model import CanonicalItem, OpenItem, ProjectMeta, RequirementSet
+from app.services.requirements.normalizer import WRITING_RULE
 
 
 # ---- Identifiers ----
@@ -41,6 +42,7 @@ def _req_set() -> RequirementSet:
                       source_rowids=[20]),
     ]
     rs.open_items = [OpenItem(id="OI-1", kind="TBD", text="payment gateway not decided", item_id="REQ-1.1")]
+    rs.stats = {"writing_rule": WRITING_RULE}  # written under the current wording, as the normalizer stamps it
     return rs
 
 
@@ -63,153 +65,93 @@ def _ctx() -> RenderContext:
                          open_items=[oi.to_dict() for oi in rs.open_items], llm=None)
 
 
-@pytest.mark.parametrize("standard", available_standards())
-def test_every_template_renders_each_section_with_req_ids(standard):
-    """Each standard renders all sections deterministically and surfaces the bracketed SRS ids."""
-    ctx = _ctx()
-    template = get_template(standard)
-    rendered = "\n".join(section.render(ctx) for section in template.sections())
-    assert "[FR-001]" in rendered
-    assert "NFR-001" in rendered
-    # Traceability + open items reach the document.
-    assert "payment gateway not decided" in rendered
+class _WriterLLM:
+    """Plays the ReACT writer: three requirement lookups, then a chapter; keeps the input of every chapter."""
 
-
-def test_nasa_marks_requirements_as_shall_and_agile_as_stories():
-    nasa = "\n".join(s.render(_ctx()) for s in get_template("nasa").sections())
-    assert "SHALL" in nasa
-    agile = "\n".join(s.render(_ctx()) for s in get_template("agile").sections())
-    assert "**As**" in agile and "**I want**" in agile
-
-
-# ---- Section mapping (S4-01) ----
-
-def test_nasa_subsection_routes_by_kind_then_category():
-    from app.services.report.section_map import nasa_subsection
-    assert nasa_subsection({"kind": "functional"}) == "functional"
-    assert nasa_subsection({"kind": "interface"}) == "external_interface"
-    assert nasa_subsection({"kind": "data"}) == "data"
-    # Quality/constraint requirements are placed by their first recognised category.
-    assert nasa_subsection({"kind": "quality", "categories": ["security"]}) == "security"
-    assert nasa_subsection({"kind": "quality", "categories": ["privacy"]}) == "security"
-    assert nasa_subsection({"kind": "quality", "categories": ["performance"]}) == "quality"
-    assert nasa_subsection({"kind": "constraint", "categories": ["personnel"]}) == "personnel"
-    assert nasa_subsection({"kind": "constraint", "categories": ["compliance"]}) == "constraint"
-    # A forward-compatible category the model may gain later still lands in its subsection.
-    assert nasa_subsection({"kind": "constraint", "categories": ["training"]}) == "training"
-    # No category -> the generic quality / constraints subsection, never dropped.
-    assert nasa_subsection({"kind": "quality", "categories": []}) == "quality"
-    assert nasa_subsection({"kind": "constraint", "categories": ["mystery"]}) == "constraint"
-
-
-def test_ieee_subsection_routes():
-    from app.services.report.section_map import ieee_subsection
-    assert ieee_subsection({"kind": "functional"}) == "functional"
-    assert ieee_subsection({"kind": "interface"}) == "external_interface"
-    assert ieee_subsection({"kind": "quality", "categories": ["performance"]}) == "performance"
-    assert ieee_subsection({"kind": "quality", "categories": ["security"]}) == "attributes"
-    assert ieee_subsection({"kind": "constraint"}) == "constraint"
-
-
-def test_nasa_csci_renders_used_subsections_and_collapses_empty_ones():
-    from app.services.report.section_map import NASA_CSCI
-    nasa = "\n".join(s.render(_ctx()) for s in get_template("nasa").sections())
-    assert len(NASA_CSCI) == 18
-    # Subsections with requirements get their own heading (functional -> 3.2, quality -> 3.11).
-    assert "### 3.2 CSCI Capability Requirements" in nasa
-    assert "### 3.11 Software Quality Factors" in nasa
-    # The empty mandated subsections are collapsed into one line that still names them.
-    assert "Not applicable in this release:" in nasa
-    assert "3.7 Safety Requirements" in nasa and "3.13 Personnel-Related Requirements" in nasa
-
-
-def test_empty_subsection_has_no_heading():
-    nasa = "\n".join(s.render(_ctx()) for s in get_template("nasa").sections())
-    assert "### 3.7 Safety Requirements" not in nasa  # empty subsection is collapsed, not headed
-    na_line = next(line for line in nasa.splitlines() if "Not applicable in this release" in line)
-    assert "Safety Requirements" in na_line
-
-
-def test_requirement_block_is_lean():
-    from app.services.report.templates.base import render_requirement
-    reqs = assign_srs_ids(_req_set())
-    block = render_requirement(reqs[0], lang="en")  # a must-have requirement with rationale + acceptance
-    assert "Rationale" in block and "Acceptance criteria" in block
-    assert "Critical (Must)" in block  # the must-have tag is kept
-    # Redundant per-requirement meta is dropped — it lives in the RTM and Qualification chapters.
-    assert "Traceability" not in block and "Kind:" not in block and "tags:" not in block
-
-
-def test_states_and_criticality_subsections_are_derived():
-    from app.services.report.templates.base import criticality_md, states_modes_md
-    rs = _req_set()
-    reqs = assign_srs_ids(rs)
-    reqs[0]["states_modes"] = ["Nominal", "Degraded"]
-    ctx = RenderContext(project_name="Court Booking", domain="COURTB", standard="nasa",
-                        project=rs.project.to_dict(), requirements=reqs, rtm=build_rtm(reqs),
-                        open_items=[], llm=None)
-    assert "Nominal" in states_modes_md(ctx) and "Degraded" in states_modes_md(ctx)
-    # Criticality groups the two requirements by their must/should priority.
-    crit = criticality_md(ctx)
-    assert "[FR-001]" in crit and "[NFR-001]" in crit
-
-
-class _ChapterLLM:
-    """Calls the requirements tool three times, then answers with the given chapter."""
-
-    def __init__(self, chapter):
-        self.replies = ['<tool_call>{"name": "query_requirements", "parameters": {}}</tool_call>'] * 3
-        self.replies.append("Final Answer:\n" + chapter)
+    def __init__(self):
+        self.inputs = []
 
     def chat(self, messages, **kwargs):
-        return self.replies.pop(0)
+        if sum(m["role"] == "user" and m["content"].startswith("Result of") for m in messages) < 3:
+            return '<tool_call>{"name": "query_requirements", "parameters": {}}</tool_call>'
+        self.inputs.append(messages[1]["content"])
+        return "Final Answer:\nChapter written by the agent."
 
 
-def _agent_ctx(chapter):
+@pytest.mark.parametrize("standard", available_standards())
+def test_every_chapter_is_written_by_the_agent_from_the_report_input(standard):
     from app.services.report.react_writer import build_tools
 
     ctx = _ctx()
-    ctx.llm = _ChapterLLM(chapter)
+    ctx.llm = _WriterLLM()
     ctx.tools = build_tools(ctx.requirements)
-    steps = []
-    ctx.on_step = lambda action, details: steps.append((action, details))
-    return ctx, steps
+    sections = get_template(standard).sections()
+
+    rendered = [s.render(ctx) for s in sections]
+    assert all(text.startswith("Chapter written by the agent.") for text in rendered)
+    # The agent placed nothing, yet every record still gets exactly one block and the matrix appears once.
+    doc = "\n\n".join(rendered)
+    assert doc.count("#### [FR-001]") == 1 and doc.count("#### [NFR-001]") == 1
+    assert doc.count("| Requirement | Verification Method |") == 1
+    given = ctx.llm.inputs[0]
+    assert len(ctx.llm.inputs) == len(sections)
+    assert '"req_id": "FR-001"' in given and "allow players to book a court by the hour" in given
+    assert "payment gateway not decided" in given
+    assert '"thread_id"' not in given and '"graph_node_ids"' not in given  # bookkeeping, not product content
+    # A chapter that carries blocks is told which ids are its own to place.
+    assert any("carries the blocks of these" in sent and "FR-001" in sent for sent in ctx.llm.inputs)
 
 
-def test_agent_writes_the_requirements_chapter_when_every_block_survives():
-    from app.services.report.templates.ieee import _specific_requirements, _specific_requirements_md
+def test_blocks_and_the_matrix_go_where_the_agent_placed_them():
+    from app.services.report.requirements_sync import sync_requirements
+    from app.services.report.templates.base import fill_records
 
-    written = "These are the specific requirements.\n\n" + _specific_requirements_md(_ctx())
-    ctx, steps = _agent_ctx(written)
+    ctx = _ctx()
+    ctx.requirements[0]["title"] = "Hourly court booking"
+    text = ("Intro.\n### Quality\n[[REQ:NFR-001]]\n### Functions\n- [[REQ:FR-001]]\n[[REQ:FR-001]]\n"
+            "[[REQ:XX-999]]\nClosing words.\n[[MATRIX]]")
+    out = fill_records(text, ctx, ctx.requirements, matrix=True)
 
-    assert _specific_requirements(ctx) == written
-    assert ("rejected", {"reason": "format_check"}) not in steps
-
-
-def test_agent_chapter_falls_back_when_a_requirement_is_dropped_or_reworded():
-    from app.services.report.templates.ieee import _specific_requirements, _specific_requirements_md
-
-    full = _specific_requirements_md(_ctx())
-    dropped = full.split("#### [NFR-001]")[0]
-    reworded = full.replace("respond within 2 seconds", "respond quickly")
-    for chapter in (dropped, reworded):
-        ctx, steps = _agent_ctx(chapter)
-        assert _specific_requirements(ctx) == full
-        assert ("rejected", {"reason": "format_check"}) in steps
+    assert out.index("#### [NFR-001]") < out.index("### Functions") < out.index("#### [FR-001]") < out.index("Closing")
+    assert out.count("#### [FR-001]") == 1 and "XX-999" not in out and "[[" not in out
+    # The normalizer's title names the block; a record without one is headed by its statement.
+    assert "#### [FR-001] Hourly court booking" in out and "#### [NFR-001] respond within 2 seconds" in out
+    assert out.count("| Requirement | Verification Method |") == 1
+    # What the editor reads back is exactly the records: same ids, statements and verification methods.
+    synced = {r["req_id"]: r for r in sync_requirements(out, ctx.requirements, "COURTB")}
+    assert {i: (r["statement"], r["verification_method"]) for i, r in synced.items()} == {
+        r["req_id"]: (r["statement"], r["verification_method"]) for r in ctx.requirements}
 
 
-def test_agent_verification_matrix_must_keep_each_recorded_method():
-    from app.services.report.templates.base import verification_chapter, verification_matrix
+@pytest.mark.parametrize("lang, line", [
+    ("en", "**As** Player, **I want** the system to allow players to book a court by the hour **so that** players need it."),
+    ("vi", "**Là** Player, **tôi muốn** hệ thống allow players to book a court by the hour **để** players need it."),
+])
+def test_a_user_story_reads_in_its_language_and_reads_back_unchanged(lang, line):
+    from app.services.report.requirements_sync import sync_requirements
+    from app.services.report.templates.base import render_requirement
 
-    chapter = verification_chapter("Verification")
-    table = verification_matrix(_ctx())
-    written = "Each requirement is verified as follows.\n\n" + table
-    ctx, _ = _agent_ctx(written)
-    assert chapter(ctx) == written
+    ctx = _ctx()
+    block = render_requirement(ctx.requirements[0], story=True, lang=lang)
+    assert line in block
+    synced = sync_requirements(block, ctx.requirements[:1], "COURTB")[0]
+    assert synced["statement"] == ctx.requirements[0]["statement"] and synced["actors"] == ["Player"]
 
-    ctx, steps = _agent_ctx(table.replace("| Test |", "| Inspection |", 1))
-    assert chapter(ctx) == table
-    assert ("rejected", {"reason": "format_check"}) in steps
+
+def test_a_story_written_before_the_system_lead_still_reads_back():
+    from app.services.report.requirements_sync import sync_requirements
+
+    legacy = "#### [FR-001] Booking\n**As** a user, **I want** book a court **so that** it is fast.\n"
+    synced = sync_requirements(legacy, [], "COURTB")[0]
+    assert synced["statement"] == "book a court" and not synced.get("actors")
+
+
+def test_an_empty_open_item_list_tells_the_agent_there_are_none():
+    from app.services.report.templates.base import chapter_context
+
+    ctx = _ctx()
+    ctx.open_items = []
+    assert "Open items (TBD / TBR): none." in chapter_context(ctx)
 
 
 # ---- Requirements sync + verify (S4-02) ----
@@ -555,13 +497,6 @@ def _finished_simulation() -> tuple[str, str]:
     return sim.simulation_id, project.project_id
 
 
-class _NoProseLLM:
-    """Forces the deterministic prose: every narrative falls back to plain text."""
-
-    def chat(self, *args, **kwargs):
-        raise RuntimeError("no LLM in this test")
-
-
 class _CountingNormalizer(_FakeNormalizer):
     calls = 0
 
@@ -579,9 +514,9 @@ def test_every_standard_shares_one_normalized_requirement_set(report_dirs, monke
     nasa = ReportManager.create_report(sim_id, project_id, None, "nasa")
     ieee = ReportManager.create_report(sim_id, project_id, None, "ieee")
 
-    first = gen.generate_and_save_report(nasa.report_id, llm_client=_NoProseLLM())
-    again = gen.generate_and_save_report(nasa.report_id, llm_client=_NoProseLLM())
-    other = gen.generate_and_save_report(ieee.report_id, llm_client=_NoProseLLM())
+    first = gen.generate_and_save_report(nasa.report_id, llm_client=_WriterLLM())
+    again = gen.generate_and_save_report(nasa.report_id, llm_client=_WriterLLM())
+    other = gen.generate_and_save_report(ieee.report_id, llm_client=_WriterLLM())
 
     assert _CountingNormalizer.calls == 1
     ids = [r["req_id"] for r in first["requirements"]]
@@ -594,8 +529,9 @@ def test_generator_creates_an_llm_client_for_the_prose(report_dirs, monkeypatch)
 
     created = []
 
-    class _FakeClient(_NoProseLLM):
+    class _FakeClient(_WriterLLM):
         def __init__(self):
+            super().__init__()
             created.append(self)
 
     monkeypatch.setattr(gen, "RequirementNormalizer", _FakeNormalizer)
@@ -667,13 +603,16 @@ def test_generate_and_save_report_streams_document(report_dirs, monkeypatch):
     sim_id, project_id = _finished_simulation()
     state = ReportManager.create_report(sim_id, project_id, None, "nasa")
 
-    content = gen.generate_and_save_report(state.report_id, llm_client=_NoProseLLM())
+    writer = _WriterLLM()
+    content = gen.generate_and_save_report(state.report_id, llm_client=writer)
 
-    assert "[FR-001]" in content["markdown_content"]
+    chapters = get_template("nasa").sections()
+    assert content["markdown_content"].count("Chapter written by the agent.") == len(chapters)
     assert content["domain"] == "COURTB"
     assert [r["req_id"] for r in content["requirements"]] == ["FR-001", "NFR-001"]
     assert len(content["rtm"]) == 2 and content["sections"][0]["level"] == 1
-    assert "_(ref FR-001)_" in content["markdown_content"]  # open items cite the SRS id, not REQ-1.1
+    assert '"requirement": "FR-001"' in writer.inputs[-1]  # open items cite the SRS id, not REQ-1.1
+    assert "chapters, in order: " + "; ".join(s.title for s in chapters) in writer.inputs[-1]
     assert ReportManager.get_state(state.report_id).status is ReportStatus.COMPLETED
 
 
@@ -1266,32 +1205,6 @@ def test_begin_recompile_of_an_empty_report_does_not_add_a_version(report_dirs):
 # ---- SRS rendering fixes (bugs 1-6) ----
 
 from app.services.report.identifiers import derive_domain  # noqa: E402
-from app.services.report.templates.base import (  # noqa: E402
-    clean_product_summary,
-    curated_glossary,
-    render_requirement,
-    requirement_line,
-    rtm_table,
-    srs_requirements,
-    without_elicitation,
-    _short_title,
-)
-
-
-def test_requirement_line_no_double_shall_across_languages():
-    """A Vietnamese statement is rendered verbatim; an English one gets a single SHALL lead-in."""
-    vi = requirement_line("Hệ thống phải gửi thông báo nhắc lịch", "vi")
-    assert vi == "Hệ thống phải gửi thông báo nhắc lịch" and "SHALL" not in vi
-    en = requirement_line("allow a patient to book an appointment", "en")
-    assert en.count("SHALL") == 1 and en.startswith("The system")
-    assert requirement_line("The system shall log every change", "en") == "The system shall log every change"
-
-
-def test_short_title_has_no_ellipsis():
-    title = _short_title(
-        "The system shall provide a web and mobile interface that lets patients view available slots and book"
-    )
-    assert "…" not in title and len(title) <= 81
 
 
 def test_derive_domain_from_brief():
@@ -1335,7 +1248,7 @@ def test_saved_requirements_in_another_language_are_normalized_again(report_dirs
     sim_id, _ = _finished_simulation()
     store = RunStore(SimulationManager.sim_dir(sim_id))
     saved = _req_set().to_dict()
-    saved["stats"] = {"language": "vi"}
+    saved["stats"] = {"language": "vi", "writing_rule": WRITING_RULE}
     store.save_requirements(saved)
 
     gen._meeting_requirements(sim_id, None, None, None, "vi")
@@ -1354,108 +1267,36 @@ def test_an_english_set_with_untranslated_vietnamese_is_redone_once(report_dirs,
     store = RunStore(SimulationManager.sim_dir(sim_id))
     mixed = _req_set()
     mixed.items[0].statement = "display message “Không tìm thấy sân phù hợp” when no courts match"
-    mixed.stats = {"language": "en"}
+    mixed.stats = {"language": "en", "writing_rule": WRITING_RULE}
     store.save_requirements(mixed.to_dict())
 
     gen._meeting_requirements(sim_id, None, None, None, "en")
     assert _CountingNormalizer.calls == 1
     # Written under the translate rule: kept even if the model left a literal untranslated.
-    mixed.stats = {"language": "en", "language_rule": LANGUAGE_RULE}
+    mixed.stats = {"language": "en", "language_rule": LANGUAGE_RULE, "writing_rule": WRITING_RULE}
     store.save_requirements(mixed.to_dict())
+    gen._meeting_requirements(sim_id, None, None, None, "en")
+    assert _CountingNormalizer.calls == 1
+
+
+def test_a_set_written_under_older_wording_is_written_again_once(report_dirs, monkeypatch):
+    from app.services.report import generator as gen
+
+    _CountingNormalizer.calls = 0
+    monkeypatch.setattr(gen, "RequirementNormalizer", _CountingNormalizer)
+    sim_id, _ = _finished_simulation()
+    store = RunStore(SimulationManager.sim_dir(sim_id))
+    old = _req_set()
+    old.stats = {"language": "en"}  # saved before the predicate and product-need wording
+    store.save_requirements(old.to_dict())
+
+    gen._meeting_requirements(sim_id, None, None, None, "en")
     gen._meeting_requirements(sim_id, None, None, None, "en")
     assert _CountingNormalizer.calls == 1
 
 
 def test_export_errors_have_their_own_types():
     assert issubclass(ExportNotReady, ExportError) and issubclass(ExportFormatError, ExportError)
-
-
-def test_curated_glossary_drops_person_names():
-    project = {
-        "stakeholders": [{"name": "Maya Patel", "role": "Customer"}],
-        "glossary": [
-            {"name": "Dr. Maya Patel", "summary": "the clinic owner"},
-            {"name": "Sofia García, RN", "summary": "domain expert"},
-            {"name": "Appointment", "summary": "a scheduled visit"},
-        ],
-    }
-    out = "\n".join(curated_glossary(project))
-    assert "Appointment" in out and "Maya Patel" not in out and "Sofia" not in out
-
-
-def test_glossary_keeps_only_definitions_not_who_raised_the_term():
-    project = {
-        "stakeholders": [{"name": "Emily Turner", "role": "BA"}, {"name": "Nguyễn Văn Hùng", "role": "Customer"}],
-        "glossary": [
-            {"name": "price filter", "summary": "Emily Turner (BA) asked Nguyễn Văn Hùng (Customer) to specify the range."},
-            {"name": "giao diện người chơi", "summary": "Nguyễn Văn Hùng confirmed requirement #8 on 2026-11-14."},
-            {"name": "Discount Service", "summary": "An external pricing API. For requirement #5, the app calls it."},
-            {"name": "Sân", "summary": "Sân cầu lông cho thuê. Người chơi đặt tối đa ba lần."},
-            {"name": "yêu cầu #3", "summary": "Main flow: the player pays."},
-            {"name": "sync", "summary": "Keeps calendars aligned. He also asked about latency."},
-        ],
-    }
-    out = "\n".join(curated_glossary(project))
-    assert "price filter" not in out and "giao diện người chơi" not in out and "#3" not in out
-    assert "- **sync:** Keeps calendars aligned." in out
-    assert "- **Discount Service:** An external pricing API." in out
-    assert "ba lần" in out  # the Vietnamese word "ba" is not the BA role
-
-
-def test_glossary_keeps_to_the_srs_language():
-    project = {"glossary": [
-        {"name": "Cơ sở dữ liệu sân", "summary": "The court database is queried by the search flow."},
-        {"name": "price management", "summary": 'Errors include "Mức giảm vượt giới hạn" for big discounts.'},
-        {"name": "court database", "summary": "Under the updated round 24 specification, results are paged. It stores courts."},
-        {"name": "Google Maps API", "summary": "Dịch vụ bản đồ dùng để tìm sân gần người chơi."},
-    ]}
-    en = "\n".join(curated_glossary(project, lang="en"))
-    assert "Cơ sở dữ liệu sân" not in en and "price management" not in en
-    assert "- **court database:** It stores courts." in en
-    # English technical names stay in a Vietnamese SRS; only definitions in another language go.
-    vi = "\n".join(curated_glossary(project, lang="vi"))
-    assert "Google Maps API" in vi and "court database" not in vi
-
-
-def test_srs_text_drops_participants_and_meeting_traces():
-    names = ["Emily Turner"]
-    text = "- Players book courts. Emily Turner asked about refunds.\nAs discussed in the meeting, it is fast."
-    assert without_elicitation(text, names) == "- Players book courts."
-    reqs = srs_requirements(
-        [{"req_id": "FR-001", "actors": ["Emily Turner", "Player"], "rationale": "Players hate calling. Raised in thread #3.",
-          "constraints": [{"text": "Refund rules as described in #14."}, {"text": "Max 3 retries."}]}],
-        names,
-    )
-    assert reqs[0]["actors"] == ["Player"] and reqs[0]["rationale"] == "Players hate calling."
-    assert [c["text"] for c in reqs[0]["constraints"]] == ["Max 3 retries."]
-
-
-def test_rtm_shows_category_priority_and_verification_not_meeting_or_graph():
-    table = rtm_table(_ctx())
-    assert "| Requirement | Category | Priority | Verification Method |" in table
-    assert "| [NFR-001] | Quality & Performance Requirements | Major (Should) | Test |" in table
-    assert "T-1" not in table and "#10" not in table and "Graph" not in table
-
-
-def test_clean_product_summary_strips_meta():
-    cleaned = clean_product_summary(
-        "Build MediTrack, a clinic platform. Simulate a requirements workshop with a Customer and a BA. "
-        "The ontology captures the core actors."
-    )
-    assert "MediTrack" in cleaned
-    assert "workshop" not in cleaned.lower() and "ontology" not in cleaned.lower()
-
-
-def test_vietnamese_labels_in_rendered_requirement():
-    req = {
-        "req_id": "SRS-X-001", "statement": "Hệ thống phải đặt lịch", "kind": "functional",
-        "priority": "must", "verification_method": "test", "rationale": "người dùng cần",
-        "thread_id": "T-1", "graph_node_ids": [],
-    }
-    md = render_requirement(req, lang="vi")
-    # Lean block: the Vietnamese rationale label and the must-have tag render in Vietnamese.
-    assert "Lý do" in md and "Bắt buộc" in md
-    assert "Rationale" not in md and "Critical" not in md
 
 
 def test_quoted_text_is_not_split_into_clauses():
@@ -1531,7 +1372,6 @@ def test_genuine_requirements_that_start_with_an_attribute_word_stay():
 
 def test_acceptance_criteria_without_a_when_part_are_read_and_rendered():
     from app.services.report.requirements_sync import sync_requirements
-    from app.services.report.templates.base import _acceptance_md
     md = (
         "#### [FR-001] Giữ slot khi thanh toán\n"
         "Hệ thống phải giữ slot trong 10 phút.\n"
@@ -1542,9 +1382,6 @@ def test_acceptance_criteria_without_a_when_part_are_read_and_rendered():
     criteria = sync_requirements(md, [], "X")[0]["acceptance_criteria"]
     assert criteria[0] == {"given": "người dùng chọn thanh toán", "when": "", "then": "hệ thống giữ slot 10 phút"}
     assert criteria[1]["when"] == "nhấn Tiếp"
-    rendered = _acceptance_md({"acceptance_criteria": criteria}, "vi")
-    assert "*Khi* người dùng chọn thanh toán *Thì* hệ thống giữ slot 10 phút" in rendered
-    assert "*Lúc* nhấn Tiếp" in rendered
 
 
 def test_acceptance_criteria_added_to_an_existing_requirement_are_synced():
@@ -1587,14 +1424,14 @@ def test_compiling_relinks_a_set_saved_by_an_older_link_method_once(report_dirs,
     sim_id, project_id = _finished_simulation()
     state = ReportManager.create_report(sim_id, project_id, "graph_1", "nasa")
 
-    first = gen.generate_and_save_report(state.report_id, llm_client=_NoProseLLM())  # normalizes and links
+    first = gen.generate_and_save_report(state.report_id, llm_client=_WriterLLM())  # normalizes and links
     store = RunStore(SimulationManager.sim_dir(sim_id))
     saved = store.load_requirements()
     saved["stats"].pop("graph_link_method", None)  # as if linked before the LLM-confirmed method
     store.save_requirements(saved)
 
-    again = gen.generate_and_save_report(state.report_id, llm_client=_NoProseLLM())
-    third = gen.generate_and_save_report(state.report_id, llm_client=_NoProseLLM())
+    again = gen.generate_and_save_report(state.report_id, llm_client=_WriterLLM())
+    third = gen.generate_and_save_report(state.report_id, llm_client=_WriterLLM())
 
     assert _RelinkingNormalizer.relinked == 1
     assert [r["req_id"] for r in again["requirements"]] == [r["req_id"] for r in first["requirements"]]

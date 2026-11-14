@@ -53,13 +53,13 @@ def test_early_final_answer_is_rejected_until_three_tool_calls():
         _call(q="b"),
         "Final Answer: still too soon",
         _call(q="c"),
-        "Final Answer:\n## Purpose\n### Scope\nThe product books courts.",
+        "Final Answer:\n### Scope\nThe product books courts.",
     ])
 
     text = _write(llm, _tools(calls))
 
     assert len(calls) == 3
-    assert text == "**Purpose**\n### Scope\nThe product books courts."
+    assert text == "### Scope\nThe product books courts."
     assert "at least 3" in llm.sent[1][-1]["content"]
     assert "rejected again" in llm.sent[4][-1]["content"]
 

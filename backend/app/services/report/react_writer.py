@@ -23,12 +23,10 @@ LOGGED_RESULT_CHARS = 500
 
 # Case-insensitive: gpt-oss sometimes leaks its channel tag as "<|channel|>final Answer:".
 _FINAL_ANSWER = re.compile(r"final answer:", re.IGNORECASE)
-# The model otherwise keeps going after its call, inventing results for thousands of tokens that are dropped.
-STOP_SEQUENCES = ["</tool_call>", "<tool_result>"]
+# Stops the reply at its own tool call (else it invents results) and at the end tag gpt-oss leaks into the text.
+STOP_SEQUENCES = ["</tool_call>", "<tool_result>", "<|return|>"]
 _TOOL_CALL = re.compile(r"<tool_call>(.*?)</tool_call>", re.DOTALL)
 _TOOL_RESULT = re.compile(r"<tool_result>.*?(</tool_result>|$)", re.DOTALL)
-# Only document and chapter levels: the generator writes those, the chapter keeps its ### and #### headings.
-_HEADING = re.compile(r"^[ \t]*#{1,2}[ \t]+(.+?)[ \t]*#*[ \t]*$", re.MULTILINE)
 
 StepCallback = Callable[[str, Dict[str, Any]], None]
 
@@ -46,15 +44,18 @@ Rules:
 2. Use only facts from the grounding and the tool results; do not invent facts, figures, laws or product names.
 3. Describe the product and its purpose. Do NOT mention the requirements workshop, the simulation, the meeting,
    its participants, the ontology, the knowledge graph, any tool, any prompt, or how this document was produced.
-   Never name people, and never mention the roles of those who gathered the requirements (business analyst,
-   domain expert); tool results quote them only as evidence about the product.
-4. Never write # or ## headings: the chapter title is added for you. Use ### for the chapter's subsections and
-   #### only for requirement blocks, exactly in the format the chapter asks for.
-5. Do not repeat prose earlier chapters already said; the requirement blocks and tables a chapter asks for are
-   not repetition.
+   Never name people, and never mention the workshop roles of those who gathered, decide or still have to specify
+   the requirements (Customer, Business Analyst, Domain Expert); tool results quote them only as evidence about the
+   product. The product's own users, customers included, are fine to describe. Something one of those roles still
+   has to decide is written as "to be decided", without saying who decides it.
+4. Use ### for the chapter's subsections and no other heading level: the chapter title is added for you, and
+   requirement blocks are inserted where the grounding says.
+5. Do not repeat prose earlier chapters already said.
 6. When you have enough facts, reply with "Final Answer:" followed by the chapter text, in {language}.
    Translate facts from tool results that are in another language, quoted messages and values included,
-   and never keep original-language words in parentheses."""
+   and never keep original-language words in parentheses.
+7. Name only the chapters the grounding lists as this document's chapters, and only the requirement ids it lists,
+   written exactly as given with a plain hyphen, e.g. [FR-001]: the reader links them."""
 
 USER_PROMPT = """Chapter: {instruction}
 
@@ -120,10 +121,9 @@ def _run_tool(raw: str, tools: Dict[str, Tool]) -> tuple[str, Dict[str, Any], st
 
 
 def clean_chapter(text: str) -> str:
-    """Chapter text without stray tool blocks, and with # and ## heading lines turned into bold lines."""
+    """Chapter text without the tool-call protocol blocks the model left in its answer."""
     text = _TOOL_CALL.sub("", text or "")
     text = _TOOL_RESULT.sub("", text)
-    text = _HEADING.sub(r"**\1**", text)
     return text.strip()
 
 
