@@ -14,6 +14,7 @@ from app.services.graph_search import add_neighbors, hybrid_search, insight_forg
 from app.services.meeting.run_state import RunStore
 from app.services.meeting.srs import SRS_ACTION_VALUES
 from app.services.meeting.transcript import Utterance, lookup_utterances
+from app.services.persona_generator import get_base_personas
 from app.services.simulation_config_generator import normalize_role, role_group
 from app.utils.logger import get_logger
 from app.utils.zep_client import get_zep_client
@@ -401,7 +402,8 @@ def lookup_meeting_transcript():
     unknown_roles = [role for role in roles if role_group(normalize_role(role)) is None]
     if unknown_roles:
         return _failure(
-            f"Unknown role(s): {', '.join(unknown_roles)}. Use Customer, BA or Domain Expert.",
+            f"Unknown role(s): {', '.join(unknown_roles)}. "
+            f"Use one of: {', '.join(persona.role for persona in get_base_personas())}.",
             400,
         )
 

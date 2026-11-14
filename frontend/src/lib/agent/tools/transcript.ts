@@ -19,7 +19,6 @@ export const SRS_ACTIONS = [
   "confirm_spec",
 ] as const;
 
-export const STAKEHOLDER_ROLES = ["Customer", "BA", "Domain Expert"] as const;
 
 interface RawUtterance {
   rowid: number;
@@ -71,14 +70,15 @@ export function transcriptTool(context: AgentContext) {
   return tool({
     description:
       "Read verbatim statements from the simulation meeting: who said what, in which round, with the evidence they quoted. " +
-      "Filter by role (Customer / BA / Domain Expert), by action (propose_requirement, assert_constraint, confirm_spec, …), " +
+      "Filter by participant role (as get_simulation_overview lists them), by action (propose_requirement, assert_constraint, confirm_spec, …), " +
       "by requirement thread (post_id), or by a case-insensitive text query. " +
       "Use this for anything about what was said, agreed, rejected or left unanswered.",
     inputSchema: z.object({
       query: optionalText(z.string().max(200)).describe(
         "Case-insensitive substring over statement, evidence and requirement text.",
       ),
-      roles: optionalText(z.array(z.enum(STAKEHOLDER_ROLES)).max(3)),
+      // The backend validates role names and aliases, so new roles need no change here.
+      roles: optionalText(z.array(z.string().min(1).max(60)).max(10)),
       actions: optionalText(z.array(z.enum(SRS_ACTIONS)).max(7)),
       post_id: z.preprocess(
         blankIdToUndefined,

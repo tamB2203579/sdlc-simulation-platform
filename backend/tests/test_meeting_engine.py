@@ -24,7 +24,7 @@ from app.services.meeting.engine import MeetingRun, build_graph_services, run_me
 from app.services.meeting.graph import GraphContextRetriever, GraphMemoryUpdater, MeetingActivity
 from app.services.meeting.ipc import CommandClient, CommandStatus, CommandType
 from app.services.meeting.platform import MeetingAction, MeetingPlatform
-from app.services.meeting.roles import MEETING_SYSTEM_TEMPLATE, complete_profile, system_profile
+from app.services.meeting.roles import MEETING_SYSTEM_TEMPLATE, complete_profile, duty_holder, system_profile
 from app.services.meeting.run_state import RunStatus, RunStore
 from app.services.meeting.srs import EVIDENCE_ACTIONS, Phase, SrsAction, allowed_actions
 from app.services.meeting.transcript import (
@@ -188,6 +188,20 @@ def test_system_message_sets_grounding_rules():
     assert "# GROUNDING RULES" in message and "Do not use outside knowledge" in message
     assert "[TBD]" in message and "flagged as unsupported" in message
     assert "needs legal verification" not in message
+
+
+def test_system_message_lists_participants_from_the_protocol():
+    """Participants, their duties and actions come from the meeting protocol, with the reader marked."""
+    values = system_profile(complete_profile({"agent_id": 1, "role": "BA"}), 1)
+
+    assert values["participants"].splitlines() == [
+        "- Customer: speaks for the need: answers open questions and confirms specifications; "
+        "may propose_requirement, elaborate_detail, confirm_spec",
+        "- Business Analyst (you): drives the meeting toward specifications and writes them; "
+        "may propose_requirement, clarify_question, challenge_assumption, synthesize_spec",
+        "- Domain Expert: may assert_constraint, challenge_assumption, elaborate_detail",
+    ]
+    assert duty_holder("holds_need") == "Customer"
 
 
 # ---- Platform, tool-calling agents and the meeting loop ----

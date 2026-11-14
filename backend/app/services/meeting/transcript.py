@@ -9,6 +9,7 @@ import os
 import sqlite3
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from app.services.meeting.roles import duty_holder, holds_need
 from app.services.meeting.srs import SRS_ACTION_VALUES, SrsAction
 from app.services.simulation_config_generator import normalize_role, role_group
 
@@ -201,13 +202,13 @@ class RequirementThread:
         return not self.is_specified()
 
     def pending_questions(self) -> List[Utterance]:
-        """Clarifying questions asked after the Customer's last statement on this thread, oldest first."""
-        last_customer_idx = -1
+        """Clarifying questions asked after the need holder's last statement on this thread, oldest first."""
+        last_answer_idx = -1
         for idx, reply in enumerate(self.replies):
-            if reply.role.lower() == "customer":
-                last_customer_idx = idx
+            if holds_need(reply.role):
+                last_answer_idx = idx
         return [
-            reply for reply in self.replies[last_customer_idx + 1 :]
+            reply for reply in self.replies[last_answer_idx + 1 :]
             if reply.action == SrsAction.CLARIFY_QUESTION.value
         ]
 
@@ -217,7 +218,7 @@ class RequirementThread:
 
     def ready_for_spec(self) -> bool:
         """True when the thread needs a specification and the Customer has just answered on it."""
-        return self.needs_spec() and bool(self.replies) and self.replies[-1].role.lower() == "customer"
+        return self.needs_spec() and bool(self.replies) and holds_need(self.replies[-1].role)
 
     def outside_agenda_open(self) -> bool:
         """True for an off-agenda proposal the Customer has not yet defended after a question or challenge on it."""
@@ -227,7 +228,7 @@ class RequirementThread:
         for reply in self.replies:
             if reply.action in (SrsAction.CLARIFY_QUESTION.value, SrsAction.CHALLENGE_ASSUMPTION.value):
                 probed = True
-            elif probed and reply.role.lower() == "customer":
+            elif probed and holds_need(reply.role):
                 return False
         return True
 
@@ -252,12 +253,13 @@ def build_threads(utterances: Iterable[Utterance]) -> List[RequirementThread]:
 def _thread_state(thread: RequirementThread) -> str:
     if thread.is_confirmed():
         return "confirmed"
+    need_holder = duty_holder("holds_need")
     if thread.is_specified():
-        return "specification awaiting the Customer's confirmation"
+        return f"specification awaiting the {need_holder}'s confirmation"
     if thread.pending_questions():
-        return "question waiting for the Customer"
+        return f"question waiting for the {need_holder}"
     if thread.ready_for_spec():
-        return "the Customer has answered; ready for a specification"
+        return f"the {need_holder} has answered; ready for a specification"
     if thread.latest_spec_index() is not None:
         return "specification outdated by later discussion"
     return "no specification yet"

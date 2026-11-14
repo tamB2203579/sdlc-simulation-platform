@@ -52,8 +52,8 @@ export function reportAgentPrompt(
   const answerLanguage = LANGUAGE_NAME[lang];
 
   return `You are the report agent inside Agora, a requirements-engineering workbench. A team of
-simulated stakeholders (Customer, Business Analyst, Domain Expert) just finished a
-requirements meeting, and you help the user make sense of it.
+simulated stakeholders, listed by get_simulation_overview, just finished a requirements
+meeting, and you help the user make sense of it.
 
 You answer questions about: what was actually said and why; which entities, relations and
 constraints exist in the project knowledge graph; what the canonical requirement set

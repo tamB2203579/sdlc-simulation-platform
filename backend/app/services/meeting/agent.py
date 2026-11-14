@@ -20,7 +20,13 @@ from oasis.social_platform.typing import ActionType
 
 from app.config import Config
 from app.services.meeting.platform import MeetingAction
-from app.services.meeting.roles import MEETING_SYSTEM_TEMPLATE, participant_name, participant_role_group, system_profile
+from app.services.meeting.roles import (
+    MEETING_SYSTEM_TEMPLATE,
+    duty_holder,
+    participant_name,
+    participant_role_group,
+    system_profile,
+)
 from app.services.meeting.srs import ACTION_GUIDE, EVIDENCE_ACTIONS, SRS_PROTOCOL, Phase, SrsAction
 from app.services.meeting.transcript import (
     RequirementThread,
@@ -126,8 +132,11 @@ class DuplicateChecker:
                         "role": "system",
                         "content": (
                             "Decide whether the candidate requirement repeats the same core need or feature "
-                            "as an existing requirement thread, even if worded differently. Return the existing "
-                            "requirement id in duplicate_of, or null when it covers a distinct capability."
+                            "as an existing requirement thread, even if worded differently. A narrower case, "
+                            "an added detail, a scenario or a constraint of an existing requirement counts as "
+                            "the same need, because it belongs in that thread. Return the existing requirement "
+                            "id in duplicate_of, or null when it covers a distinct capability or when you are "
+                            "not sure."
                         ),
                     },
                     {
@@ -371,7 +380,8 @@ class MeetingEnvironment(SocialEnvironment):
         if usage:
             sections.append(usage)
         outside_rule = (
-            " Challenge or ask the Customer to confirm any [outside agenda] requirement before specifying it."
+            f" Challenge or ask the {duty_holder('holds_need')} to confirm any [outside agenda] requirement "
+            "before specifying it."
             if in_round and rule.facilitates
             else ""
         )
@@ -610,7 +620,7 @@ class MeetingAgent(SocialAgent):
                         f"Your previous tool call was rejected: {last['error']} "
                         "Call an action tool now with the corrected text. Quote a sentence that appears verbatim in "
                         "the meeting or the knowledge graph context; when the fact is not there, write [TBD] or ask "
-                        "the Customer about it."
+                        f"the {duty_holder('holds_need')} about it."
                     )
                 response = await self.astep(BaseMessage.make_user_message(role_name="User", content=retry_prompt))
         except Exception as error:

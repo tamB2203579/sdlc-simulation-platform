@@ -291,7 +291,7 @@ export function Step3Workspace({
           setStats((prev) => ({ ...prev, is_running: true, is_starting: true }));
           try {
             await startSimulation(simId);
-            appendLog("success", "OASIS negotiation active: Customer, Business Analyst, Domain Expert.");
+            appendLog("success", "OASIS negotiation active.");
           } catch (startErr) {
             const startMsg = startErr instanceof Error ? startErr.message : String(startErr);
             setStats((prev) => ({ ...prev, is_running: false, is_starting: false }));

@@ -227,3 +227,16 @@ def test_an_utterance_without_a_requirement_is_left_out_of_the_threads():
     orphan = Utterance(9, 1, "Minh", "BA", SrsAction.CLARIFY_QUESTION.value, "Orphan question")
 
     assert build_threads([orphan]) == []
+
+
+def test_a_need_holder_alias_answers_open_questions():
+    """A reply from an alias of the need-holding role answers questions and readies the thread for a spec."""
+    proposal = Utterance(1, 0, "Lan", "Client", SrsAction.PROPOSE_REQUIREMENT.value, "Book a court", post_id=1)
+    question = Utterance(2, 1, "Minh", "BA", SrsAction.CLARIFY_QUESTION.value, "Which channel?", post_id=1)
+    answer = Utterance(3, 0, "Lan", "Client", SrsAction.ELABORATE_DETAIL.value, "The mobile app", post_id=1)
+
+    asked = RequirementThread(1, proposal, [question])
+    answered = RequirementThread(1, proposal, [question, answer])
+
+    assert asked.pending_questions() == [question] and not asked.ready_for_spec()
+    assert answered.pending_questions() == [] and answered.ready_for_spec()

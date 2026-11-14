@@ -6,6 +6,7 @@ from typing import Any, Dict, Optional
 
 from camel.prompts import TextPrompt
 
+from app.services.meeting.srs import SRS_PROTOCOL
 from app.services.persona_generator import BasePersona, build_profile, get_base_personas
 from app.services.simulation_config_generator import agent_role, normalize_role, role_group
 from app.utils.language import LANGUAGE_NAMES
@@ -13,8 +14,12 @@ from app.utils.language import LANGUAGE_NAMES
 # Participant system message, modeled on the OASIS Reddit user prompt; filled by UserInfo.to_custom_system_message.
 MEETING_SYSTEM_TEMPLATE = TextPrompt(
     "# OBJECTIVE\n"
-    "You are {name}, the {role} in a software requirements workshop with a Customer, a Business Analyst "
-    "and a Domain Expert. Each turn you see the meeting so far and take exactly one meeting action.\n\n"
+    "You are {name}, the {role} in a software requirements workshop. Each turn you see the meeting so far "
+    "and take exactly one meeting action.\n\n"
+    "# PARTICIPANTS\n"
+    "{participants}\n"
+    "Keep to your own duties: when a question or decision belongs to another participant, ask them instead "
+    "of answering for them.\n\n"
     "# SELF-DESCRIPTION\n"
     "Your actions should be consistent with your self-description and personality.\n"
     "{user_char}\n"
@@ -40,6 +45,43 @@ MEETING_SYSTEM_TEMPLATE = TextPrompt(
 _BASE_BY_GROUP: Dict[Optional[str], BasePersona] = {
     role_group(normalize_role(persona.role)): persona for persona in get_base_personas()
 }
+
+
+# What each protocol duty means for the participant holding it.
+_DUTY_TEXT = {
+    "holds_need": "speaks for the need: answers open questions and confirms specifications",
+    "facilitates": "drives the meeting toward specifications and writes them",
+}
+
+
+def group_display_name(group: Optional[str]) -> str:
+    """Display name of a role alias group, from its base persona when one exists."""
+    base = _BASE_BY_GROUP.get(group)
+    return base.display_name if base else str(group or "participant")
+
+
+def duty_holder(duty: str) -> str:
+    """Display name of the role that holds a protocol duty, such as holds_need."""
+    groups = sorted(SRS_PROTOCOL.role_groups(duty))
+    return " or ".join(group_display_name(group) for group in groups) or "the other participants"
+
+
+def holds_need(role: str) -> bool:
+    """True when a speaker role, or one of its aliases, holds the need in the meeting protocol."""
+    return role_group(normalize_role(role)) in SRS_PROTOCOL.role_groups("holds_need")
+
+
+def participants_text(own_group: Optional[str] = None) -> str:
+    """One line per round speaker of the protocol: its duties and the actions it may take."""
+    lines = []
+    for phase in SRS_PROTOCOL.round_phases:
+        rule = SRS_PROTOCOL.rule(phase)
+        duties = [text for duty, text in _DUTY_TEXT.items() if getattr(rule, duty)]
+        you = " (you)" if rule.role_group == own_group else ""
+        what = f"{'; '.join(duties)}; " if duties else ""
+        actions = ", ".join(action.value for action in rule.actions)
+        lines.append(f"- {group_display_name(rule.role_group)}{you}: {what}may {actions}")
+    return "\n".join(lines)
 
 
 def participant_role_group(profile: Dict[str, Any]) -> Optional[str]:
@@ -88,6 +130,7 @@ def system_profile(
     return {
         "name": name,
         "role": agent_role(profile) or "Participant",
+        "participants": participants_text(participant_role_group(profile)),
         "user_char": user_char or f"{name} takes part in the workshop.",
         "profession": str(profile.get("profession") or agent_role(profile) or "participant"),
         "goals": "; ".join(str(goal) for goal in goals) if isinstance(goals, list) else str(goals),
