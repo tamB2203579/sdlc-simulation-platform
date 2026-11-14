@@ -1198,6 +1198,19 @@ def test_document_language_is_not_flipped_by_one_accented_word():
     assert detect_document_language("", ["Hệ thống phải hiển thị mọi sân gần người dùng."]) == "vi"
 
 
+def test_srs_language_follows_the_brief_not_the_requirements():
+    from app.services.report.generator import _document_language
+
+    # An English brief stays English even when many requirement statements are Vietnamese.
+    vi_reqs = [{"statement": "Hệ thống phải cho phép người dùng đặt sân."} for _ in range(12)]
+    assert _document_language("Build an online court-booking platform for players.", vi_reqs) == "en"
+    # A Vietnamese brief stays Vietnamese even when a statement is English.
+    assert _document_language("Xây dựng nền tảng đặt sân trực tuyến cho người chơi.",
+                              [{"statement": "The system can list nearby courts."}]) == "vi"
+    # No brief: fall back to the requirements.
+    assert _document_language("", [{"statement": "The system shall list nearby courts."}]) == "en"
+
+
 def test_export_errors_have_their_own_types():
     assert issubclass(ExportNotReady, ExportError) and issubclass(ExportFormatError, ExportError)
 

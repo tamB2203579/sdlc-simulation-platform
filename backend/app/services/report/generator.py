@@ -23,7 +23,7 @@ from app.services.report.templates import RenderContext, get_template
 from app.services.requirements import RequirementNormalizer, RequirementSet
 from app.services.requirements.normalizer import GRAPH_LINK_METHOD
 from app.utils.json_store import write_json_atomic
-from app.utils.language import detect_document_language
+from app.utils.language import detect_document_language, detect_language
 from app.utils.llm_client import LLMClient
 from app.utils.locks import KeyedLocks
 from app.utils.logger import get_logger
@@ -35,6 +35,19 @@ ProgressCallback = Callable[[str, int], None]
 
 # Standards compiling at once wait for the first one to normalize the meeting.
 _requirement_locks: KeyedLocks[threading.Lock] = KeyedLocks(threading.Lock)
+
+
+def _document_language(summary: str, requirements: List[dict]) -> str:
+    """SRS language follows the input brief; the requirements only decide when the brief is empty.
+
+    A long run of requirement statements used to outweigh the brief (and English
+    sentences with "can"/"no" even read as Vietnamese stopwords), flipping an
+    English brief to a Vietnamese document - so the brief is now authoritative.
+    """
+    brief = (summary or "").strip()
+    if brief:
+        return detect_language(brief)
+    return detect_document_language("", [str(r.get("statement") or "") for r in requirements])
 
 _SUBHEADING = re.compile(r"^###\s+(.*)$", re.MULTILINE)
 def _toc_entry(title: str, anchor: str, body: str) -> dict:
@@ -155,7 +168,7 @@ def generate_and_save_report(
         open_items = [{**oi.to_dict(), "req_id": srs_of.get(oi.item_id)} for oi in req_set.open_items]
 
         template = get_template(state.standard)
-        lang = detect_document_language(req_set.project.summary, [str(r.get("statement") or "") for r in requirements])
+        lang = _document_language(req_set.project.summary, requirements)
         ctx = RenderContext(
             project_name=project_name,
             domain=domain,
