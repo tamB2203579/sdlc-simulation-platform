@@ -2,7 +2,6 @@ name: agora
 
 services:
   frontend:
-    profiles: [deploy]
     image: agora_frontend:1.0.0
     container_name: agora_frontend
     build:
@@ -28,7 +27,6 @@ services:
       - agora_network
 
   backend:
-    profiles: [deploy]
     image: agora_backend:1.0.0
     container_name: agora_backend
     build:
