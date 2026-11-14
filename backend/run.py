@@ -1,7 +1,4 @@
-"""Backend entrypoint: Flask dev server when DEBUG is set, waitress otherwise.
-
-Run with: `uv run python run.py` (or via `npm run backend` from the repo root).
-"""
+"""Backend entrypoint: Flask dev server when DEBUG is set, waitress otherwise."""
 
 from app import create_app
 from app.config import Config
@@ -22,7 +19,7 @@ if __name__ == "__main__":
     # Stop running meetings and record them as stopped when the server shuts down.
     SimulationRunner.register_cleanup()
     if Config.DEBUG:
-        app.run(host="0.0.0.0", port=5000, debug=True, use_debugger=False)  # reloader for local work
+        app.run(host="0.0.0.0", port=5000, debug=True, use_debugger=False)
     else:
         from waitress import serve
         serve(app, host="0.0.0.0", port=5000, threads=32)

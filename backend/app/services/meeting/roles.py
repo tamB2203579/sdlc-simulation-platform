@@ -47,7 +47,6 @@ _BASE_BY_GROUP: Dict[Optional[str], BasePersona] = {
 }
 
 
-# What each protocol duty means for the participant holding it.
 _DUTY_TEXT = {
     "holds_need": "speaks for the need: answers open questions and confirms specifications",
     "facilitates": "drives the meeting toward specifications and writes them",
