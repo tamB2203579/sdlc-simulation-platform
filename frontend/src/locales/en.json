@@ -522,7 +522,27 @@
    },
    "stream": {
     "writing": "Writing…",
-    "scrollToBottom": "Jump to latest"
+    "scrollToBottom": "Jump to latest",
+    "skip": "Show all",
+    "steps": {
+     "title": "Thinking",
+     "analyzing": "Analyzing the meeting results…",
+     "preparing": "Started the chapter",
+     "planning": "Planning what to look up…",
+     "nextLookup": "Choosing the next source…",
+     "synthesizing": "Synthesizing the findings…",
+     "needsMore": "Needs more evidence, looking further",
+     "limitReached": "Enough sources gathered, writing now",
+     "revising": "Checked the format, using the standard layout",
+     "drafted": "Chapter drafted",
+     "next": "Moving on to the next chapter…",
+     "toolFallback": "Data lookup",
+     "tools": {
+      "search_graph": "Knowledge graph search",
+      "search_transcript": "Meeting transcript search",
+      "query_requirements": "Requirements lookup"
+     }
+    }
    },
    "selection": {
     "aria": "Actions for the selected text",

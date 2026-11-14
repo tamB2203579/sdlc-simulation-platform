@@ -196,6 +196,10 @@ export interface SrsMarkdownEditorProps {
   streamText: string;
   /** True while the document is compiling or still being revealed. */
   streaming: boolean;
+  /** True while compiling with everything received already shown: the next part is being written. */
+  waiting: boolean;
+  /** Shows the rest at once; set only while text is still being revealed. */
+  onSkipReveal?: () => void;
 }
 
 export interface CodeMirrorEditorProps {

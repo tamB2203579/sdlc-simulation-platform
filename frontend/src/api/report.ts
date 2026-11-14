@@ -174,6 +174,50 @@ export function getReportRealtime(reportId: string): Promise<ReportRealtime> {
   return apiData<ReportRealtime>(`/api/report/${reportId}/realtime`);
 }
 
+/** One step of the chapter writer: a tool call, its result, an LLM reply, a finished chapter. */
+export interface ReportAgentStep {
+  timestamp: string;
+  elapsed_seconds: number;
+  action:
+    | "section_start"
+    | "llm_request"
+    | "llm_response"
+    | "tool_call"
+    | "tool_result"
+    | "rejected"
+    | "section_complete";
+  section_title: string;
+  details: {
+    name?: string;
+    /** tool_call: how many lookups this chapter has made, this one included. */
+    count?: number;
+    parameters?: Record<string, unknown>;
+    /** tool_result: result lines found, the first two, and whether the lookup failed. */
+    items?: number;
+    preview?: string[];
+    error?: boolean;
+    /** llm_request: lookups done so far and how many the writer needs before it may write. */
+    tool_calls?: number;
+    min_calls?: number;
+    /** rejected: why the writer had to go on. */
+    reason?: string;
+    /** section_complete: length of the chapter written. */
+    chars?: number;
+    [key: string]: unknown;
+  };
+}
+
+export interface ReportAgentLog {
+  logs: ReportAgentStep[];
+  total_lines: number;
+  from_line: number;
+}
+
+/** Writer steps logged since line `fromLine` of the current compile. */
+export function getReportAgentLog(reportId: string, fromLine: number): Promise<ReportAgentLog> {
+  return apiData<ReportAgentLog>(`/api/report/${reportId}/agent-log?from_line=${fromLine}`);
+}
+
 /** Full report document (current version): markdown, sections, requirements, rtm. */
 export function getReport(reportId: string): Promise<ReportDocument> {
   return apiData<ReportDocument>(`/api/report/${reportId}`);

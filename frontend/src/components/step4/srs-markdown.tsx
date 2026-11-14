@@ -9,6 +9,7 @@ import remarkGfm from "remark-gfm";
 import type { ReportSection } from "@/api/report";
 import type { MdNode, SrsMarkdownProps } from "@/components/step4/types";
 import { REQ_ID_PATTERN } from "@/lib/report/review";
+import { closeOpenMarkers, splitBlocks } from "@/lib/report/split-markdown";
 import { cn } from "@/lib/utils";
 
 
@@ -110,13 +111,13 @@ export const SRS_MARKDOWN_STYLES = [
   "[&_hr]:my-5 [&_hr]:border-border/70",
 ].join(" ");
 
-function SrsMarkdownBase({
+/** The rendered markdown without the styled container, so blocks of one chapter can share it. */
+const MarkdownBody = memo(function MarkdownBody({
   markdown,
   sections,
   activeReqId,
   onReqClick,
-  className,
-}: SrsMarkdownProps) {
+}: Omit<SrsMarkdownProps, "className">) {
   const anchors = anchorMap(sections);
 
   const components: Components = {
@@ -155,12 +156,42 @@ function SrsMarkdownBase({
   };
 
   return (
+    <Markdown remarkPlugins={[remarkGfm, remarkReqBadges]} components={components}>
+      {markdown}
+    </Markdown>
+  );
+});
+
+export const SrsMarkdown = memo(function SrsMarkdown({ className, ...props }: SrsMarkdownProps) {
+  return (
     <div className={cn(SRS_MARKDOWN_STYLES, className)}>
-      <Markdown remarkPlugins={[remarkGfm, remarkReqBadges]} components={components}>
-        {markdown}
-      </Markdown>
+      <MarkdownBody {...props} />
+    </div>
+  );
+});
+
+/** A chapter still being revealed: each block parses once and fades in, only the growing last block re-renders. */
+export function SrsStreamingMarkdown({ markdown, className, ...props }: SrsMarkdownProps) {
+  const blocks = splitBlocks(markdown);
+  return (
+    <div
+      className={cn(
+        SRS_MARKDOWN_STYLES,
+        // The container's first/last-child margin reset, one level down past the block wrappers.
+        "[&>*:first-child>*:first-child]:mt-0 [&>*:last-child>*:last-child]:mb-0",
+        className,
+      )}
+    >
+      {blocks.map((block, index) => (
+        // Blocks only grow at the end, so an index key keeps finished blocks mounted; the
+        // unstyled wrapper lets margins collapse exactly as in the finished chapter.
+        <div key={index} className="motion-safe:animate-in motion-safe:fade-in motion-safe:duration-500">
+          <MarkdownBody
+            {...props}
+            markdown={index === blocks.length - 1 ? closeOpenMarkers(block) : block}
+          />
+        </div>
+      ))}
     </div>
   );
 }
-
-export const SrsMarkdown = memo(SrsMarkdownBase);

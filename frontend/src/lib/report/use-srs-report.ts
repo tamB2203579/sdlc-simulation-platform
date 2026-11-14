@@ -8,12 +8,14 @@ import { ApiError } from "@/api/client";
 import {
   generateReport,
   getReport,
+  getReportAgentLog,
   getReportBySimulation,
   getReportRealtime,
   getReportVersion,
   listReportVersions,
   listSimulationReports,
   saveReport,
+  type ReportAgentStep,
   type ReportDocument,
   type ReportRealtime,
   type ReportRequirement,
@@ -101,6 +103,8 @@ export interface UseSrsReport {
   requirements: ReportRequirement[];
   progress: number;
   currentStage: string | null;
+  /** Every step the chapter writer logged in the running compile, oldest first. */
+  writerSteps: ReportAgentStep[];
   version: number;
   /** An older version loaded into the working copy, or null. */
   openedVersion: number | null;
@@ -149,6 +153,7 @@ export function useSrsReport(simulationId: string): UseSrsReport {
 
   const [progress, setProgress] = useState(100);
   const [currentStage, setCurrentStage] = useState<string | null>(null);
+  const [writerSteps, setWriterSteps] = useState<ReportAgentStep[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
   const [startPending, setStartPending] = useState(false);
@@ -199,20 +204,34 @@ export function useSrsReport(simulationId: string): UseSrsReport {
     if (!compilingId) return;
     let cancelled = false;
     let failures = 0;
+    let logLine = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const tick = async () => {
       try {
-        const live = await getReportRealtime(compilingId);
+        const [live, log] = await Promise.all([
+          getReportRealtime(compilingId),
+          // The step log only decorates the stream; a failed read must not end it.
+          getReportAgentLog(compilingId, logLine).catch(() => null),
+        ]);
         if (cancelled) return;
         failures = 0;
         setProgress(live.progress);
         setCurrentStage(live.current_stage ?? null);
+        if (log && log.total_lines < logLine) {
+          // The backend started a fresh log (a recompile): read it again from the top.
+          logLine = 0;
+          setWriterSteps([]);
+        } else if (log) {
+          logLine = log.total_lines;
+          if (log.logs.length > 0) setWriterSteps((steps) => [...steps, ...log.logs]);
+        }
         if (live.status === "generating") {
           adopt(liveDocument(live));
         } else {
           const doc = live.status === "completed" ? await getReport(compilingId) : liveDocument(live);
           if (cancelled) return;
+          setWriterSteps([]);
           setCompilingId(null);
           enter(doc);
           void refreshReports();
@@ -311,6 +330,7 @@ export function useSrsReport(simulationId: string): UseSrsReport {
         setError(null);
         setProgress(0);
         setCurrentStage(null);
+        setWriterSteps([]);
         adopt({
           report_id: started.report_id,
           simulation_id: simulationId,
@@ -502,6 +522,7 @@ export function useSrsReport(simulationId: string): UseSrsReport {
       requirements,
       progress,
       currentStage,
+      writerSteps,
       version,
       openedVersion,
       versions,
@@ -557,6 +578,7 @@ export function useSrsReport(simulationId: string): UseSrsReport {
       switchReport,
       version,
       versions,
+      writerSteps,
     ],
   );
 }

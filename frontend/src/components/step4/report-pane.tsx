@@ -241,6 +241,8 @@ export function ReportPane({ className, inert }: ReportPaneProps) {
                 sections={report.sections}
                 streamText={streamed.text}
                 streaming={streaming}
+                waiting={report.phase === "generating" && !streamed.revealing}
+                onSkipReveal={streamed.revealing ? streamed.skip : undefined}
               />
             </div>
             {outlineOpen ? (

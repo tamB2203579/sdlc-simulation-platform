@@ -522,7 +522,27 @@
    },
    "stream": {
     "writing": "Đang viết…",
-    "scrollToBottom": "Xuống mới nhất"
+    "scrollToBottom": "Xuống mới nhất",
+    "skip": "Hiện toàn bộ",
+    "steps": {
+     "title": "Đang suy luận",
+     "analyzing": "Đang phân tích kết quả cuộc họp…",
+     "preparing": "Bắt đầu chương",
+     "planning": "Lên kế hoạch tra cứu…",
+     "nextLookup": "Chọn nguồn tra cứu tiếp theo…",
+     "synthesizing": "Tổng hợp thông tin…",
+     "needsMore": "Cần thêm dữ liệu, tra cứu tiếp",
+     "limitReached": "Đã đủ nguồn, bắt đầu viết",
+     "revising": "Đã kiểm tra định dạng, dùng bố cục chuẩn",
+     "drafted": "Đã viết xong chương",
+     "next": "Đang chuyển sang chương tiếp theo…",
+     "toolFallback": "Tra cứu dữ liệu",
+     "tools": {
+      "search_graph": "Tra cứu đồ thị tri thức",
+      "search_transcript": "Tìm trong biên bản họp",
+      "query_requirements": "Tra danh sách yêu cầu"
+     }
+    }
    },
    "selection": {
     "aria": "Thao tác cho đoạn văn đang chọn",

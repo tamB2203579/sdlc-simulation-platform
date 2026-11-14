@@ -19,7 +19,8 @@ import { toast } from "sonner";
 
 import type { ReportSection } from "@/api/report";
 import { SelectionFloatingToolbar } from "@/components/step4/selection-floating-toolbar";
-import { SrsMarkdown } from "@/components/step4/srs-markdown";
+import { SrsMarkdown, SrsStreamingMarkdown } from "@/components/step4/srs-markdown";
+import { SrsWritingIndicator } from "@/components/step4/srs-writing-indicator";
 import { useSrsSync } from "@/components/step4/srs-sync-context";
 import type {
   EditorJumpTarget,
@@ -64,7 +65,13 @@ function titleForAnchor(sections: ReportSection[], anchor: string): string | nul
   return null;
 }
 
-export function SrsMarkdownEditor({ sections, streamText, streaming }: SrsMarkdownEditorProps) {
+export function SrsMarkdownEditor({
+  sections,
+  streamText,
+  streaming,
+  waiting,
+  onSkipReveal,
+}: SrsMarkdownEditorProps) {
   const { t } = useT();
   const {
     report,
@@ -301,7 +308,7 @@ export function SrsMarkdownEditor({ sections, streamText, streaming }: SrsMarkdo
     if (!isLive || !stuckRef.current) return;
     const node = previewRef.current;
     if (node) node.scrollTop = node.scrollHeight;
-  }, [isLive, target]);
+  }, [isLive, target, waiting]);
 
   const chunks = useMemo(() => splitBySections(target, sections), [target, sections]);
 
@@ -371,6 +378,15 @@ export function SrsMarkdownEditor({ sections, streamText, streaming }: SrsMarkdo
               ) : null}
               {saveLabel}
             </span>
+          ) : null}
+          {onSkipReveal ? (
+            <button
+              type="button"
+              onClick={onSkipReveal}
+              className="inline-flex h-7 shrink-0 items-center rounded-md border border-border px-2.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              {t("step4.report.stream.skip")}
+            </button>
           ) : null}
           {editable ? (
             <button
@@ -476,16 +492,22 @@ export function SrsMarkdownEditor({ sections, streamText, streaming }: SrsMarkdo
             className="h-full min-h-0 overflow-y-auto px-5 py-4"
           >
             <div className="mx-auto max-w-3xl space-y-2">
-              {chunks.map((chunk) => (
-                <SrsMarkdown
-                  key={chunk.key}
-                  markdown={chunk.markdown}
-                  sections={sections}
-                  activeReqId={activeRequirementId}
-                  onReqClick={handleReqClick}
-                />
-              ))}
-              {isLive ? (
+              {chunks.map((chunk, index) => {
+                const Renderer =
+                  isLive && index === chunks.length - 1 ? SrsStreamingMarkdown : SrsMarkdown;
+                return (
+                  <Renderer
+                    key={chunk.key}
+                    markdown={chunk.markdown}
+                    sections={sections}
+                    activeReqId={activeRequirementId}
+                    onReqClick={handleReqClick}
+                  />
+                );
+              })}
+              {waiting ? (
+                <SrsWritingIndicator steps={report.writerSteps} hasText={target.trim().length > 0} />
+              ) : isLive ? (
                 <span
                   className="ml-0.5 inline-block h-4 w-1.5 animate-pulse rounded-sm bg-primary align-text-bottom"
                   aria-hidden

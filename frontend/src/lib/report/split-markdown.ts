@@ -61,3 +61,32 @@ export function splitBySections(
 
   return chunks;
 }
+
+const FENCE_LINE = /^\s*(```|~~~)/;
+
+/** Blank-line separated blocks (paragraphs, lists, tables), never splitting a code fence. */
+export function splitBlocks(markdown: string): string[] {
+  const blocks: string[] = [];
+  let current: string[] = [];
+  let inFence = false;
+  for (const line of markdown.split("\n")) {
+    if (FENCE_LINE.test(line)) inFence = !inFence;
+    if (!inFence && line.trim() === "") {
+      if (current.length > 0) blocks.push(current.join("\n"));
+      current = [];
+    } else {
+      current.push(line);
+    }
+  }
+  if (current.length > 0) blocks.push(current.join("\n"));
+  return blocks;
+}
+
+/** Close a bold or inline-code marker the reveal cut in half, so it never flashes as raw `**`. */
+export function closeOpenMarkers(block: string): string {
+  if (block.split("\n").filter((line) => FENCE_LINE.test(line)).length % 2 === 1) return block;
+  let closed = block;
+  if ((closed.match(/\*\*/g) ?? []).length % 2 === 1) closed += "**";
+  if ((closed.replace(/\*\*/g, "").match(/`/g) ?? []).length % 2 === 1) closed += "`";
+  return closed;
+}
