@@ -1418,3 +1418,16 @@ def test_verify_structure_ignores_headings_in_code_and_rejects_empty_chapters():
     real = "\n\n".join(f"## {title}\n\nBody text." for title in titles[1:])
     findings = _structure_findings(f"## {titles[0]}\n\n{real}", "nasa")
     assert [f["section"] for f in findings] == titles[:1]
+
+
+@pytest.mark.parametrize("standard", ["ieee", "nasa", "agile"])
+def test_vietnamese_chapter_titles_keep_english_anchors_and_pass_structure_check(standard):
+    from app.services.report.templates.base import slug
+    from app.services.report.verify import _structure_findings
+
+    template = get_template(standard)
+    sections = template.sections()
+    assert template.title_for("vi") != template.title_for("en")
+    assert all(s.title_for("vi") != s.title and s.anchor == slug(s.title) for s in sections)
+    vi_doc = "\n\n".join(f"## {s.title_for('vi')}\n\nNội dung." for s in sections)
+    assert _structure_findings(vi_doc, standard) == []

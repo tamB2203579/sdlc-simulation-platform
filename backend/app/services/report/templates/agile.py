@@ -81,13 +81,15 @@ class AgileTemplate(SrsTemplate):
 
     key = "agile"
     title = "Product Requirements (Agile Backlog)"
+    vi_title = "Yêu cầu sản phẩm (Agile Backlog)"
 
     def sections(self) -> List[Section]:
         return [
-            Section("1. Product Overview", _product_overview),
-            Section("2. Product Backlog", _product_backlog),
-            Section("3. Non-functional Requirements", _non_functional),
-            Section("4. Definition of Done & Acceptance", verification_matrix),
-            Section("5. Backlog Traceability", rtm_table),
-            Section("6. Assumptions & Open Questions", open_items_md),
+            Section("1. Product Overview", _product_overview, vi_title="1. Tổng quan sản phẩm"),
+            Section("2. Product Backlog", _product_backlog, vi_title="2. Backlog sản phẩm"),
+            Section("3. Non-functional Requirements", _non_functional, vi_title="3. Yêu cầu phi chức năng"),
+            Section("4. Definition of Done & Acceptance", verification_matrix,
+                    vi_title="4. Định nghĩa hoàn thành & tiêu chí chấp nhận"),
+            Section("5. Backlog Traceability", rtm_table, vi_title="5. Truy vết backlog"),
+            Section("6. Assumptions & Open Questions", open_items_md, vi_title="6. Giả định & câu hỏi mở"),
         ]

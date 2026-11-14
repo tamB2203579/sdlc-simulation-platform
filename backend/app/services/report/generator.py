@@ -181,7 +181,7 @@ def generate_and_save_report(
             llm=llm_client,
         )
 
-        title = f"{template.title} — {project_name}"
+        title = f"{template.title_for(lang)} — {project_name}"
         parts: List[str] = [f"# {title}\n"]
         toc: List[dict] = []
         sections = template.sections()
@@ -189,8 +189,9 @@ def generate_and_save_report(
         for idx, section in enumerate(sections):
             report(f"Writing: {section.title}", 25 + int(span * idx / max(1, len(sections))))
             body = section.render(ctx)
-            parts.append(f"## {section.title}\n\n{body}")
-            toc.append(_toc_entry(section.title, section.anchor, body))
+            heading = section.title_for(lang)
+            parts.append(f"## {heading}\n\n{body}")
+            toc.append(_toc_entry(heading, section.anchor, body))
             content = {
                 "report_id": report_id,
                 "simulation_id": state.simulation_id,

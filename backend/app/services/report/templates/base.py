@@ -147,10 +147,16 @@ class Section:
     title: str
     render: Callable[[RenderContext], str]
     anchor: str = ""
+    vi_title: str = ""
 
     def __post_init__(self) -> None:
+        # The anchor always comes from the English title so links survive a change of document language.
         if not self.anchor:
             self.anchor = slug(self.title)
+
+    def title_for(self, lang: str) -> str:
+        """Chapter heading in the document language, English when no translation exists."""
+        return self.vi_title if lang == "vi" and self.vi_title else self.title
 
 
 # Sentences about how the document was produced, not about the product — stripped from the grounding.
@@ -410,6 +416,11 @@ class SrsTemplate:
 
     key: str = ""
     title: str = ""
+    vi_title: str = ""
+
+    def title_for(self, lang: str) -> str:
+        """Document title in the document language, English when no translation exists."""
+        return self.vi_title if lang == "vi" and self.vi_title else self.title
 
     def sections(self) -> List[Section]:  # pragma: no cover - overridden
         raise NotImplementedError

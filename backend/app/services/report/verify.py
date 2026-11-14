@@ -128,7 +128,9 @@ def _structure_findings(markdown: str, standard: str) -> List[Dict[str, Any]]:
                 populated.add(heading)
     findings: List[Dict[str, Any]] = []
     for section in get_template(standard).sections():
-        if " ".join(section.title.casefold().split()) not in populated:
+        # A chapter counts under either its English or its Vietnamese heading.
+        names = {" ".join(title.casefold().split()) for title in (section.title, section.vi_title) if title}
+        if not names & populated:
             findings.append(_finding("missing_section", "error",
                                      f"Required chapter '{section.title}' is missing or empty.", None, section=section.title))
     return findings

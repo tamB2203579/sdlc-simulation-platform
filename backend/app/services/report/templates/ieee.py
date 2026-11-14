@@ -72,13 +72,14 @@ class IeeeTemplate(SrsTemplate):
 
     key = "ieee"
     title = "Software Requirements Specification (IEEE 830 / 29148)"
+    vi_title = "Đặc tả yêu cầu phần mềm (IEEE 830 / 29148)"
 
     def sections(self) -> List[Section]:
         return [
-            Section("1. Introduction", _introduction),
-            Section("2. Overall Description", _overall_description),
-            Section("3. Specific Requirements", _specific_requirements),
-            Section("4. Verification", verification_matrix),
-            Section("5. Requirements Traceability", rtm_table),
-            Section("6. Appendix: Open Items", open_items_md),
+            Section("1. Introduction", _introduction, vi_title="1. Giới thiệu"),
+            Section("2. Overall Description", _overall_description, vi_title="2. Mô tả tổng quan"),
+            Section("3. Specific Requirements", _specific_requirements, vi_title="3. Yêu cầu cụ thể"),
+            Section("4. Verification", verification_matrix, vi_title="4. Kiểm chứng"),
+            Section("5. Requirements Traceability", rtm_table, vi_title="5. Truy vết yêu cầu"),
+            Section("6. Appendix: Open Items", open_items_md, vi_title="6. Phụ lục: Hạng mục tồn đọng"),
         ]

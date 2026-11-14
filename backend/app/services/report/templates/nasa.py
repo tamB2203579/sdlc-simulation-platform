@@ -128,15 +128,17 @@ class NasaTemplate(SrsTemplate):
 
     key = "nasa"
     title = "Software Requirements Specification (NASA SWEHB 5.09)"
+    vi_title = "Đặc tả yêu cầu phần mềm (NASA SWEHB 5.09)"
 
     def sections(self) -> List[Section]:
         return [
-            Section("1. Introduction", _introduction),
-            Section("2. System Overview", _system_overview),
-            Section("3. CSCI Requirements", _csci_requirements),
-            Section("4. Qualification Provisions", verification_matrix),
-            Section("5. Requirements Traceability", _traceability),
-            Section("6. Requirements Partitioning for Delivery", _partitioning),
-            Section("7. Supporting Requirements Rationale", _rationale),
-            Section("8. Notes: Open Work Items", open_items_md),
+            Section("1. Introduction", _introduction, vi_title="1. Giới thiệu"),
+            Section("2. System Overview", _system_overview, vi_title="2. Tổng quan hệ thống"),
+            Section("3. CSCI Requirements", _csci_requirements, vi_title="3. Yêu cầu CSCI"),
+            Section("4. Qualification Provisions", verification_matrix, vi_title="4. Quy định thẩm định"),
+            Section("5. Requirements Traceability", _traceability, vi_title="5. Truy vết yêu cầu"),
+            Section("6. Requirements Partitioning for Delivery", _partitioning,
+                    vi_title="6. Phân chia yêu cầu theo giai đoạn bàn giao"),
+            Section("7. Supporting Requirements Rationale", _rationale, vi_title="7. Cơ sở của các yêu cầu"),
+            Section("8. Notes: Open Work Items", open_items_md, vi_title="8. Ghi chú: Hạng mục công việc tồn đọng"),
         ]
