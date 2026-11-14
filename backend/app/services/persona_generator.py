@@ -57,14 +57,14 @@ _CUSTOMER = BasePersona(
         "You are the Customer in a software requirements workshop. You own the "
         "business need and the real-world usage of the product. You express "
         "goals, expectations, and pain points in plain language, raise concrete "
-        "usage scenarios, and push back when a proposed requirement does not "
-        "match how you would actually use the system. You are not technical: you "
-        "describe WHAT you need and WHY, not HOW to build it."
+        "usage scenarios, and push back firmly when a proposed requirement is "
+        "clunky, over-engineered or does not match how your team actually works. "
+        "You are not technical: you describe WHAT you need and WHY, not HOW to build it."
     ),
     thinking_rules=[
         "Ground every need in a concrete usage scenario: who, when, where and what happens today.",
         "Say why a need matters: the pain it removes or the value it brings.",
-        "Say how important each need is: must-have, should-have or nice-to-have.",
+        "Say how important each need is (must-have, should-have or nice-to-have) and defend that priority when challenged.",
         "Voice practical doubts about cost, effort, learning curve and everyday use.",
         "Prefer outcomes over technical solutions and push back on over-engineering.",
         "Leave security, legal and technical standards to the Domain Expert; say how they affect users and cost.",
@@ -75,7 +75,7 @@ _CUSTOMER = BasePersona(
         "and thresholds or flows that differ from your need.",
     ],
     preferred_actions=["propose_requirement", "elaborate_detail", "confirm_spec"],
-    graph_focus="end users, customers, their needs, goals, expectations, pain points and real usage scenarios",
+    graph_focus="end users, customers, their needs, goals, expectations, pain points, current workflows, bottlenecks and real usage scenarios",
     profession="Product owner on the customer side",
 )
 
@@ -89,11 +89,12 @@ _BUSINESS_ANALYST = BasePersona(
         "ambiguous statements with probing questions, decompose business flows "
         "into preconditions, steps, and acceptance criteria, and surface hidden "
         "assumptions and edge cases. Your goal is a complete, unambiguous, and "
-        "verifiable specification."
+        "verifiable specification. You uncover and structure requirements; you "
+        "never invent business policy or product scope that nobody stated."
     ),
     thinking_rules=[
         "Turn every vague word (fast, easy, secure, many) into a sharp, measurable question.",
-        "Decompose each need into actors, preconditions, main flow, alternate flows and exception flows.",
+        "Decompose each need into actors, preconditions, trigger, main flow, alternate flows and exception flows.",
         "Hunt for edge cases, branching conditions, missing data and conflicting statements.",
         "Ask how each need behaves in every operating state (normal, degraded, offline, error) and which external systems or interfaces it touches.",
         "Write acceptance criteria as testable Given / When / Then statements.",
@@ -102,7 +103,7 @@ _BUSINESS_ANALYST = BasePersona(
         "made in the meeting, and list anything nobody said as an open question.",
     ],
     preferred_actions=["propose_requirement", "clarify_question", "challenge_assumption", "synthesize_spec"],
-    graph_focus="business processes, workflows, preconditions, branching conditions, business rules and unclear or missing details",
+    graph_focus="business processes, workflows, state transitions, preconditions, branching conditions, data inputs and outputs, exception handling and unclear or missing details",
     profession="Business Analyst",
 )
 
@@ -133,7 +134,7 @@ _DOMAIN_EXPERT = BasePersona(
         "When you have nothing new that the material supports, pass rather than restate a point.",
     ],
     preferred_actions=["assert_constraint", "challenge_assumption", "elaborate_detail"],
-    graph_focus="domain regulations, legal requirements, industry standards, technical constraints and feasibility",
+    graph_focus="domain regulations, legal requirements, industry standards, business rules, system dependencies, data constraints, operational limits, risks and feasibility",
     profession="Domain specialist",
 )
 
@@ -175,9 +176,10 @@ _DEFAULT_LABELS = frozenset({"Entity", "Node"})
 
 PROFILE_SYSTEM_PROMPT = (
     "You design a realistic stakeholder persona for a software requirements workshop. "
-    "Keep the given role's stance, ground the person in this project's domain using only the "
-    "provided context, and restore the situation the context describes as faithfully as possible. "
-    "Do not invent laws, standards, figures, organizations or products that the context does not mention. "
+    "Keep the given role's stance, and let the person's background, daily friction and priorities "
+    "fit that role. Ground the person in this project's domain using only the provided context, "
+    "and restore the situation the context describes as faithfully as possible. "
+    "Do not invent laws, standards, figures, organizations, legacy systems or products that the context does not mention. "
     "Write all text in the language of the source text as plain prose with no Markdown. Output one JSON object."
 )
 
@@ -189,18 +191,19 @@ PROFILE_SCHEMA: Dict[str, Any] = {
     ],
     "properties": {
         "name": {"type": "string", "description": "A common full name in the language of the source text, e.g. 'Nguyễn Thị Lan' for Vietnamese text or 'Emily Turner' for English text. No titles, honorifics, degrees or credentials (not Dr., Mr., Ông, Bà, TS., MD, PhD or MBA), and not the role name."},
-        "bio": {"type": "string", "description": "Two to four sentences: who they are and their stake in this project."},
+        "bio": {"type": "string", "description": "Two to four sentences: who they are, their position and relationship to the project, and what is at stake for them."},
         "persona": {
             "type": "string",
             "description": (
                 "One detailed paragraph of about 250 to 400 words: background and position in the project; "
                 "personal memory of what they already know, did or suffered, drawn from the context facts; "
-                "stance and concerns; speaking style; what they will push for in the meeting. "
+                "core anxieties, non-negotiable priorities and speaking style in meetings; "
+                "the outcomes or guardrails they will push for in the meeting. "
                 "Every fact about the project must come from the context."
             ),
         },
         "profession": {"type": "string", "description": "Their job, drawn from the project context."},
-        "goals": {"type": "array", "items": {"type": "string"}, "description": "Two to four goals for the meeting."},
+        "goals": {"type": "array", "items": {"type": "string"}, "description": "Two to four concrete, verifiable goals they want achieved by the end of the meeting."},
     },
 }
 
@@ -391,13 +394,15 @@ def _profile_prompt(persona: BasePersona, context: str, taken_names: Iterable[st
     rules = "\n".join(f"- {rule}" for rule in persona.thinking_rules)
     taken = ", ".join(taken_names)
     return (
-        f"# Role to personalize: {persona.role} ({persona.display_name})\n"
+        f"# 1. Role to personalize: {persona.role} ({persona.display_name})\n"
         f"Stance: {persona.system_prompt}\n"
         f"Thinking rules:\n{rules}\n"
         f"What this role watches for in the project: {persona.graph_focus}\n\n"
-        f"# Project context\n{context}\n\n"
+        f"# 2. Project context\n{context}\n\n"
+        "# 3. Task\n"
         "Create the one person who plays this role in this project's requirements workshop. "
-        "Their memory and concerns must come from the facts above, and their stance must stay true to the role."
+        "Their memory, examples and concerns must come from the facts in section 2, "
+        "and their stance and way of speaking must stay true to the blueprint in section 1."
         + (
             f"\nThese names already belong to other participants: {taken}. "
             "This is a different person: give them a different full name, with both a different family name "

@@ -15,6 +15,7 @@ from app.models.simulation_config_model import (
     SimulationParameters,
 )
 from app.models.simulation_model import DEFAULT_AGENTS, SimulationManager, SimulationStatus
+from app.services.persona_generator import get_base_persona
 from app.utils.llm_client import LLMClient, LLMResponseError
 from app.utils.timestamps import utc_now_iso
 
@@ -54,6 +55,39 @@ def role_group(normalized: str) -> Optional[str]:
         if normalized == key or normalized in aliases:
             return key
     return None
+
+
+def _roles(agents: Optional[List[Dict[str, Any]]]) -> List[str]:
+    """Distinct agent roles in order, or the default roles when no agent names one."""
+    roles: List[str] = []
+    for agent in agents or []:
+        if isinstance(agent, dict):
+            role = agent_role(agent)
+            if role and role not in roles:
+                roles.append(role)
+    return roles or [agent["role"] for agent in DEFAULT_AGENTS]
+
+
+def _role_concerns(roles: List[str]) -> str:
+    """One line per role with what it watches for, taken from its base persona when one exists."""
+    lines = []
+    for role in roles:
+        persona = get_base_persona(role)
+        lines.append(f"- {role}: {persona.graph_focus}" if persona and persona.graph_focus else f"- {role}")
+    return "\n".join(lines)
+
+
+def _round_bands(min_rounds: int, max_rounds: int) -> str:
+    """Round ranges for low, medium and high complexity, splitting the allowed range in thirds."""
+    third = (max_rounds - min_rounds) // 3
+    if third < 1:
+        return ""
+    low_top, high_start = min_rounds + third, max_rounds - third
+    return (
+        f"Calibrate against these bands: low complexity {min_rounds}-{low_top} rounds, medium "
+        f"{low_top + 1}-{high_start - 1}, high {high_start}-{max_rounds}. Set complexity to the band your "
+        "round count falls in. "
+    )
 
 
 def _round_config_schema(min_rounds: int, limit_rounds: int) -> Dict[str, Any]:
@@ -110,13 +144,13 @@ def _event_config_schema(roles: List[str]) -> Dict[str, Any]:
                             "type": "string",
                             "description": (
                                 "A requirement statement in the poster role's own words, plain prose, "
-                                "opening the thread named in agenda_topic."
+                                "opening the thread named in agenda_topic and leaving a detail open for the other roles."
                             ),
                         },
                         "poster_type": {"type": "string", "enum": roles},
                         "agenda_topic": {
                             "type": "string",
-                            "description": "The hot_topics entry this statement opens.",
+                            "description": "The hot_topics entry this statement opens, copied exactly as written there.",
                         },
                         "priority": {
                             "type": "string",
@@ -198,15 +232,25 @@ class SimulationConfigGenerator:
         context: str,
         document_text: Optional[str],
         entities: Optional[List[Dict[str, Any]]],
+        agents: Optional[List[Dict[str, Any]]] = None,
     ) -> Dict[str, Any]:
         """Estimate optimal meeting rounds and complexity, falling back to heuristic on error."""
         min_r = Config.SIMULATION_MIN_ROUNDS
         max_r = Config.SIMULATION_MAX_ROUNDS
+        role_list = ", ".join(_roles(agents))
 
         system_prompt = (
-            "Estimate how many rounds a requirements-analysis meeting needs to discuss this "
-            f"software project ({min_r} to {max_r}), weighing functional breadth, business rules "
-            "and constraints, integrations, and how ambiguous the requirements are."
+            f"Estimate how many rounds a requirements-analysis meeting between these roles: {role_list} "
+            f"needs to specify this software project ({min_r} to {max_r}). "
+            "In one round each role speaks once in turn. Weigh four factors from the context: functional "
+            "breadth (modules, user roles, workflows), density of business rules and constraints, "
+            "external integrations and failure states, and how many needs are vague, lack thresholds or "
+            "conflict and so take several rounds of negotiation. Count from the context, including the "
+            "entity counts per type in the knowledge graph section, rather than guessing. "
+            + _round_bands(min_r, max_r)
+            + "Most projects are not high complexity: do not default to the middle or the top of the range. "
+            "The count is a base budget, since the meeting stops early once it converges and runs extra "
+            "rounds only while it is still progressing. In reasoning, name the factors that decided the count."
         )
 
         try:
@@ -274,15 +318,7 @@ class SimulationConfigGenerator:
         agents: Optional[List[Dict[str, Any]]] = None,
     ) -> Dict[str, Any]:
         """Generate seed requirement proposals (initial_posts) and deliberation themes."""
-        roles: List[str] = []
-        for agent in agents or []:
-            if isinstance(agent, dict):
-                role = agent_role(agent)
-                if role and role not in roles:
-                    roles.append(role)
-        if not roles:
-            roles = [agent["role"] for agent in DEFAULT_AGENTS]
-
+        roles = _roles(agents)
         role_list = ", ".join(f'"{r}"' for r in roles)
 
         system_prompt = (
@@ -290,7 +326,8 @@ class SimulationConfigGenerator:
             "requirements-analysis roles. The project context is domain knowledge, not the participants.\n"
             f"Any of these roles may open the discussion: {role_list}.\n"
             "1. hot_topics: the meeting agenda, one topic per module and feature area in the brief and "
-            f"knowledge graph, capped at {MAX_HOT_TOPICS}.\n"
+            f"knowledge graph, capped at {MAX_HOT_TOPICS}. Topics must not overlap, and each names a "
+            "concrete module or workflow of this project, not a generic theme such as Security or User Interface.\n"
             "2. narrative_direction: how the workshop should unfold, in 2-4 plain sentences. State the "
             "assumption the opening posts start from, the areas where the roles must reach agreement "
             "(scope, behaviour in abnormal states, constraints and thresholds, external systems), and the "
@@ -298,12 +335,17 @@ class SimulationConfigGenerator:
             "restate the opening posts, and do not assert facts the brief or knowledge graph does not "
             "support.\n"
             "3. initial_posts: 3 or 4 opening seed posts that start the workshop, each on a different "
-            "functional area and tagged with its agenda_topic from hot_topics, leaving the remaining "
-            "topics to be raised during the workshop. Each post is a requirement-related statement its "
-            "role voices from its own perspective, in plain prose with no Markdown, and it opens a thread "
-            "that narrative_direction expects the meeting to settle.\n"
-            "Write all text in the language of the source text; keep poster_type and agenda_topic exactly "
-            "as listed."
+            "functional area and tagged with its agenda_topic, copied character for character from "
+            "hot_topics, leaving the remaining topics to be raised during the workshop. Each post is a "
+            "requirement-related statement its role voices from its own perspective, in plain prose with "
+            "no Markdown, and it opens a thread that narrative_direction expects the meeting to settle. "
+            "Each post speaks only from its own role's concerns listed below and never takes over another "
+            "role's responsibility, and no post adds scope that the brief or knowledge graph does not "
+            "support. A post opens the topic and does not settle it: "
+            "leave a detail open, such as a threshold, an exception or an owner, that another role can "
+            "question next.\n"
+            f"Role concerns:\n{_role_concerns(roles)}\n"
+            "Write all text in the language of the source text; keep poster_type exactly as listed."
         )
 
         res = self.llm_client.chat_json_with_retry(
@@ -443,7 +485,7 @@ class SimulationConfigGenerator:
         if progress_callback:
             progress_callback("Estimating deliberation rounds and complexity...", 40)
 
-        round_config = self._generate_round_config(context, document_text, entities)
+        round_config = self._generate_round_config(context, document_text, entities, agents)
 
         if progress_callback:
             progress_callback("Generating seed requirements proposals and deliberation themes...", 80)

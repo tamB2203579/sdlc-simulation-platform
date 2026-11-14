@@ -34,6 +34,7 @@ from app.services.persona_generator import (
 )
 from app.services.simulation_config_generator import (
     SimulationConfigGenerator,
+    _round_bands,
     generate_and_save_config,
 )
 from app.services import simulation_runner
@@ -285,6 +286,36 @@ def test_round_config_clamping():
     res3 = generator._generate_round_config("context", "doc text", [])
     assert res3["recommended_rounds"] == 12
     assert res3["complexity"] == "medium"
+
+
+def test_round_bands_split_the_range_in_thirds():
+    """Bands cover the whole range without overlap and are omitted when the range is too narrow."""
+    assert _round_bands(10, 50) == (
+        "Calibrate against these bands: low complexity 10-23 rounds, medium 24-36, high 37-50. "
+        "Set complexity to the band your round count falls in. "
+    )
+    assert "low complexity 5-6 rounds, medium 7-7, high 8-9" in _round_bands(5, 9)
+    assert _round_bands(10, 12) == ""
+    assert _round_bands(10, 10) == ""
+
+
+def test_meeting_prompts_take_roles_from_the_agents():
+    """Round and seed prompts name the agents' roles and read concerns from the persona registry."""
+    fake_llm = _FakeLLMClient([
+        {"recommended_rounds": 12, "complexity": "low", "reasoning": ""},
+        {"initial_posts": [{"content": "Seed", "poster_type": "Tester"}]},
+    ])
+    agents = [{"agent_id": 0, "role": "Customer"}, {"agent_id": 1, "role": "Tester"}]
+    generator = SimulationConfigGenerator(llm_client=fake_llm)
+
+    generator._generate_round_config("context", "doc", [], agents)
+    generator._generate_event_config("context", agents)
+
+    round_prompt = fake_llm.messages_history[0][0]["content"]
+    event_prompt = fake_llm.messages_history[1][0]["content"]
+    assert "these roles: Customer, Tester " in round_prompt and "Domain Expert" not in round_prompt
+    assert f"- Customer: {get_base_persona('Customer').graph_focus}\n- Tester\n" in event_prompt
+    assert "Domain Expert" not in event_prompt
 
 
 def test_round_config_fallback_heuristic_on_llm_error():
