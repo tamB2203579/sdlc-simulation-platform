@@ -234,7 +234,7 @@ def thread_normalizer_schema() -> Dict[str, Any]:
                         },
                         "statement": {
                             "type": "string",
-                            "description": "Single unambiguous, verifiable statement specifying what the system shall do.",
+                            "description": "Single unambiguous, verifiable statement of what is required, written as a bare predicate.",
                         },
                         "categories": {
                             "type": "array",
@@ -246,7 +246,7 @@ def thread_normalizer_schema() -> Dict[str, Any]:
                         },
                         "rationale": {
                             "type": "string",
-                            "description": "Business reason or purpose stated by the Customer for this item.",
+                            "description": "Business reason or purpose stated in the thread for this item.",
                         },
                         "actors": {
                             "type": "array",

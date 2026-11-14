@@ -14,6 +14,7 @@ from app.models.simulation_model import SimulationManager
 from app.services.graph_search import hybrid_search
 from app.services.meeting.roles import participant_name
 from app.services.meeting.run_state import RunStore
+from app.services.meeting.srs import ACTION_GUIDE
 from app.services.simulation_config_generator import agent_role
 from app.services.meeting.transcript import RequirementThread, Utterance, build_threads, fetch_utterances
 from app.services.requirements.model import (
@@ -682,6 +683,12 @@ class RequirementNormalizer:
             for u in thread_utterances
         )
         thread_language = detect_language(thread_transcript)
+        # What each action in this transcript means, from the meeting protocol.
+        action_legend = "\n".join(
+            f"- {action}: {ACTION_GUIDE[action]}"
+            for action in dict.fromkeys(u.action for u in thread_utterances)
+            if action in ACTION_GUIDE
+        )
 
         stats = {"dropped_fields": 0, "fallbacks": 0}
         open_items: List[OpenItem] = []
@@ -706,8 +713,10 @@ class RequirementNormalizer:
         user_message = (
             f"Requirement Thread #{post_id}\n"
             f"Agenda Topic: {thread.proposal.agenda_topic or 'other'}\n"
-            f"Stated Priority: {thread_priority}\n\n"
-            f"Transcript:\n{thread_transcript}\n"
+            f"Stated Priority: {thread_priority}\n"
+            f"Thread Status: {thread_status}\n\n"
+            + (f"Actions:\n{action_legend}\n\n" if action_legend else "")
+            + f"Transcript:\n{thread_transcript}\n"
         )
 
         def fallback_result() -> Tuple[ThreadSummary, List[CanonicalItem], List[OpenItem], Dict[str, int]]:

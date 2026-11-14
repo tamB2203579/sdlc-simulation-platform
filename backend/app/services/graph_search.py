@@ -313,11 +313,15 @@ def _generate_sub_queries(llm_client: LLMClient, query: str, context: str = "") 
             {
                 "role": "system",
                 "content": (
-                    "Turn one user question into short search queries for a knowledge graph of "
-                    "business entities, requirements and constraints. Each query must target a "
-                    "different aspect (actors, rules, data, processes). Keep names and domain "
-                    "terms as written, and never repeat the original question. The project "
-                    "background, when given, only tells you the domain; do not search for it."
+                    "Decompose the user question into up to 3 short search queries for a knowledge "
+                    "graph of the project's entities and the relationships between them. Each query "
+                    "must isolate a distinct dimension of the question, such as who or what is "
+                    "involved, the rules and constraints, the data, or the processes. Pick only the "
+                    "dimensions the question touches; fewer good queries beat padded ones. "
+                    "Preserve exact entity names and domain terms verbatim. Never repeat or "
+                    "merely paraphrase the original question or another query. The project "
+                    "background, when given, is only domain context for disambiguation: do not "
+                    "take search terms from it or write queries about the background itself."
                 ),
             },
             {"role": "user", "content": prompt},
