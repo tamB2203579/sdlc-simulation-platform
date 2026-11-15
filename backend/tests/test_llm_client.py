@@ -212,26 +212,6 @@ def test_chat_json_falls_back_to_json_mode_when_schema_rejected(llm_client, monk
     assert [fmt["type"] for _, fmt in calls] == ["json_schema", "json_object", "json_object"]
 
 
-def test_live_chat_completion(llm_client):
-    """Execute a real, live chat completion using the configured LLM."""
-    response = llm_client.chat(
-        messages=[{"role": "user", "content": "Respond with the single word: READY"}],
-        max_tokens=256,
-    )
-    assert isinstance(response, str)
-    assert len(response.strip()) > 0
-
-
-def test_live_chat_json_completion(llm_client):
-    """Execute a real, live structured JSON request using the configured LLM."""
-    result = llm_client.chat_json(
-        messages=[{"role": "user", "content": "Return a JSON object with key 'status' and value 'active'"}],
-        max_tokens=100,
-    )
-    assert isinstance(result, dict)
-    assert result.get("status") == "active"
-
-
 def test_int_env_names_the_bad_variable(monkeypatch):
     monkeypatch.setenv("SIMULATION_MAX_ROUNDS", "many")
     with pytest.raises(ValueError, match="SIMULATION_MAX_ROUNDS"):

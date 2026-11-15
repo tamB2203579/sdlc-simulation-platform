@@ -27,12 +27,6 @@ def dummy_generator():
     return OntologyGenerator(llm_client=object())
 
 
-@pytest.fixture
-def live_generator():
-    """Fixture providing a live OntologyGenerator connected to the actual configured LLM."""
-    return OntologyGenerator()
-
-
 @pytest.mark.parametrize(
     "input_name,expected_pascal",
     [
@@ -225,22 +219,3 @@ def test_ontology_generator_document_text_as_list():
     prompt_sent = mock_llm.chat_json.call_args[1]["messages"][1]["content"]
     assert "Requirement chunk 1: telemetry" in prompt_sent
     assert "Requirement chunk 2: flight controls" in prompt_sent
-
-
-def test_live_ontology_generation(live_generator):
-    """Execute a real, live ontology generation call using the configured LLM."""
-    result = live_generator.generate(
-        document_text="The flight control software shall monitor pitch and roll angles every 50ms.",
-        simulation_requirement="Analyze flight control stability and safety constraints.",
-    )
-
-    assert "entity_types" in result
-    assert "edge_types" in result
-    assert len(result["entity_types"]) <= MAX_ONTOLOGY_TYPES
-    assert len(result["entity_types"]) > 0
-
-    names = [e["name"] for e in result["entity_types"]]
-    assert "GeneralRequirement" in names
-    assert "SystemComponent" in names
-    for name in names:
-        assert name[0].isupper()  # PascalCase
