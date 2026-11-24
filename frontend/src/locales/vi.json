@@ -49,7 +49,11 @@
   "title": "Nhập đặc tả",
   "readyBadge": "Sẵn sàng xử lý",
   "promptAi": "Gợi ý AI",
-  "promptAiToast": "Trợ lý AI tinh chỉnh ý tưởng siêu việt sẽ sớm ra mắt!",
+  "promptAiLoading": "Đang trau chuốt…",
+  "promptAiUndo": "Hoàn tác",
+  "promptAiEmpty": "Hãy nhập vài ý ban đầu trước để AI giúp bạn trau chuốt.",
+  "promptAiDone": "Đã trau chuốt nội dung brief.",
+  "promptAiFailed": "Không trau chuốt được brief. Nội dung của bạn vẫn được giữ nguyên.",
   "placeholder": "Mô tả ý tưởng ban đầu về sản phẩm của bạn...",
   "attachLabel": "Đính kèm tài liệu nguồn",
   "filesAttached": "Đã đính kèm {count} tệp",
@@ -907,7 +911,9 @@
   "deleteFailed": "Không xóa được dự án.",
   "retry": "Thử lại",
   "newSimulation": "Simulation mới từ graph của project",
-  "continueSimulation": "Chạy tiếp simulation này"
+  "newSimShort": "Sim mới",
+  "continueSimulation": "Chạy tiếp simulation này",
+  "followUpShort": "Chạy tiếp"
  },
  "openProject": {
   "loading": "Đang mở dự án…",

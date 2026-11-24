@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRightIcon, FastForwardIcon, HistoryIcon, Loader2Icon, PlusIcon, RotateCwIcon, Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
@@ -52,9 +53,12 @@ export function ProjectHistory() {
   }
 
   const formatDate = (iso?: string) =>
+    iso ? new Date(iso).toLocaleDateString(lang === "vi" ? "vi-VN" : "en-US", { dateStyle: "medium" }) : "–";
+
+  const formatFullDate = (iso?: string) =>
     iso
       ? new Date(iso).toLocaleString(lang === "vi" ? "vi-VN" : "en-US", { dateStyle: "medium", timeStyle: "short" })
-      : "–";
+      : undefined;
 
   return (
     <Card className="gap-0 p-6">
@@ -79,15 +83,15 @@ export function ProjectHistory() {
         <p className="mt-4 text-sm text-muted-foreground">{t("history.empty")}</p>
       ) : (
         <div className="mt-4 overflow-x-auto">
-          <table className="w-full min-w-[720px] text-left text-sm">
-            <thead className="border-b border-border text-[11px] uppercase tracking-widest text-muted-foreground">
+          <table className="w-full border-collapse text-left text-sm">
+            <thead className="border-b border-border text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
               <tr>
-                <th className="py-2 pr-3 font-medium">{t("history.columns.name")}</th>
-                <th className="py-2 pr-3 font-medium">{t("history.columns.files")}</th>
-                <th className="py-2 pr-3 font-medium">{t("history.columns.step")}</th>
-                <th className="py-2 pr-3 font-medium">{t("history.columns.status")}</th>
-                <th className="py-2 pr-3 font-medium">{t("history.columns.updated")}</th>
-                <th className="py-2 text-right font-medium">{t("history.columns.actions")}</th>
+                <th className="py-2.5 pr-3 whitespace-nowrap">{t("history.columns.name")}</th>
+                <th className="px-2 py-2.5 whitespace-nowrap">{t("history.columns.files")}</th>
+                <th className="px-2 py-2.5 whitespace-nowrap">{t("history.columns.step")}</th>
+                <th className="px-2 py-2.5 whitespace-nowrap">{t("history.columns.status")}</th>
+                <th className="px-2 py-2.5 whitespace-nowrap">{t("history.columns.updated")}</th>
+                <th className="py-2.5 pl-3 text-right whitespace-nowrap">{t("history.columns.actions")}</th>
               </tr>
             </thead>
             <tbody>
@@ -96,58 +100,73 @@ export function ProjectHistory() {
                 const step = String(resume?.step ?? 1).padStart(2, "0");
                 const status: PhaseStepStatus = resume?.done ? "completed" : resume?.failed ? "failed" : "in_progress";
                 const statusKey = resume?.done ? "done" : resume?.failed ? "failed" : "inProgress";
+                const openHref = `/project/${project.project_id}/open`;
                 return (
                   <tr key={project.project_id} className="border-b border-border/60 last:border-0 hover:bg-accent/40">
-                    <td className="max-w-56 py-3 pr-3">
-                      <p className="truncate font-semibold text-foreground">{project.name}</p>
+                    <td className="max-w-44 py-3.5 pr-3">
+                      <Link
+                        href={openHref}
+                        className="block truncate font-semibold text-foreground transition-colors hover:text-primary"
+                      >
+                        {project.name}
+                      </Link>
                       <p className="truncate font-mono text-[11px] text-muted-foreground">{project.project_id}</p>
                     </td>
-                    <td className="py-3 pr-3 tabular-nums text-muted-foreground">{project.files?.length ?? 0}</td>
-                    <td className="py-3 pr-3">
+                    <td className="px-2 py-3.5 tabular-nums text-muted-foreground">
+                      {project.files?.length ?? 0}
+                    </td>
+                    <td className="px-2 py-3.5 whitespace-nowrap">
                       <span className="font-heading font-bold text-foreground/80">{step}</span>{" "}
                       <span className="text-muted-foreground">{t(`workflow.steps.${step}.title`)}</span>
                     </td>
-                    <td className="py-3 pr-3">
+                    <td className="px-2 py-3.5 whitespace-nowrap">
                       <PhaseStatusBadge status={status} label={t(`history.status.${statusKey}`)} />
                     </td>
-                    <td className="py-3 pr-3 whitespace-nowrap text-muted-foreground">
+                    <td
+                      className="px-2 py-3.5 whitespace-nowrap text-muted-foreground"
+                      title={formatFullDate(project.updated_at)}
+                    >
                       {formatDate(project.updated_at)}
                     </td>
-                    <td className="py-3">
-                      <div className="flex justify-end gap-2">
-                        {resume?.continuable && resume.simulation_id && (
-                          <Button
-                            size="icon-sm"
-                            variant="outline"
-                            aria-label={t("history.continueSimulation")}
-                            title={t("history.continueSimulation")}
-                            onClick={() => setStarting({ project, continueFrom: resume.simulation_id ?? undefined })}
-                          >
-                            <FastForwardIcon />
-                          </Button>
-                        )}
-                        {project.status === "graph_completed" && (
-                          <Button
-                            size="icon-sm"
-                            variant="outline"
-                            aria-label={t("history.newSimulation")}
-                            title={t("history.newSimulation")}
-                            onClick={() => setStarting({ project })}
-                          >
-                            <PlusIcon />
-                          </Button>
-                        )}
+                    <td className="py-3.5 pl-3">
+                      <div className="flex items-center justify-end gap-1">
                         <Button
                           size="sm"
                           variant={resume?.done ? "outline" : "default"}
-                          onClick={() => router.push(`/project/${project.project_id}/open`)}
+                          onClick={() => router.push(openHref)}
                         >
                           {resume?.done ? t("history.open") : t("history.continue")}
                           <ArrowRightIcon />
                         </Button>
+                        {resume?.continuable && resume.simulation_id && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="px-2 text-xs text-muted-foreground hover:text-foreground"
+                            title={t("history.continueSimulation")}
+                            onClick={() => setStarting({ project, continueFrom: resume.simulation_id ?? undefined })}
+                          >
+                            <FastForwardIcon />
+                            {t("history.followUpShort")}
+                          </Button>
+                        )}
+                        {project.status === "graph_completed" && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="px-2 text-xs text-muted-foreground hover:text-foreground"
+                            title={t("history.newSimulation")}
+                            onClick={() => setStarting({ project })}
+                          >
+                            <PlusIcon />
+                            {t("history.newSimShort")}
+                          </Button>
+                        )}
+                        <span className="mx-0.5 h-4 w-px bg-border" aria-hidden />
                         <Button
                           size="icon-sm"
-                          variant="destructive"
+                          variant="ghost"
+                          className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                           aria-label={t("history.delete")}
                           title={t("history.delete")}
                           disabled={deleting === project.project_id}

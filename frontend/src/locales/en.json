@@ -49,7 +49,11 @@
   "title": "Specification Input",
   "readyBadge": "Ready for Stream",
   "promptAi": "Prompt AI",
-  "promptAiToast": "Prompt AI assist is coming soon.",
+  "promptAiLoading": "Polishing…",
+  "promptAiUndo": "Undo",
+  "promptAiEmpty": "Write a short brief draft first so AI can polish it.",
+  "promptAiDone": "Brief polished.",
+  "promptAiFailed": "Could not polish the brief. Your text was kept as is.",
   "placeholder": "Describe your initial idea of your product...",
   "attachLabel": "Attach source materials",
   "filesAttached": "{count} File{plural} Attached",
@@ -887,7 +891,7 @@
   "empty": "No projects yet. Describe a product above to start your first one.",
   "columns": {
    "name": "Project",
-   "files": "Documents",
+   "files": "Docs",
    "step": "Stopped at",
    "status": "Status",
    "updated": "Last updated",
@@ -898,7 +902,7 @@
    "done": "Completed",
    "failed": "Failed"
   },
-  "continue": "Continue",
+  "continue": "Resume",
   "open": "Open",
   "delete": "Delete project",
   "confirmDelete": "Delete \"{name}\" with its simulations and reports? This cannot be undone.",
@@ -907,7 +911,9 @@
   "deleteFailed": "Could not delete the project.",
   "retry": "Retry",
   "newSimulation": "New simulation from the project graph",
-  "continueSimulation": "Continue this simulation"
+  "newSimShort": "New sim",
+  "continueSimulation": "Continue this simulation",
+  "followUpShort": "Follow-up"
  },
  "openProject": {
   "loading": "Opening project…",
