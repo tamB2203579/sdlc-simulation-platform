@@ -28,6 +28,11 @@ export function createProject({
   });
 }
 
+/** All projects, newest first, each with the step where its work stopped. */
+export function listProjects(): Promise<Project[]> {
+  return apiData<Project[]>("/api/graph/project/list");
+}
+
 /** Fetch a single project's metadata and status. */
 export function getProject(projectId: string): Promise<Project> {
   return apiData<Project>(`/api/graph/project/${projectId}`);

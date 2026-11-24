@@ -48,6 +48,20 @@ export interface Project {
   graph_edge_count?: number;
   simulation_requirement?: string | null;
   error?: string | null;
+  /** On the list and single-project responses: where the workflow stopped. */
+  resume?: ProjectResume;
+}
+
+/** Workflow step (1-5) and page where a project's work stopped. */
+export interface ProjectResume {
+  step: number;
+  path: string;
+  simulation_id: string | null;
+  report_id: string | null;
+  done: boolean;
+  failed: boolean;
+  /** The latest simulation's meeting has ended, so a new simulation can continue it. */
+  continuable: boolean;
 }
 
 /** Payload for creating a project from a brief + uploaded documents. */

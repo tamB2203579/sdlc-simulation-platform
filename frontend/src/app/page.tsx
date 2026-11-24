@@ -3,10 +3,11 @@ import { ScrollHint } from "@/components/common/scroll-hint";
 import { HeroSection } from "@/components/home/hero-section";
 import { WorkflowPanel } from "@/components/home/workflow-panel";
 import { SpecificationInput } from "@/components/home/specification-input";
+import { ProjectHistory } from "@/components/home/project-history";
 
 const WORKSPACE_ID = "workspace";
 
-/** Home / intake screen: a full-height hero, then the workflow + specification workspace. */
+/** Home / intake screen: a full-height hero, then the workflow + specification workspace and the project history. */
 export default function HomePage() {
   return (
     <div className="bg-app-surface min-h-[100dvh]">
@@ -28,6 +29,10 @@ export default function HomePage() {
           <WorkflowPanel />
           <SpecificationInput />
         </div>
+      </section>
+
+      <section className="mx-auto w-full max-w-6xl px-4 pb-16 sm:px-6">
+        <ProjectHistory />
       </section>
     </div>
   );
