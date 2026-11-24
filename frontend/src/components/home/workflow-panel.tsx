@@ -24,7 +24,7 @@ export function WorkflowPanel() {
             className="group flex items-center gap-4 rounded-xl p-2.5 transition-colors hover:bg-accent/60"
           >
             {/* Bare number, sized to span both rows (title + description). */}
-            <span className="text-gradient-brand w-9 shrink-0 text-center font-heading text-3xl font-extrabold tabular-nums">
+            <span className="text-primary w-9 shrink-0 text-center font-heading text-3xl font-extrabold tabular-nums">
               {step.order}
             </span>
             <div>

@@ -138,7 +138,7 @@ export function SpecificationInput() {
         type="button"
         onClick={handleSubmit}
         disabled={!canSubmit}
-        className="mt-5 h-11 w-full flex-none justify-between bg-gradient-brand text-sm text-white shadow-md shadow-brand-primary/20 transition-all hover:shadow-lg hover:brightness-105 disabled:bg-none disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none"
+        className="mt-5 h-11 w-full flex-none justify-between bg-primary text-sm text-white shadow-md shadow-brand-primary/20 transition-all hover:shadow-lg hover:brightness-105 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none"
       >
         <span className="flex items-center gap-2">
           {isSubmitting ? (

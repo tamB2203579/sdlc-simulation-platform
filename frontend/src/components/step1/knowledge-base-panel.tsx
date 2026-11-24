@@ -263,7 +263,7 @@ export function KnowledgeBasePanel({
                 </div>
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted/60">
                   <div
-                    className="h-full bg-gradient-to-r from-amber-500 to-emerald-500 transition-all duration-500 ease-out"
+                    className="h-full bg-amber-500 transition-all duration-500 ease-out"
                     style={{ width: `${Math.min(Math.max(buildProgress, 4), 100)}%` }}
                   />
                 </div>
@@ -416,7 +416,7 @@ export function KnowledgeBasePanel({
           status={steps[2].status}
         >
           <Button
-            className="w-full bg-gradient-brand font-semibold text-primary-foreground"
+            className="w-full bg-primary font-semibold text-primary-foreground"
             size="lg"
             disabled={steps[2].status !== "ready" || proceeding}
             onClick={onProceed}

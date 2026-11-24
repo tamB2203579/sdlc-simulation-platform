@@ -31,6 +31,8 @@ const nextConfig: NextConfig = {
   // Draw.io resolves relative assets from the directory URL.
   skipTrailingSlashRedirect: true,
   experimental: {
+    // Only nudge coding agents about Next.js security upgrades.
+    agentUpgrade: "security",
     proxyClientMaxBodySize: "50mb",
     // Cloudflare ends a response with no bytes after 100 s (524), so behind the tunnel the lower limit wins.
     proxyTimeout: 180_000,

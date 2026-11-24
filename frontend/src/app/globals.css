@@ -90,18 +90,6 @@
 
 @layer utilities {
 
-  /* Brand gradient — reuse instead of hardcoding the stops anywhere. */
-  .bg-gradient-brand {
-    background-image: var(--brand-gradient);
-  }
-
-  .text-gradient-brand {
-    background-image: var(--brand-gradient);
-    background-clip: text;
-    -webkit-background-clip: text;
-    color: transparent;
-  }
-
   /* Dotted-grid canvas backdrop for the knowledge-graph view. */
   .graph-dotgrid {
     background-color: var(--card);
@@ -111,17 +99,9 @@
     background-position: -1px -1px;
   }
 
-  /* Soft page backdrop: subtle brand-tinted radial washes. */
+  /* Plain page backdrop. */
   .bg-app-surface {
     background-color: var(--background);
-    background-image:
-      radial-gradient(42rem 42rem at 85% -10%,
-        color-mix(in oklab, var(--brand-secondary) 16%, transparent),
-        transparent 60%),
-      radial-gradient(38rem 38rem at -5% 0%,
-        color-mix(in oklab, var(--brand-primary) 12%, transparent),
-        transparent 55%);
-    background-attachment: fixed;
   }
 }
 

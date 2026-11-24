@@ -16,12 +16,6 @@
   --brand-secondary: #00afef;
   --brand-tertiary: #059669;
   --brand-neutral: #0f172a;
-  /* Shared brand gradient (hero accent text, primary CTA) */
-  --brand-gradient: linear-gradient(
-    90deg,
-    var(--brand-primary) 0%,
-    var(--brand-secondary) 100%
-  );
   /* Attached-file document icon accent (kept consistent app-wide) */
   --doc-accent: #ef4444;
 

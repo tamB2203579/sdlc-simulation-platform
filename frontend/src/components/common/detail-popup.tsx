@@ -5,7 +5,7 @@
 import { ArrowRight, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-/** Kind pill: gradient for primary items (entities/nodes), outlined for relations. */
+/** Kind pill: solid fill for primary items (entities/nodes), outlined for relations. */
 export function KindBadge({
   primary,
   children,
@@ -18,7 +18,7 @@ export function KindBadge({
       className={cn(
         "shrink-0 rounded-md px-2 py-0.5 text-[10px] font-semibold tracking-wider uppercase shadow-2xs",
         primary
-          ? "bg-gradient-brand text-primary-foreground"
+          ? "bg-primary text-primary-foreground"
           : "border border-brand-secondary/40 bg-brand-secondary/15 text-primary",
       )}
     >

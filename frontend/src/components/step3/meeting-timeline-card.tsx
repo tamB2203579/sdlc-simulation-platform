@@ -233,7 +233,7 @@ export function MeetingTimelineCard({
           aria-label={t("step3.timeline.progressLabel")}
         >
           <div
-            className="h-full bg-gradient-brand motion-safe:transition-[width] motion-safe:duration-500"
+            className="h-full bg-primary motion-safe:transition-[width] motion-safe:duration-500"
             style={{ width: `${progress}%` }}
           />
         </div>
