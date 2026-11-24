@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from app.models.project_model import Project, ProjectManager
 from app.models.simulation_model import SimulationManager, SimulationStatus
 from app.services.graph_search import hybrid_search
+from app.services.simulation_continuation import simulation_documents, simulation_graph_id, with_brief
 from app.utils.language import project_language
 from app.utils.llm_client import LLMClient
 from app.utils.logger import get_logger
@@ -562,8 +563,7 @@ def generate_and_save_profiles(
 
         report("Reading project knowledge graph...", 5)
         graph = ProjectManager.get_graph(project.project_id) or {}
-        text = ProjectManager.get_extracted_text(project.project_id) or ""
-        graph_id = state.graph_id or project.graph_id
+        project, text, graph_id = with_brief(project, state), simulation_documents(state), simulation_graph_id(state, project)
         if zep_client is None:
             zep_client = _default_zep_client(graph_id)
 
@@ -586,3 +586,159 @@ def generate_and_save_profiles(
     report("Personas ready.", 100)
     logger.info("Generated %d profiles for simulation %s", len(profiles), simulation_id)
     return profiles
+
+
+class RosterLockedError(Exception):
+    """The roster cannot change: the personas are not ready yet or the meeting has started."""
+
+
+class PersonaGenerationError(Exception):
+    """A custom persona could not be generated; the roster is left unchanged."""
+
+
+def _roster_open(state: Any) -> bool:
+    # Open once the personas are done, even while the config is still generating; the engine reads profiles at run time.
+    return (
+        state is not None
+        and state.profiles_generated
+        and state.status in (SimulationStatus.PREPARING, SimulationStatus.READY)
+    )
+
+
+def _names(profiles: Iterable[Dict[str, Any]]) -> List[str]:
+    return [str(p.get("name") or "") for p in profiles if p.get("name")]
+
+
+def _base_for_category(category: str) -> Optional[BasePersona]:
+    key = "".join(ch for ch in category.casefold() if ch.isalnum())
+    for persona in BASE_PERSONAS:
+        if key in {"".join(ch for ch in name.casefold() if ch.isalnum()) for name in (persona.role, persona.display_name)}:
+            return persona
+    return None
+
+
+ROLE_DESIGN_SYSTEM_PROMPT = (
+    "You design the role blueprint of a new stakeholder in a software requirements workshop. "
+    "The workshop protocol only has three seats: Customer, BA and Domain Expert. Pick the seat whose duties fit "
+    "the new role best; the role speaks in that seat's turns and takes that seat's actions. Then write the role's "
+    "own stance and thinking rules in the same style as the seat's blueprint, specialized to the new role. "
+    "Do not invent laws, standards, figures or products. Write plain prose with no Markdown. Output one JSON object."
+)
+
+ROLE_DESIGN_SCHEMA: Dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["seat", "system_prompt", "thinking_rules", "graph_focus", "profession"],
+    "properties": {
+        "seat": {"type": "string", "enum": [p.role for p in BASE_PERSONAS], "description": "The protocol seat this role takes."},
+        "system_prompt": {"type": "string", "description": "Three to six sentences in second person: who the role is in the workshop, what it owns and what it pushes for."},
+        "thinking_rules": {"type": "array", "items": {"type": "string"}, "description": "Five to eight one-sentence rules for how the role reasons in the meeting."},
+        "graph_focus": {"type": "string", "description": "Comma-separated topics this role looks for in the project knowledge graph."},
+        "profession": {"type": "string", "description": "A short job title for the role."},
+    },
+}
+
+
+def design_custom_role(category: str, custom_role: str, focus: str, llm_client: LLMClient) -> BasePersona:
+    """LLM blueprint for a role outside the three base roles, seated in the protocol role it fits best."""
+    seats = "\n\n".join(
+        f"## {p.role} ({p.display_name})\nStance: {p.system_prompt}\nThinking rules:\n"
+        + "\n".join(f"- {rule}" for rule in p.thinking_rules)
+        for p in BASE_PERSONAS
+    )
+    prompt = (
+        f"# 1. Protocol seats\n{seats}\n\n"
+        f"# 2. New role\nCategory: {category}\nRole name: {custom_role}\nFocus: {focus}\n\n"
+        "# 3. Task\nChoose the seat for the new role and write its blueprint."
+    )
+    try:
+        data = llm_client.chat_json_with_retry(
+            [{"role": "system", "content": ROLE_DESIGN_SYSTEM_PROMPT}, {"role": "user", "content": prompt}],
+            json_schema=ROLE_DESIGN_SCHEMA,
+            schema_name="role_blueprint",
+        )
+    except Exception as error:
+        raise PersonaGenerationError(f"The language model could not design the role: {error}") from error
+    base = get_base_persona(str(data.get("seat") or ""))
+    stance = _text(data.get("system_prompt"))
+    rules = _text_list(data.get("thinking_rules"))
+    if base is None or not stance or not rules:
+        raise PersonaGenerationError("The language model returned an incomplete role blueprint")
+    return replace(
+        base,
+        display_name=custom_role,
+        system_prompt=f"{stance} You speak as the {custom_role}, focused on: {focus}.",
+        thinking_rules=rules,
+        graph_focus=f"{focus}. {_text(data.get('graph_focus'))}".strip(". "),
+        profession=_text(data.get("profession")) or custom_role,
+    )
+
+
+def generate_custom_profile(
+    simulation_id: str,
+    role_category: str,
+    custom_role: str,
+    focus: str,
+    llm_client: Optional[LLMClient] = None,
+    zep_client: Any = None,
+) -> Dict[str, Any]:
+    """Ground a user-defined role in the project, append its persona to the saved roster and return it."""
+    category, custom_role, focus = (" ".join(str(value or "").split()) for value in (role_category, custom_role, focus))
+    if not category or not custom_role or not focus:
+        raise ValueError("role_category, custom_role and focus must not be blank")
+
+    state = SimulationManager.get_simulation(simulation_id)
+    if not _roster_open(state):
+        raise RosterLockedError("Custom personas can only be added after the personas are generated and before the meeting starts")
+    project = ProjectManager.get_project(state.project_id)
+    if project is None:
+        raise ValueError(f"Project not found: {state.project_id}")
+
+    llm_client = llm_client or LLMClient()
+    base = _base_for_category(category)
+    if base is None:
+        # A new category gets its own blueprint, seated in the protocol role it fits best.
+        persona = design_custom_role(category, custom_role, focus, llm_client)
+    else:
+        # The base role keeps the protocol duties; the custom role and focus steer grounding and stance.
+        persona = replace(
+            base,
+            display_name=custom_role,
+            graph_focus=focus,
+            system_prompt=f"{base.system_prompt} You speak as the {custom_role}, focused on: {focus}.",
+        )
+    project, graph_id = with_brief(project, state), simulation_graph_id(state, project)
+    if zep_client is None:
+        zep_client = _default_zep_client(graph_id)
+    generator = PersonaGenerator(llm_client, zep_client, graph_id)
+    index = GraphIndex(ProjectManager.get_graph(project.project_id) or {})
+    text = simulation_documents(state)
+    taken = _names(SimulationManager.get_profiles(simulation_id) or [])
+    taken_keys = {name.casefold() for name in taken}
+
+    profile = generator.profile_for(persona, project, index, text)
+    for _ in range(MAX_NAME_RETRIES):
+        if profile["source"] != "llm" or profile["name"].casefold() not in taken_keys:
+            break
+        profile = generator.profile_for(persona, project, index, text, taken)
+    if profile["source"] != "llm":
+        raise PersonaGenerationError("The language model could not generate the persona")
+    if profile["name"].casefold() in taken_keys:
+        raise PersonaGenerationError("The generated persona keeps the name of another participant")
+
+    with SimulationManager.sim_lock(simulation_id):
+        # Re-read under the lock: the meeting may have started or another persona been added meanwhile.
+        if not _roster_open(SimulationManager.get_simulation(simulation_id)):
+            raise RosterLockedError("The meeting started while the persona was being generated")
+        current = SimulationManager.get_profiles(simulation_id) or []
+        if profile["name"].casefold() in {name.casefold() for name in _names(current)}:
+            raise PersonaGenerationError("The generated persona keeps the name of another participant")
+        profile.update(
+            agent_id=max((int(p.get("agent_id", 0)) for p in current), default=-1) + 1,
+            role_category=category if base is None else persona.role,
+            custom_role=custom_role,
+            focus=focus,
+        )
+        SimulationManager.save_profiles(simulation_id, [*current, profile])
+    logger.info("Added custom persona %s (%s) to simulation %s", custom_role, persona.role, simulation_id)
+    return profile

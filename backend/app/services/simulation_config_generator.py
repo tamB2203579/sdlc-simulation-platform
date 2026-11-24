@@ -16,6 +16,7 @@ from app.models.simulation_config_model import (
 )
 from app.models.simulation_model import DEFAULT_AGENTS, SimulationManager, SimulationStatus
 from app.services.persona_generator import get_base_persona
+from app.services.simulation_continuation import simulation_brief, simulation_documents, simulation_graph_id
 from app.utils.llm_client import LLMClient, LLMResponseError
 from app.utils.timestamps import utc_now_iso
 
@@ -554,9 +555,9 @@ def generate_and_save_config(
         params = SimulationConfigGenerator(llm_client=llm_client).generate_config(
             simulation_id=simulation_id,
             project_id=project.project_id,
-            graph_id=state.graph_id,
-            requirement=project.simulation_requirement or "",
-            document_text=ProjectManager.get_extracted_text(project.project_id) or "",
+            graph_id=simulation_graph_id(state, project),
+            requirement=simulation_brief(state, project),
+            document_text=simulation_documents(state),
             entities=graph_data.get("nodes", []),
             agents=SimulationManager.get_agents(simulation_id),
             progress_callback=progress_callback,

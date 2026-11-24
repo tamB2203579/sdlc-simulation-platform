@@ -229,7 +229,24 @@
    "persona": "Hồ sơ",
    "goals": "Mục tiêu",
    "actions": "Hành động ưu tiên",
-   "close": "Đóng chi tiết"
+   "close": "Đóng chi tiết",
+   "add": "Thêm vai trò",
+   "addHint": "Tạo persona bên liên quan tùy chỉnh",
+   "addTitle": "Thêm bên liên quan tùy chỉnh",
+   "category": "Nhóm vai trò",
+   "categoryHint": "Nhóm vai trò quyết định nhiệm vụ của persona trong cuộc họp. Chọn Khác để tự đặt nhóm mới; AI sẽ thiết kế vai trò và xếp vào nhóm gốc gần nhất.",
+   "categoryOther": "Khác…",
+   "categoryOtherPlaceholder": "VD: Pháp lý, Bảo mật, Vận hành",
+   "roleName": "Tên vai trò tùy chỉnh",
+   "roleNamePlaceholder": "VD: Cán bộ An ninh, Huấn luyện viên trưởng",
+   "focus": "Trọng tâm chuyên môn",
+   "focusPlaceholder": "Bên liên quan này quan tâm điều gì, VD: bảo mật dữ liệu người chơi và an toàn thanh toán",
+   "required": "Vui lòng nhập trường này.",
+   "cancel": "Hủy",
+   "generate": "Tạo persona",
+   "generating": "Đang tạo…",
+   "addFailed": "Không tạo được persona. Danh sách hiện tại giữ nguyên; hãy thử lại.",
+   "addLocked": "Cuộc họp đã bắt đầu nên không thể thay đổi danh sách persona."
   },
   "seed": {
    "title": "Câu hỏi mở đầu",
@@ -272,7 +289,8 @@
    "ready": "Sẵn sàng — kiểm tra rồi bắt đầu.",
    "failed": "Chuẩn bị thất bại.",
    "starting": "Đang khởi chạy mô phỏng…",
-   "started": "Đã khởi chạy mô phỏng."
+   "started": "Đã khởi chạy mô phỏng.",
+   "personaAdded": "Đã thêm persona tùy chỉnh {name}."
   },
   "eyebrow": "Thiết lập môi trường",
   "graphHint": "Đồ thị tri thức tiền nghiệm đang tải...",
@@ -861,5 +879,60 @@
    "baseline": "Xuất baseline v{version}",
    "draft": "Xuất bản nháp"
   }
+ },
+ "history": {
+  "title": "Lịch Sử Dự Án",
+  "loading": "Đang tải danh sách dự án…",
+  "loadFailed": "Không tải được danh sách dự án.",
+  "empty": "Chưa có dự án nào. Hãy mô tả sản phẩm ở trên để bắt đầu dự án đầu tiên.",
+  "columns": {
+   "name": "Dự án",
+   "files": "Tài liệu",
+   "step": "Dừng ở bước",
+   "status": "Trạng thái",
+   "updated": "Cập nhật",
+   "actions": "Thao tác"
+  },
+  "status": {
+   "inProgress": "Đang dở",
+   "done": "Hoàn tất",
+   "failed": "Lỗi"
+  },
+  "continue": "Tiếp tục",
+  "open": "Mở",
+  "delete": "Xóa dự án",
+  "confirmDelete": "Xóa \"{name}\" cùng các mô phỏng và báo cáo? Không thể hoàn tác.",
+  "deleted": "Đã xóa dự án.",
+  "busy": "Dự án đang chạy một tác vụ; hãy thử lại khi tác vụ xong.",
+  "deleteFailed": "Không xóa được dự án.",
+  "retry": "Thử lại",
+  "newSimulation": "Simulation mới từ graph của project",
+  "continueSimulation": "Chạy tiếp simulation này"
+ },
+ "openProject": {
+  "loading": "Đang mở dự án…",
+  "home": "Về trang chủ",
+  "retry": "Thử lại",
+  "notFound": {
+   "title": "Không tìm thấy dự án",
+   "description": "Dự án này không tồn tại hoặc đã bị xóa. Hãy kiểm tra đường dẫn hoặc chọn dự án trong lịch sử."
+  },
+  "failed": {
+   "title": "Không mở được dự án",
+   "description": "Không tải được trạng thái đã lưu của dự án, mô phỏng hoặc báo cáo. Hãy thử lại."
+  }
+ },
+ "newSimulation": {
+  "title": "Simulation mới",
+  "continueTitle": "Chạy tiếp simulation",
+  "hint": "Chạy một cuộc họp mới trên knowledge graph của project. Đổi brief để mô phỏng nội dung khác và tiếp tục bồi đắp trên graph chung.",
+  "continueHint": "Tạo simulation mới giữ nguyên persona và tiếp tục trên knowledge graph chung của project. Tài liệu thêm vào sẽ được nạp trực tiếp vào graph chung đó.",
+  "brief": "Brief của simulation",
+  "keepBrief": "Để trống để giữ brief trước đó",
+  "documents": "Tài liệu bổ sung (không bắt buộc)",
+  "start": "Tạo simulation",
+  "cancel": "Hủy",
+  "failed": "Không tạo được simulation. Vui lòng thử lại.",
+  "notEnded": "Chỉ chạy tiếp được simulation mà cuộc họp đã kết thúc."
  }
 }

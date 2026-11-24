@@ -2,7 +2,7 @@
 
 /** Environment-setup panel (personas, meeting setup, rounds & launch); state lives in `Step2Workspace`. */
 
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
@@ -11,9 +11,12 @@ import {
   Loader2Icon,
   NotebookTextIcon,
   PlayIcon,
+  PlusIcon,
 } from "lucide-react";
+import { toast } from "sonner";
 
-import type { AgentProfile } from "@/api/simulation";
+import { ApiError } from "@/api/client";
+import type { AgentProfile, CustomPersonaInput, RoleCategory } from "@/api/simulation";
 import {
   PhaseHeaderCard,
   PhaseStepCard,
@@ -26,6 +29,8 @@ import {
 } from "@/components/common/detail-popup";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -60,10 +65,13 @@ export function SetupPanel({
   recommended,
   projectId,
   onStart,
+  canAddPersona,
+  onAddPersona,
 }: SetupPanelProps) {
   const { t } = useT();
   const router = useRouter();
   const [selected, setSelected] = useState<AgentProfile | null>(null);
+  const [adding, setAdding] = useState(false);
 
   const isReady = phase === "ready";
   const agenda = draft?.narrative.trim();
@@ -124,6 +132,9 @@ export function SetupPanel({
                     detailLabel={t("step2.personas.viewDetail")}
                   />
                 ))}
+                {canAddPersona && profiles.length > 0 && (
+                  <AddPersonaCard onOpen={() => setAdding(true)} t={t} />
+                )}
               </div>
             )}
           </PhaseStepCard>
@@ -244,7 +255,7 @@ export function SetupPanel({
                 <p className="text-[11px] uppercase tracking-widest text-muted-foreground">
                   {t("step2.adaptive.title")}
                 </p>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   {(
                     [
                       { key: "k", field: "convergenceRounds", min: 1, max: 5, step: 1, scale: 1 },
@@ -289,7 +300,7 @@ export function SetupPanel({
                 type="button"
                 disabled={!isReady || saving}
                 onClick={onStart}
-                className="h-11 flex-1 justify-center bg-gradient-brand font-semibold text-primary-foreground"
+                className="h-11 flex-1 justify-center bg-primary font-semibold text-primary-foreground"
               >
                 {saving ? (
                   <Loader2Icon className="size-4 animate-spin" />
@@ -312,7 +323,173 @@ export function SetupPanel({
           />,
           document.body,
         )}
+      {adding &&
+        createPortal(
+          <CustomPersonaModal onSubmit={onAddPersona} onClose={() => setAdding(false)} t={t} />,
+          document.body,
+        )}
     </>
+  );
+}
+
+/** Dashed "plus" card at the end of the persona grid that opens the custom role form. */
+function AddPersonaCard({ onOpen, t }: { onOpen: () => void; t: (k: string) => string }) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="flex min-h-36 flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-border p-4 text-muted-foreground transition-colors hover:border-primary/50 hover:bg-primary/5 hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+    >
+      <span className="flex size-10 items-center justify-center rounded-full bg-muted">
+        <PlusIcon className="size-5" aria-hidden />
+      </span>
+      <span className="font-heading text-sm font-semibold">{t("step2.personas.add")}</span>
+      <span className="text-center text-xs">{t("step2.personas.addHint")}</span>
+    </button>
+  );
+}
+
+const ROLE_CATEGORIES: (RoleCategory | "other")[] = ["Customer", "BA", "Domain Expert", "other"];
+
+/** Form for a custom stakeholder role; closing it discards the entries and leaves the roster as it was. */
+function CustomPersonaModal({
+  onSubmit,
+  onClose,
+  t,
+}: {
+  onSubmit: (input: CustomPersonaInput) => Promise<void>;
+  onClose: () => void;
+  t: (k: string) => string;
+}) {
+  const [category, setCategory] = useState<RoleCategory | "other">("Customer");
+  const [otherCategory, setOtherCategory] = useState("");
+  const [role, setRole] = useState("");
+  const [focus, setFocus] = useState("");
+  const [touched, setTouched] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const otherMissing = category === "other" && !otherCategory.trim();
+  const roleMissing = !role.trim();
+  const focusMissing = !focus.trim();
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    setTouched(true);
+    if (otherMissing || roleMissing || focusMissing || submitting) return;
+    setSubmitting(true);
+    try {
+      const roleCategory = category === "other" ? otherCategory.trim() : category;
+      await onSubmit({ role_category: roleCategory, custom_role: role.trim(), focus: focus.trim() });
+      onClose();
+    } catch (error) {
+      const locked = error instanceof ApiError && error.status === 409;
+      toast.error(locked ? t("step2.personas.addLocked") : t("step2.personas.addFailed"));
+      if (locked) onClose();
+      else setSubmitting(false);
+    }
+  }
+
+  const close = submitting ? undefined : onClose;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={close}>
+      <form
+        onSubmit={handleSubmit}
+        noValidate
+        className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-primary/25 bg-card shadow-lg ring-1 ring-primary/10 duration-150 animate-in fade-in slide-in-from-bottom-1"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between gap-2.5 border-b border-primary/15 bg-accent/70 px-4 py-2.5">
+          <span className="text-sm font-bold tracking-tight text-primary">{t("step2.personas.addTitle")}</span>
+          <PopupCloseButton onClick={close ?? (() => {})} label={t("step2.personas.close")} />
+        </div>
+
+        <div className="flex-1 space-y-4 overflow-y-auto p-4">
+          <fieldset className="space-y-1.5" disabled={submitting}>
+            <legend className="mb-1.5 text-[11px] uppercase tracking-widest text-muted-foreground">
+              {t("step2.personas.category")}
+            </legend>
+            <div className="grid grid-cols-3 gap-2">
+              {ROLE_CATEGORIES.map((value) => (
+                <label
+                  key={value}
+                  className={cn(
+                    "cursor-pointer rounded-lg border px-2 py-2 text-center text-xs font-medium transition-colors has-focus-visible:ring-3 has-focus-visible:ring-ring/50",
+                    category === value ? "border-primary bg-primary/10 text-primary" : "border-border hover:bg-muted",
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name="role-category"
+                    value={value}
+                    checked={category === value}
+                    onChange={() => setCategory(value)}
+                    className="sr-only"
+                  />
+                  {value === "other" ? t("step2.personas.categoryOther") : roleLabel(value)}
+                </label>
+              ))}
+            </div>
+            {category === "other" && (
+              <>
+                <Input
+                  aria-label={t("step2.personas.categoryOther")}
+                  value={otherCategory}
+                  maxLength={60}
+                  autoFocus
+                  placeholder={t("step2.personas.categoryOtherPlaceholder")}
+                  aria-invalid={touched && otherMissing}
+                  onChange={(e) => setOtherCategory(e.target.value)}
+                />
+                {touched && otherMissing && <p className="text-xs text-destructive">{t("step2.personas.required")}</p>}
+              </>
+            )}
+            <p className="text-xs text-muted-foreground">{t("step2.personas.categoryHint")}</p>
+          </fieldset>
+
+          <div className="space-y-1.5">
+            <label htmlFor="custom-role" className="text-[11px] uppercase tracking-widest text-muted-foreground">
+              {t("step2.personas.roleName")}
+            </label>
+            <Input
+              id="custom-role"
+              value={role}
+              maxLength={80}
+              disabled={submitting}
+              placeholder={t("step2.personas.roleNamePlaceholder")}
+              aria-invalid={touched && roleMissing}
+              onChange={(e) => setRole(e.target.value)}
+            />
+            {touched && roleMissing && <p className="text-xs text-destructive">{t("step2.personas.required")}</p>}
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="custom-focus" className="text-[11px] uppercase tracking-widest text-muted-foreground">
+              {t("step2.personas.focus")}
+            </label>
+            <Textarea
+              id="custom-focus"
+              value={focus}
+              maxLength={500}
+              disabled={submitting}
+              placeholder={t("step2.personas.focusPlaceholder")}
+              aria-invalid={touched && focusMissing}
+              onChange={(e) => setFocus(e.target.value)}
+              className="min-h-24 text-sm"
+            />
+            {touched && focusMissing && <p className="text-xs text-destructive">{t("step2.personas.required")}</p>}
+          </div>
+        </div>
+
+        <div className="flex items-center justify-end gap-2 border-t border-border px-4 py-3">
+          <Button type="button" variant="outline" onClick={onClose} disabled={submitting}>
+            {t("step2.personas.cancel")}
+          </Button>
+          <Button type="submit" disabled={submitting} className="bg-primary text-primary-foreground">
+            {submitting ? <Loader2Icon className="animate-spin" /> : <PlusIcon />}
+            {submitting ? t("step2.personas.generating") : t("step2.personas.generate")}
+          </Button>
+        </div>
+      </form>
+    </div>
   );
 }
 
@@ -448,7 +625,7 @@ function PersonaCard({
               style.chip,
             )}
           >
-            {roleLabel(profile.role)}
+            {profile.custom_role ?? roleLabel(profile.role)}
           </span>
         </div>
       </div>
@@ -485,7 +662,7 @@ function PersonaModal({
         {/* Header — mirrors the knowledge base detail popup */}
         <div className="flex items-center justify-between gap-2.5 border-b border-primary/15 bg-accent/70 px-4 py-2.5">
           <div className="flex min-w-0 items-center gap-2.5">
-            <KindBadge primary>{roleLabel(profile.role)}</KindBadge>
+            <KindBadge primary>{profile.custom_role ?? roleLabel(profile.role)}</KindBadge>
             <span className="truncate text-sm font-bold tracking-tight text-primary">
               {profile.name}
             </span>
@@ -498,6 +675,16 @@ function PersonaModal({
             <p className="border-b border-dashed border-primary/20 pb-3 text-xs leading-relaxed text-foreground/85">
               {profile.bio}
             </p>
+          )}
+          {profile.focus && (
+            <div>
+              <DetailLabel>{t("step2.personas.focus")}</DetailLabel>
+              <p className="text-xs leading-relaxed text-foreground/85">
+                {profile.focus} · {profile.role_category && profile.role_category !== profile.role
+                  ? `${profile.role_category} (${roleLabel(profile.role)})`
+                  : roleLabel(profile.role)}
+              </p>
+            </div>
           )}
           {profile.persona && (
             <div>

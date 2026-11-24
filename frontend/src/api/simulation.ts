@@ -6,6 +6,7 @@
  *   POST /api/simulation/prepare                     → async personalize + config
  *   POST /api/simulation/prepare/status              → poll prepare progress
  *   GET  /api/simulation/:id/profiles[/realtime]     → generated personas
+ *   POST /api/simulation/:id/profiles/custom         → add a custom persona
  *   GET  /api/simulation/:id/config[/realtime]       → generated config
  *   PUT  /api/simulation/:id/config                  → save config edits
  *   POST /api/simulation/start                        → start the meeting run
@@ -40,6 +41,13 @@ export interface SimulationState {
   error: string | null;
   has_config?: boolean;
   has_profiles?: boolean;
+  /** The brief this simulation explores; null keeps the project's. */
+  simulation_requirement?: string | null;
+  /** Set when this simulation continues an earlier one. */
+  parent_simulation_id?: string | null;
+  /** Documents added to this simulation on top of the project's. */
+  files?: { filename: string; size: number }[];
+  skipped_files?: { filename: string; reason: string }[];
   created_at?: string;
   updated_at?: string;
 }
@@ -53,6 +61,21 @@ export interface AgentProfile {
   goals?: string[];
   system_prompt?: string;
   preferred_actions?: string[];
+  /** Set on personas the user added: their role name and domain focus. */
+  custom_role?: string;
+  focus?: string;
+  /** Category the user picked; differs from role when a new category was seated in a base role. */
+  role_category?: string;
+}
+
+/** Base roles a custom persona can take its meeting duties from. */
+export type RoleCategory = "Customer" | "BA" | "Domain Expert";
+
+export interface CustomPersonaInput {
+  /** A base role, or a new category the backend designs and seats in the base role it fits best. */
+  role_category: string;
+  custom_role: string;
+  focus: string;
 }
 
 export interface SeedPost {
@@ -128,14 +151,24 @@ export function listSimulations(): Promise<SimulationState[]> {
   return apiData<SimulationState[]>("/api/simulation/list");
 }
 
+/** A simulation over the project's graph; a brief, when given, replaces the project's for this simulation. */
 export function createSimulation(
   projectId: string,
   graphId?: string | null,
+  brief?: string,
 ): Promise<SimulationState> {
   return apiData<SimulationState>("/api/simulation/create", {
     method: "POST",
-    json: { project_id: projectId, graph_id: graphId ?? undefined },
+    json: { project_id: projectId, graph_id: graphId ?? undefined, simulation_requirement: brief || undefined },
   });
+}
+
+/** A new simulation continuing a finished one: same personas and shared project graph, plus an optional brief and documents. */
+export function continueSimulation(simId: string, brief: string, files: File[]): Promise<SimulationState> {
+  const form = new FormData();
+  if (brief.trim()) form.append("simulation_requirement", brief.trim());
+  for (const file of files) form.append("files", file);
+  return apiData<SimulationState>(`/api/simulation/${simId}/continue`, { method: "POST", formData: form });
 }
 
 export function getSimulation(simId: string): Promise<SimulationState> {
@@ -151,6 +184,11 @@ export function prepareSimulation(simId: string): Promise<PrepareResponse> {
 
 export function getProfilesRealtime(simId: string): Promise<ProfilesRealtime> {
   return apiData<ProfilesRealtime>(`/api/simulation/${simId}/profiles/realtime`);
+}
+
+/** Generate a persona for a user-defined role and append it to the roster. */
+export function addCustomPersona(simId: string, input: CustomPersonaInput): Promise<AgentProfile> {
+  return apiData<AgentProfile>(`/api/simulation/${simId}/profiles/custom`, { method: "POST", json: input });
 }
 
 export function getConfigRealtime(simId: string): Promise<ConfigRealtime> {

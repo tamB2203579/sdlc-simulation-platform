@@ -1,5 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
-import type { AgentProfile } from "@/api/simulation";
+import type { AgentProfile, CustomPersonaInput } from "@/api/simulation";
 
 // Wall-clock seconds per meeting round, everything included; measured at about 30 s over three runs.
 export const SECONDS_PER_ROUND = 30;
@@ -41,4 +41,8 @@ export interface SetupPanelProps {
   /** Owner project, used by the button that returns to the knowledge base. */
   projectId: string;
   onStart: () => void;
+  /** Personas are ready and the meeting has not started, so the roster may grow. */
+  canAddPersona: boolean;
+  /** Generates and appends the persona; rejects so the form can stay open for a retry. */
+  onAddPersona: (input: CustomPersonaInput) => Promise<void>;
 }

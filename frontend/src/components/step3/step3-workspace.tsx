@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "@/api/client";
 import { API_BASE_URL } from "@/lib/constants";
 import { useRouter } from "next/navigation";
-import { ArrowLeftIcon, ArrowRightIcon } from "lucide-react";
+import { ArrowLeftIcon, ArrowRightIcon, FastForwardIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 
@@ -27,6 +27,7 @@ import {
 import { getProject } from "@/api/projects";
 import { getGraphData } from "@/api/graph";
 import { colorForType, type GraphData } from "@/components/graph";
+import { NewSimulationDialog } from "@/components/common/new-simulation-dialog";
 import { WorkspaceLayout } from "@/components/common/workspace-layout";
 import {
   PhaseHeaderCard,
@@ -128,6 +129,9 @@ export function Step3Workspace({
   const [pollRun, setPollRun] = useState(0);
   /** The run ended early, so the user may run the meeting again. */
   const [rerunnable, setRerunnable] = useState(false);
+  /** The meeting ended (completed or stopped), so a new simulation can continue it. */
+  const [ended, setEnded] = useState(false);
+  const [continuing, setContinuing] = useState(false);
   // What the graph memory could not ingest by the end of the run (from run-status).
   const [graphGap, setGraphGap] = useState<{ pending: number; failed: number } | null>(null);
   const lastRowidRef = useRef(0);
@@ -285,6 +289,7 @@ export function Step3Workspace({
         } else if (simState.status === "stopped" || simState.status === "failed") {
           // An ended run keeps its transcript; running it again is the user's decision.
           setRerunnable(true);
+          setEnded(simState.status === "stopped");
           appendLog("info", t("step3.logs.rerunAvailable"));
         } else if (simState.status === "ready") {
           appendLog("info", "Step 3 mounted: Starting OASIS multi-agent meeting simulation...");
@@ -299,6 +304,7 @@ export function Step3Workspace({
             appendLog("warn", "Start simulation failed: " + startMsg);
           }
         } else if (simState.status === "completed") {
+          setEnded(true);
           appendLog("success", "Meeting deliberation completed. Ready for SRS synthesis.");
         } else if (simState.status === "preparing") {
           appendLog("info", t("step3.logs.configPreparing"));
@@ -368,6 +374,7 @@ export function Step3Workspace({
           finished = run.status === "completed" || run.status === "stopped" || run.status === "failed";
           if (finished) {
             setRerunnable(run.status === "stopped" || run.status === "failed");
+            setEnded(run.status === "completed" || run.status === "stopped");
             setGraphGap({ pending: run.graph_pending_episodes ?? 0, failed: run.graph_failed_batches ?? 0 });
             refreshGraph(true);
           }
@@ -486,6 +493,7 @@ export function Step3Workspace({
       lastConsensusRef.current = -1;
       lastStatusRef.current = null;
       setRerunnable(false);
+      setEnded(false);
       setUtterances([]);
       setGraphGap(null);
       setStats({ ...EMPTY_MEETING_STATS, is_running: true, is_starting: true });
@@ -546,6 +554,7 @@ export function Step3Workspace({
         : "in_progress";
 
   return (
+    <>
     <WorkspaceLayout
       graph={graphData ?? EMPTY_GRAPH}
       legendTypes={entityTypes}
@@ -573,6 +582,18 @@ export function Step3Workspace({
             <ArrowLeftIcon aria-hidden />
             {t("step3.controls.back")}
           </Button>
+          {ended && projectId && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setContinuing(true)}
+              disabled={isActionLoading}
+              title={t("history.continueSimulation")}
+            >
+              <FastForwardIcon aria-hidden />
+              {t("history.continueSimulation")}
+            </Button>
+          )}
           <Button
             size="sm"
             onClick={handleNextStep}
@@ -606,5 +627,9 @@ export function Step3Workspace({
       onClearLogs={() => setLogs([])}
       initialView="split"
     />
+    {continuing && (
+      <NewSimulationDialog projectId={projectId} continueFrom={simId} onClose={() => setContinuing(false)} />
+    )}
+    </>
   );
 }

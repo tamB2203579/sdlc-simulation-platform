@@ -25,10 +25,13 @@ from app.services.meeting.srs import SrsAction
 from app.services.persona_generator import (
     GRAPH_CONTEXT_CHARS,
     GraphIndex,
+    PersonaGenerationError,
     PersonaGenerator,
+    RosterLockedError,
     build_profile,
     build_role_context,
     generate_and_save_profiles,
+    generate_custom_profile,
     get_base_persona,
     get_base_personas,
 )
@@ -236,6 +239,152 @@ def test_generate_and_save_profiles_marks_failed_without_project(simulation_dirs
 
     state = SimulationManager.get_simulation(sim_id)
     assert state.status is SimulationStatus.FAILED and "Project not found" in state.error
+
+
+def _ready_simulation() -> str:
+    sim_id = _seed_simulation()
+    generate_and_save_profiles(sim_id, llm_client=_FakeLLM(), zep_client=_FakeZep())
+    state = SimulationManager.get_simulation(sim_id)
+    state.status = SimulationStatus.READY
+    SimulationManager.save_simulation(state)
+    return sim_id
+
+
+class _RenamingLLM(_FakeLLM):
+    """Gives a new name once the prompt lists the names already taken."""
+
+    def chat_json_with_retry(self, messages, **kwargs):
+        data = super().chat_json_with_retry(messages, **kwargs)
+        if "already belong to other participants" in messages[-1]["content"]:
+            data["name"] = "Phạm Minh Tú"
+        return data
+
+
+def test_custom_persona_is_grounded_and_appended_with_the_next_agent_id(simulation_dirs):
+    """A custom role keeps its base role for the protocol and joins the roster after the generated ones."""
+    sim_id = _ready_simulation()
+    llm = _RenamingLLM()
+
+    profile = generate_custom_profile(sim_id, "Customer", " Security  Officer ", "Data privacy of players", llm, _FakeZep())
+
+    roster = SimulationManager.get_profiles(sim_id)
+    assert roster[-1] == profile and len(roster) == 4
+    assert (profile["agent_id"], profile["role"], profile["custom_role"]) == (3, "Customer", "Security Officer")
+    assert profile["focus"] == "Data privacy of players" and "Data privacy of players" in profile["system_prompt"]
+    assert "Role to personalize: Customer (Security Officer)" in llm.prompts[-1]
+
+
+def test_custom_persona_with_a_taken_name_is_generated_again(simulation_dirs):
+    """A name another participant already has is regenerated with the taken names in the prompt."""
+    sim_id = _ready_simulation()
+    llm = _RenamingLLM()
+
+    profile = generate_custom_profile(sim_id, "BA", "Data Analyst", "Reporting needs", llm, _FakeZep())
+
+    assert len(llm.prompts) == 2 and "Nguyễn BA" in llm.prompts[-1]
+    assert profile["name"] == "Phạm Minh Tú"
+    # A model that keeps repeating a taken name fails instead of saving a duplicate.
+    with pytest.raises(PersonaGenerationError):
+        generate_custom_profile(sim_id, "BA", "Data Analyst", "Reporting needs", _FakeLLM(), _FakeZep())
+
+
+@pytest.mark.parametrize("category, role, focus", [("Customer", " ", "Privacy"), ("Customer", "Officer", ""), (" ", "Officer", "Privacy")])
+def test_custom_persona_needs_non_blank_fields(simulation_dirs, category, role, focus):
+    sim_id = _ready_simulation()
+
+    with pytest.raises(ValueError):
+        generate_custom_profile(sim_id, category, role, focus, _FakeLLM(), _FakeZep())
+
+    assert len(SimulationManager.get_profiles(sim_id)) == 3
+
+
+@pytest.mark.parametrize("status, profiles_done", [
+    (SimulationStatus.RUNNING, True), (SimulationStatus.COMPLETED, True), (SimulationStatus.PREPARING, False),
+])
+def test_custom_persona_is_refused_once_the_roster_is_locked(simulation_dirs, status, profiles_done):
+    sim_id = _ready_simulation()
+    state = SimulationManager.get_simulation(sim_id)
+    state.status, state.profiles_generated = status, profiles_done
+    SimulationManager.save_simulation(state)
+
+    with pytest.raises(RosterLockedError):
+        generate_custom_profile(sim_id, "Customer", "Officer", "Privacy", _FakeLLM(), _FakeZep())
+
+
+def test_custom_persona_can_join_while_the_config_is_still_generating(simulation_dirs):
+    sim_id = _ready_simulation()
+    state = SimulationManager.get_simulation(sim_id)
+    state.status, state.generation_stage = SimulationStatus.PREPARING, "generating_config"
+    SimulationManager.save_simulation(state)
+
+    generate_custom_profile(sim_id, "Customer", "Security Officer", "Privacy", _RenamingLLM(), _FakeZep())
+
+    assert len(SimulationManager.get_profiles(sim_id)) == 4
+
+
+class _RoleDesigningLLM(_RenamingLLM):
+    """Seats any new role category as a Domain Expert with its own stance and rules."""
+
+    def __init__(self, blueprint=None):
+        super().__init__()
+        self.blueprint = blueprint
+
+    def chat_json_with_retry(self, messages, json_schema=None, schema_name="response", **kwargs):
+        if schema_name != "role_blueprint":
+            return super().chat_json_with_retry(messages, json_schema=json_schema, schema_name=schema_name, **kwargs)
+        self.prompts.append(messages[-1]["content"])
+        return self.blueprint or {
+            "seat": "Domain Expert",
+            "system_prompt": "You are the Legal Counsel guarding player data.",
+            "thinking_rules": ["Ask which personal data each flow stores."],
+            "graph_focus": "personal data, consent",
+            "profession": "Legal counsel",
+        }
+
+
+def test_a_new_role_category_gets_an_llm_blueprint_seated_in_a_protocol_role(simulation_dirs):
+    """A category outside the base roles is designed by the LLM and speaks in the seat it fits best."""
+    sim_id = _ready_simulation()
+    llm = _RoleDesigningLLM()
+
+    profile = generate_custom_profile(sim_id, "Legal", "Legal Counsel", "Player data privacy", llm, _FakeZep())
+
+    assert "Category: Legal" in llm.prompts[0]
+    assert (profile["role"], profile["role_category"], profile["custom_role"]) == ("Domain Expert", "Legal", "Legal Counsel")
+    assert profile["system_prompt"].startswith("You are the Legal Counsel guarding player data.")
+    assert profile["thinking_rules"] == ["Ask which personal data each flow stores."]
+    assert profile["profession"] and len(SimulationManager.get_profiles(sim_id)) == 4
+
+
+def test_a_base_category_by_its_display_name_skips_the_role_design(simulation_dirs):
+    sim_id = _ready_simulation()
+    llm = _RoleDesigningLLM()
+
+    profile = generate_custom_profile(sim_id, "business analyst", "Data Analyst", "Reporting", llm, _FakeZep())
+
+    assert profile["role"] == profile["role_category"] == "BA"
+    assert not any("Category:" in prompt for prompt in llm.prompts)
+
+
+def test_an_incomplete_role_blueprint_keeps_the_roster(simulation_dirs):
+    sim_id = _ready_simulation()
+    llm = _RoleDesigningLLM({"seat": "Pilot", "system_prompt": "x", "thinking_rules": ["y"], "graph_focus": "", "profession": ""})
+
+    with pytest.raises(PersonaGenerationError):
+        generate_custom_profile(sim_id, "Legal", "Legal Counsel", "Privacy", llm, _FakeZep())
+
+    assert len(SimulationManager.get_profiles(sim_id)) == 3
+
+
+def test_custom_persona_failure_keeps_the_roster(simulation_dirs):
+    """When the LLM fails no fallback persona is saved, so the user can retry."""
+    sim_id = _ready_simulation()
+    before = SimulationManager.get_profiles(sim_id)
+
+    with pytest.raises(PersonaGenerationError):
+        generate_custom_profile(sim_id, "Customer", "Officer", "Privacy", _FakeLLM(fail={"Customer"}), _FakeZep())
+
+    assert SimulationManager.get_profiles(sim_id) == before
 
 
 # ---- Simulation config generation ----
@@ -850,6 +999,21 @@ def test_start_launches_script_and_completes(prepared_sim):
     assert _wait_for_status(prepared_sim, SimulationStatus.COMPLETED)
 
 
+def test_start_keeps_the_shared_project_graph(prepared_sim):
+    """Start binds a simulation without a graph_id to its project's shared graph and keeps it across runs."""
+    project = ProjectManager.create_project(name="SharedGraph")
+    project.graph_id = "graph_shared"
+    ProjectManager.save_project(project)
+    state = SimulationManager.get_simulation(prepared_sim)
+    state.project_id = project.project_id
+    state.graph_id = None
+    SimulationManager.save_simulation(state)
+
+    SimulationRunner.start(prepared_sim, popen=lambda cmd, **kwargs: _FakeProcess())
+
+    assert SimulationManager.get_simulation(prepared_sim).graph_id == "graph_shared"
+
+
 def test_start_passes_the_graph_memory_choice_to_the_script(prepared_sim):
     """An explicit graph memory choice becomes a script flag; leaving it out keeps the config default."""
     process = _FakeProcess()
@@ -1324,10 +1488,11 @@ def test_create_and_get(session_client):
 
 
 def test_create_defaults_graph_id_from_project(session_client):
+    """A new simulation shares the project's graph and ignores any foreign graph_id in the body."""
     project = ProjectManager.create_project(name="WithGraph")
     project.graph_id = "graph_abc"
     ProjectManager.save_project(project)
-    resp = session_client.post("/api/simulation/create", json={"project_id": project.project_id})
+    resp = session_client.post("/api/simulation/create", json={"project_id": project.project_id, "graph_id": "graph_other"})
     assert resp.get_json()["data"]["graph_id"] == "graph_abc"
 
 
