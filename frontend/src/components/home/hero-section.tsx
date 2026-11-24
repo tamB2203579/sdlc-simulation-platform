@@ -20,8 +20,7 @@ export function HeroSection() {
             <span className="block sm:whitespace-nowrap">
               {t("hero.titleLine1")}
             </span>
-            {/* Bottom padding keeps descenders visible in the gradient text. */}
-            <span className="block pb-1.5 text-gradient-brand">
+            <span className="block pb-1.5 text-primary">
               {t("hero.titleLine2")}
             </span>
           </h1>
