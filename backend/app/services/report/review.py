@@ -106,6 +106,11 @@ def _reconcile(reviews: Dict[str, Any], requirements: List[Dict[str, Any]]) -> b
     return dirty
 
 
+def review_status(report_id: str) -> str:
+    """Saved sign-off state of a report: draft, in_review or approved."""
+    return _read(report_id)["review_status"]
+
+
 def approved_unchanged(report_id: str, requirements: List[Dict[str, Any]]) -> set[str]:
     """Ids of requirements a reviewer approved with the statement they still have."""
     items = _read(report_id)["items"]
