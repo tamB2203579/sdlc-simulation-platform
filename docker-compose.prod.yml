@@ -2,7 +2,7 @@ name: agora
 
 services:
   frontend:
-    image: tamb2203579/agora_frontend:1.1.0
+    image: tamb2203579/agora_frontend:1.1.1
     container_name: agora_frontend
     restart: unless-stopped
     ports:
@@ -25,7 +25,7 @@ services:
       - agora_network
 
   backend:
-    image: tamb2203579/agora_backend:1.1.0
+    image: tamb2203579/agora_backend:1.1.1
     container_name: agora_backend
     restart: unless-stopped
     init: true
