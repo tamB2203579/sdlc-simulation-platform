@@ -229,7 +229,24 @@
    "persona": "Persona",
    "goals": "Goals",
    "actions": "Preferred actions",
-   "close": "Close details"
+   "close": "Close details",
+   "add": "Add more role",
+   "addHint": "Generate a custom stakeholder persona",
+   "addTitle": "Add custom stakeholder",
+   "category": "Role category",
+   "categoryHint": "The category decides which meeting duties the persona takes on. Pick Other to describe a new category; AI designs it and seats it in the closest base role.",
+   "categoryOther": "Other…",
+   "categoryOtherPlaceholder": "e.g. Legal, Security, Operations",
+   "roleName": "Custom role name",
+   "roleNamePlaceholder": "e.g. Security Officer, Head Coach",
+   "focus": "Domain focus",
+   "focusPlaceholder": "What this stakeholder cares about, e.g. player data privacy and payment security",
+   "required": "This field is required.",
+   "cancel": "Cancel",
+   "generate": "Generate persona",
+   "generating": "Generating…",
+   "addFailed": "Could not generate the persona. Your roster is unchanged; please try again.",
+   "addLocked": "The meeting has already started, so the roster can no longer change."
   },
   "seed": {
    "title": "Initial Discussion Points",
@@ -272,7 +289,8 @@
    "ready": "Setup ready — review and start.",
    "failed": "Preparation failed.",
    "starting": "Starting simulation…",
-   "started": "Simulation started."
+   "started": "Simulation started.",
+   "personaAdded": "Added custom persona {name}."
   },
   "eyebrow": "Environment Setup",
   "graphHint": "Prior Knowledge Graph is loading...",
@@ -861,5 +879,60 @@
    "baseline": "Export baseline v{version}",
    "draft": "Export draft"
   }
+ },
+ "history": {
+  "title": "Project History",
+  "loading": "Loading projects…",
+  "loadFailed": "Could not load your projects.",
+  "empty": "No projects yet. Describe a product above to start your first one.",
+  "columns": {
+   "name": "Project",
+   "files": "Documents",
+   "step": "Stopped at",
+   "status": "Status",
+   "updated": "Last updated",
+   "actions": "Actions"
+  },
+  "status": {
+   "inProgress": "In progress",
+   "done": "Completed",
+   "failed": "Failed"
+  },
+  "continue": "Continue",
+  "open": "Open",
+  "delete": "Delete project",
+  "confirmDelete": "Delete \"{name}\" with its simulations and reports? This cannot be undone.",
+  "deleted": "Project deleted.",
+  "busy": "This project is still running a task; try again when it finishes.",
+  "deleteFailed": "Could not delete the project.",
+  "retry": "Retry",
+  "newSimulation": "New simulation from the project graph",
+  "continueSimulation": "Continue this simulation"
+ },
+ "openProject": {
+  "loading": "Opening project…",
+  "home": "Back to home",
+  "retry": "Try again",
+  "notFound": {
+   "title": "Project not found",
+   "description": "This project does not exist or has been deleted. Check the link or pick a project from the history."
+  },
+  "failed": {
+   "title": "Could not open the project",
+   "description": "The saved project, simulation or report state could not be loaded. Please try again."
+  }
+ },
+ "newSimulation": {
+  "title": "New simulation",
+  "continueTitle": "Continue simulation",
+  "hint": "Runs a new meeting on the project's knowledge graph. Change the brief to explore a new topic while continuing to build on the shared graph.",
+  "continueHint": "Starts a new simulation that keeps the personas and continues on the project's shared knowledge graph. Added documents are ingested into that shared graph.",
+  "brief": "Simulation brief",
+  "keepBrief": "Leave empty to keep the previous brief",
+  "documents": "Additional documents (optional)",
+  "start": "Create simulation",
+  "cancel": "Cancel",
+  "failed": "Could not create the simulation. Please try again.",
+  "notEnded": "Only a simulation whose meeting has ended can be continued."
  }
 }

@@ -17,6 +17,7 @@ from typing import Any, Callable, Dict, Optional
 import psutil
 
 from app.config import Config
+from app.models.project_model import ProjectManager
 from app.models.simulation_model import SimulationManager, SimulationStatus
 from app.services.meeting.ipc import CommandClient, CommandStatus, CommandType
 from app.services.meeting.run_state import TERMINAL_RUN_STATUSES, RunState, RunStatus, RunStore
@@ -144,7 +145,8 @@ class SimulationRunner:
         if force or cls.env_status(sim_id)["env_alive"]:
             cls._stop_for_restart(sim_id)
         current = SimulationManager.get_simulation(sim_id)
-        graph_id = current.graph_id if current is not None else None
+        project = ProjectManager.get_project(current.project_id) if current is not None else None
+        graph_id = (current.graph_id if current is not None else None) or (project.graph_id if project is not None else None)
         # Taken before sim_lock, the order a graph rebuild uses, so a rebuild cannot delete the graph mid-start.
         graph_guard = graph_lifecycle_lock(graph_id) if graph_id else nullcontext()
         with graph_guard, SimulationManager.sim_lock(sim_id):
@@ -159,6 +161,10 @@ class SimulationRunner:
             if state.status not in STARTABLE_STATUSES or not state.config_generated or config is None:
                 raise SimulationRunError("Simulation is not prepared; generate its config first")
             rounds = resolve_recommended_rounds(config, recommended_rounds)
+
+            if not state.graph_id and graph_id:
+                state.graph_id = graph_id
+                SimulationManager.save_simulation(state)
 
             store.reset_run_files()
             run = RunState(simulation_id=sim_id, status=RunStatus.STARTING, total_rounds=rounds)

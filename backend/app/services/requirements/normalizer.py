@@ -16,6 +16,7 @@ from app.services.meeting.roles import participant_name
 from app.services.meeting.run_state import RunStore
 from app.services.meeting.srs import ACTION_GUIDE
 from app.services.simulation_config_generator import agent_role
+from app.services.simulation_continuation import simulation_brief, simulation_graph_id
 from app.services.meeting.transcript import RequirementThread, Utterance, build_threads, fetch_utterances
 from app.services.requirements.model import (
     FIXED_CATEGORIES,
@@ -340,15 +341,15 @@ class RequirementNormalizer:
         """Read meeting artifacts and project metadata, extract atomic canonical items, and link to graph."""
         state = SimulationManager.get_simulation(sim_id)
         project_id = state.project_id if state else ""
-        graph_id = self.graph_id or (state.graph_id if state else None)
         project = ProjectManager.get_project(project_id) if project_id else None
+        graph_id = self.graph_id or simulation_graph_id(state, project)
 
         source_docs = [
             str(f.get("original_filename") or f.get("filename") or f.get("name") or "document")
             for f in (project.files if project else [])
         ]
         # The brief is the product description; the ontology analysis must not leak into quoted prose.
-        brief = str(project.simulation_requirement or "").strip() if project else ""
+        brief = simulation_brief(state, project)
         analysis = str(project.analysis_summary or "").strip()[:600] if project else ""
         project_summary = brief or analysis
         # Every requirement is written in the project's language, whatever language a thread drifted into.

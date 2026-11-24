@@ -31,6 +31,9 @@ export async function openSimulation(
       ({ session, rank }) =>
         rank !== null &&
         session.project_id === projectId &&
+        // A simulation with its own brief or lineage was started on purpose; leave it to its owner.
+        !session.simulation_requirement &&
+        !session.parent_simulation_id &&
         // A session without a graph id predates graph tracking; keep it.
         (!graphId || !session.graph_id || session.graph_id === graphId),
     )

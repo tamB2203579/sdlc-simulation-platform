@@ -23,6 +23,7 @@ from app.services.meeting.roles import complete_profile
 from app.services.meeting.run_state import RunState, RunStatus, RunStore
 from app.services.meeting.srs import SRS_PROTOCOL, Phase, SrsAction, allowed_actions
 from app.services.requirements import RequirementNormalizer
+from app.services.simulation_continuation import simulation_brief, simulation_graph_id
 from app.services.meeting.transcript import (
     SpecCoverage,
     Utterance,
@@ -495,7 +496,7 @@ class MeetingRun:
             ProjectManager.get_project(simulation.project_id)
             if simulation is not None and simulation.project_id else None
         )
-        brief = str(getattr(project, "simulation_requirement", "") or "").strip()
+        brief = simulation_brief(simulation, project)
         documents = ProjectManager.get_extracted_text(project.project_id) if project is not None else ""
         meeting_language = project_language(documents or "", brief or self.goal)
         for profile in profiles:
@@ -624,7 +625,7 @@ def build_graph_services(simulation_id: str, llm_client: LLMClient, graph_memory
     }
     state = SimulationManager.get_simulation(simulation_id)
     config = SimulationManager.get_config(simulation_id) or {}
-    graph_id = config.get("graph_id") or (state.graph_id if state else None)
+    graph_id = config.get("graph_id") or simulation_graph_id(state)
     if not graph_id or not Config.ZEP_API_KEY:
         return services
     from app.utils.zep_client import get_zep_client

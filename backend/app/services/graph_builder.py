@@ -153,6 +153,48 @@ class GraphBuilderService:
             batch_id=submission.batch_id,
         )
 
+    def append_text(
+        self,
+        graph_id: str,
+        text: str,
+        *,
+        chunk_size: int,
+        chunk_overlap: int,
+        batch_size: int = 350,
+        progress_callback: Optional[ProgressFn] = None,
+    ) -> GraphBuildResult:
+        """Chunk additional text and ingest it into an existing Zep graph."""
+        def report(message: str, progress: int) -> None:
+            if progress_callback:
+                progress_callback(message, progress)
+
+        report("Splitting document into chunks...", 5)
+        chunks = [
+            c.text
+            for c in chunk_text(text, chunk_size=chunk_size, chunk_overlap=chunk_overlap)
+        ]
+        self.validate_batch_chunks(chunks, batch_size=batch_size)
+        report(f"Submitting {len(chunks)} chunk(s) to Zep batch API...", 15)
+        submission = self.add_text_batches(
+            graph_id,
+            chunks,
+            batch_size=batch_size,
+            progress_callback=lambda msg, ratio: report(msg, 15 + int(ratio * 40)),
+        )
+        report("Waiting for Zep to process episodes and extract entities...", 55)
+        self._wait_for_batch(
+            submission,
+            lambda msg, ratio: report(msg, 55 + int(ratio * 35)),
+        )
+        report("Fetching updated graph data from Zep...", 95)
+        invalidate_graph_cache(graph_id)
+        return GraphBuildResult(
+            graph_id=graph_id,
+            graph_data=self.get_graph_data(graph_id),
+            chunk_count=len(chunks),
+            batch_id=submission.batch_id,
+        )
+
     def create_graph(
         self,
         name: str,
@@ -706,6 +748,12 @@ def clear_graph_cache() -> None:
     """Forget every cached graph."""
     with _graph_cache_lock:
         _graph_cache.clear()
+
+
+def invalidate_graph_cache(graph_id: str) -> None:
+    """Drop one graph from the short read cache."""
+    with _graph_cache_lock:
+        _graph_cache.pop(graph_id, None)
 
 
 def _save_graph_if_changed(project_id: str, graph: Dict[str, Any]) -> None:

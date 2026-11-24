@@ -16,6 +16,7 @@ from app.services.meeting.srs import SRS_ACTION_VALUES
 from app.services.meeting.transcript import Utterance, lookup_utterances
 from app.services.persona_generator import get_base_personas
 from app.services.simulation_config_generator import normalize_role, role_group
+from app.services.simulation_continuation import simulation_brief, simulation_graph_id
 from app.utils.logger import get_logger
 from app.utils.zep_client import get_zep_client
 
@@ -113,9 +114,10 @@ def _resolve_graph_id(data: Dict[str, Any]) -> str:
         state = SimulationManager.get_simulation(simulation_id)
         if state is None:
             raise LookupError(f"Simulation {simulation_id} not found")
-        if not state.graph_id:
+        graph_id = simulation_graph_id(state)
+        if not graph_id:
             raise LookupError(f"Simulation {simulation_id} has no knowledge graph")
-        return state.graph_id
+        return graph_id
 
     project_id = str(data.get("project_id") or "").strip()
     if project_id:
@@ -159,13 +161,11 @@ def _graph_request(data: Dict[str, Any]) -> tuple[str, str]:
 
 def _project_background(data: Dict[str, Any]) -> str:
     """The project's simulation requirement, used to steer sub-query generation."""
-    project_id = str(data.get("project_id") or "").strip()
     simulation_id = str(data.get("simulation_id") or "").strip()
-    if not project_id and simulation_id:
-        state = SimulationManager.get_simulation(simulation_id)
-        project_id = state.project_id if state is not None else ""
+    state = SimulationManager.get_simulation(simulation_id) if simulation_id else None
+    project_id = str(data.get("project_id") or "").strip() or (state.project_id if state is not None else "")
     project = ProjectManager.get_project(project_id) if project_id else None
-    return (project.simulation_requirement or "") if project is not None else ""
+    return simulation_brief(state, project) if state is not None or project is not None else ""
 
 
 def _graph_failure(error: Exception, graph_id: str, operation: str):

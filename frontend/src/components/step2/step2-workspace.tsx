@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { ApiError } from "@/api/client";
 import {
+  addCustomPersona,
   getSimulation,
   prepareSimulation,
   getProfilesRealtime,
@@ -56,6 +57,7 @@ export function Step2Workspace({
   const [projectId, setProjectId] = useState(initialProjectId ?? "");
   const [phase, setPhase] = useState<Phase>("creating");
   const [stage, setStage] = useState<string | null>(null);
+  const [simStatus, setSimStatus] = useState<SimulationStatus | null>(null);
   const [profiles, setProfiles] = useState<AgentProfile[]>([]);
   const [config, setConfig] = useState<SimulationConfig | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -173,6 +175,7 @@ export function Step2Workspace({
         status = cr.value.status;
         failure = cr.value.error || null;
       }
+      if (status) setSimStatus(status);
       if (status === "failed") {
         setPhase("failed");
         appendLog("warn", t("step2.log.failed"));
@@ -290,6 +293,12 @@ export function Step2Workspace({
           recommended={recommended}
           projectId={projectId}
           onStart={handleStart}
+          canAddPersona={simStatus === "ready" || (simStatus === "preparing" && stage === "generating_config")}
+          onAddPersona={async (input) => {
+            const profile = await addCustomPersona(simId, input);
+            setProfiles((prev) => [...prev, profile]);
+            appendLog("success", t("step2.log.personaAdded", { name: profile.name }));
+          }}
         />
       }
     />

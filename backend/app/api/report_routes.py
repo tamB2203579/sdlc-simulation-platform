@@ -11,6 +11,7 @@ from flask import Blueprint, Response, jsonify, request
 from app.models.report_model import ReportManager, ReportStatus, VALID_STANDARDS, DEFAULT_STANDARD
 from app.models.simulation_model import SimulationManager, SimulationStatus
 from app.models.task_model import task_manager, TaskStatus
+from app.services.simulation_continuation import simulation_graph_id
 from app.services.report.diagrams import DIAGRAM_TYPES, diagram_patch_error, generate_and_save_diagram
 from app.services.report.export import ExportError, ExportFormatError, ExportNotReady, ExportUnavailable, export_report
 from app.services.report.generator import generate_and_save_report
@@ -87,7 +88,7 @@ def generate_report():
         return jsonify({"success": False, "error": f"standard must be one of {list(VALID_STANDARDS)}"}), 400
 
     # Only the simulation's own graph: a graph_id from the body could point the report at another project.
-    graph_id = sim.graph_id
+    graph_id = simulation_graph_id(sim)
     with _compile_locks.get(f"{sim_id}:{standard}"):
         existing = ReportManager.by_simulation(sim_id, standard)
         if existing is not None and existing.status == ReportStatus.GENERATING and task_manager.is_active(

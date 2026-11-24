@@ -6,11 +6,14 @@ from contextlib import closing
 from datetime import datetime, timezone
 import json
 import os
+import shutil
 import sqlite3
+import tempfile
 import threading
 
 from flask import Blueprint, jsonify, request
 
+from app.api.graph_routes import _skip_reason, allowed_file
 from app.config import Config
 from app.models.project_model import ProjectManager
 from app.models.simulation_config_model import SimulationParameters, config_type_error
@@ -18,8 +21,22 @@ from app.models.simulation_model import SimulationManager, SimulationState, Simu
 from app.models.task_model import task_manager, TaskStatus
 from app.services.meeting.run_state import RunStore
 from app.services.meeting.transcript import fetch_utterances
-from app.services.persona_generator import generate_and_save_profiles
+from app.services.persona_generator import (
+    PersonaGenerationError,
+    RosterLockedError,
+    generate_and_save_profiles,
+    generate_custom_profile,
+)
+from app.services.document_parser import DocumentParserError, parse_document
+from app.services.graph_builder import GraphBuilderService
 from app.services.simulation_config_generator import generate_and_save_config
+from app.services.simulation_continuation import (
+    ContinuationError,
+    continue_simulation,
+    ingest_added_documents,
+    new_simulation,
+)
+from app.services.text_processor import clean_text
 from app.services.simulation_runner import SimulationRunError, SimulationRunner
 from app.utils.logger import get_logger
 from app.utils.request_body import json_object_body
@@ -48,7 +65,7 @@ _EDITABLE_EVENT_KEYS = ("initial_posts", "hot_topics", "narrative_direction")
 def create_simulation():
     """Create a new simulation session bound to a project (and its graph).
 
-    Body: {"project_id": "proj_..."}.
+    Body: {"project_id": "proj_...", "simulation_requirement": optional brief, else the project's}.
     The simulation always uses the project's own graph; a graph_id in the body is ignored, so a
     simulation can never read or write another project's graph.
     """
@@ -61,9 +78,54 @@ def create_simulation():
     if project is None:
         return jsonify({"success": False, "error": "Project not found"}), 404
 
-    state = SimulationManager.create_simulation(project_id=project_id, graph_id=project.graph_id)
+    state = new_simulation(project_id, data.get("simulation_requirement"))
     logger.info("Created simulation %s for project %s", state.simulation_id, project_id)
     return jsonify({"success": True, "data": state.to_dict()}), 201
+
+
+@simulation_bp.post("/<sim_id>/continue")
+def continue_simulation_route(sim_id: str):
+    """Start a new simulation that continues a finished one, with an optional new brief and added documents.
+
+    Multipart form: simulation_requirement (optional) and files (optional). The new simulation keeps the
+    personas and shares the project's graph, ingesting any added documents into it.
+    """
+    parent = SimulationManager.get_simulation(sim_id) if SimulationManager.is_valid_simulation_id(sim_id) else None
+    if parent is None:
+        return jsonify({"success": False, "error": "Simulation not found"}), 404
+
+    uploads = [f for f in request.files.getlist("files") if f and f.filename]
+    staging = tempfile.mkdtemp(prefix="agora_upload_")
+    try:
+        documents, skipped = [], []
+        for index, upload in enumerate(uploads):
+            if not allowed_file(upload.filename):
+                skipped.append({"filename": upload.filename, "reason": "Unsupported file type."})
+                continue
+            path = os.path.join(staging, f"{index}{os.path.splitext(upload.filename)[1].lower()}")
+            upload.save(path)
+            try:
+                text = clean_text(parse_document(path).text)
+            except DocumentParserError as error:
+                skipped.append({"filename": upload.filename, "reason": _skip_reason(error)})
+                continue
+            if not text:
+                skipped.append({"filename": upload.filename, "reason": "No usable text after cleaning."})
+                continue
+            documents.append({"filename": upload.filename, "path": path, "size": os.path.getsize(path), "text": text})
+        if uploads and not documents:
+            return jsonify({"success": False, "error": "No supported documents could be processed.",
+                            "data": {"skipped_files": skipped}}), 400
+        try:
+            child = continue_simulation(sim_id, request.form.get("simulation_requirement"), documents)
+        except ContinuationError as error:
+            return jsonify({"success": False, "error": str(error)}), 409
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+
+    data = child.to_dict()
+    data["skipped_files"] = skipped
+    return jsonify({"success": True, "data": data}), 201
 
 
 @simulation_bp.get("/list")
@@ -102,12 +164,26 @@ def _prepare_task(sim_id: str, task_id: str) -> None:
             task_id, status=TaskStatus.PROCESSING,
             message="Generating personas...", progress=5,
         )
-        generate_and_save_profiles(
-            sim_id,
-            progress_callback=lambda msg, pct: task_manager.update(
-                task_id, message=msg, progress=5 + int(pct * 0.45)
-            ),
-        )
+        state = SimulationManager.get_simulation(sim_id)
+        if state is not None and state.files and not state.documents_ingested:
+            ingest_added_documents(
+                sim_id,
+                GraphBuilderService(),
+                progress_callback=lambda msg, pct: task_manager.update(task_id, message=msg, progress=5 + int(pct * 0.2)),
+            )
+        # A continued simulation keeps the personas of the simulation it continues.
+        if not (state is not None and state.parent_simulation_id and SimulationManager.get_profiles(sim_id)):
+            generate_and_save_profiles(
+                sim_id,
+                progress_callback=lambda msg, pct: task_manager.update(
+                    task_id, message=msg, progress=25 + int(pct * 0.25)
+                ),
+            )
+        else:
+            with SimulationManager.sim_lock(sim_id):
+                current = SimulationManager.get_simulation(sim_id)
+                current.profiles_generated = True
+                SimulationManager.save_simulation(current)
         task_manager.update(task_id, message="Generating simulation config...", progress=55)
         generate_and_save_config(
             sim_id,
@@ -305,6 +381,28 @@ def get_simulation_profiles_realtime(sim_id: str):
         "profiles": profiles,
         "count": len(profiles),
     }})
+
+
+@simulation_bp.post("/<sim_id>/profiles/custom")
+def add_custom_profile(sim_id: str):
+    """Generate a persona for a user-defined role and append it to the roster.
+
+    Body: {"role_category": "Customer", "BA", "Domain Expert" or a new category, "custom_role": str, "focus": str}.
+    """
+    if not SimulationManager.is_valid_simulation_id(sim_id) or SimulationManager.get_simulation(sim_id) is None:
+        return jsonify({"success": False, "error": "Simulation not found"}), 404
+    data = json_object_body()
+    try:
+        profile = generate_custom_profile(
+            sim_id, data.get("role_category"), data.get("custom_role"), data.get("focus")
+        )
+    except RosterLockedError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 409
+    except PersonaGenerationError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 502
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    return jsonify({"success": True, "data": profile}), 201
 
 
 @simulation_bp.get("/<sim_id>/config")

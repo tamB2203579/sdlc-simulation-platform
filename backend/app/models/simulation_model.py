@@ -43,6 +43,13 @@ class SimulationState:
     prepare_task_id: Optional[str] = None
     config_reasoning: Optional[str] = None
     error: Optional[str] = None
+    # The brief this simulation explores; None keeps the project's.
+    simulation_requirement: Optional[str] = None
+    # Set when this simulation continues an earlier one.
+    parent_simulation_id: Optional[str] = None
+    # Documents added to this simulation (ingested into the project's shared graph).
+    files: List[Dict[str, Any]] = field(default_factory=list)
+    documents_ingested: bool = False
     created_at: str = field(default_factory=utc_now_iso)
     updated_at: str = field(default_factory=utc_now_iso)
 
@@ -61,6 +68,10 @@ class SimulationState:
             "config_generated": self.config_generated,
             "generation_stage": self.generation_stage,
             "prepare_task_id": self.prepare_task_id,
+            "simulation_requirement": self.simulation_requirement,
+            "parent_simulation_id": self.parent_simulation_id,
+            "files": list(self.files),
+            "documents_ingested": self.documents_ingested,
             "config_reasoning": self.config_reasoning,
             "error": self.error,
             "created_at": self.created_at,
@@ -88,6 +99,10 @@ class SimulationState:
             prepare_task_id=data.get("prepare_task_id"),
             config_reasoning=data.get("config_reasoning"),
             error=data.get("error"),
+            simulation_requirement=data.get("simulation_requirement"),
+            parent_simulation_id=data.get("parent_simulation_id"),
+            files=list(data.get("files") or []),
+            documents_ingested=bool(data.get("documents_ingested", False)),
             created_at=data.get("created_at") or utc_now_iso(),
             updated_at=data.get("updated_at") or utc_now_iso(),
         )
@@ -153,7 +168,7 @@ class SimulationManager:
 
     @classmethod
     def create_simulation(
-        cls, project_id: str, graph_id: Optional[str] = None
+        cls, project_id: str, graph_id: Optional[str] = None, **fields: Any
     ) -> SimulationState:
         """Create a new simulation workspace and initialize state.json."""
         cls._ensure_simulations_dir()
@@ -169,6 +184,7 @@ class SimulationManager:
             status=SimulationStatus.CREATED,
             created_at=now,
             updated_at=now,
+            **fields,
         )
         cls.save_simulation(state)
         return state
@@ -211,6 +227,29 @@ class SimulationManager:
         """Persist simulation configuration atomically."""
         os.makedirs(cls._get_sim_dir(sim_id), exist_ok=True)
         write_json_atomic(cls._get_config_path(sim_id), config)
+
+    @classmethod
+    def documents_dir(cls, sim_id: str) -> str:
+        """Folder of the documents added to a simulation."""
+        return os.path.join(cls._get_sim_dir(sim_id), "documents")
+
+    @classmethod
+    def save_extracted_text(cls, sim_id: str, text: str) -> None:
+        """Persist the text of the documents added to a simulation."""
+        os.makedirs(cls._get_sim_dir(sim_id), exist_ok=True)
+        with open(os.path.join(cls._get_sim_dir(sim_id), "extracted_text.txt"), "w", encoding="utf-8") as f:
+            f.write(text)
+
+    @classmethod
+    def get_extracted_text(cls, sim_id: str) -> str:
+        """Text of the documents added to a simulation, or an empty string."""
+        if not cls.is_valid_simulation_id(sim_id):
+            return ""
+        path = os.path.join(cls._get_sim_dir(sim_id), "extracted_text.txt")
+        if not os.path.exists(path):
+            return ""
+        with open(path, "r", encoding="utf-8") as f:
+            return f.read()
 
     @classmethod
     def save_profiles(cls, sim_id: str, profiles: List[Dict[str, Any]]) -> None:

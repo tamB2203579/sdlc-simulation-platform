@@ -23,6 +23,7 @@ from app.services.report.requirements_sync import current_requirements
 from app.services.report.templates import RenderContext, get_template
 from app.services.requirements import RequirementNormalizer, RequirementSet
 from app.services.requirements.normalizer import GRAPH_LINK_METHOD, LANGUAGE_RULE, WRITING_RULE
+from app.services.simulation_continuation import simulation_brief, simulation_graph_id
 from app.utils.json_store import write_json_atomic
 from app.utils.language import detect_document_language, detect_language, project_language
 from app.utils.llm_client import LLMClient
@@ -167,12 +168,12 @@ def generate_and_save_report(
         sim = SimulationManager.get_simulation(state.simulation_id)
         project = ProjectManager.get_project(state.project_id) if state.project_id else None
         project_name = project.name if project else state.project_id
-        graph_id = state.graph_id or (sim.graph_id if sim else None)
+        graph_id = state.graph_id or simulation_graph_id(sim, project)
 
         # Same rule as the personas, the meeting and the normalizer: the uploaded documents set the language.
         lang = project_language(
             (ProjectManager.get_extracted_text(state.project_id) if state.project_id else "") or "",
-            (project.simulation_requirement if project else "") or "",
+            simulation_brief(sim, project),
         )
 
         report("Analyzing meeting results...", 8)
@@ -236,7 +237,7 @@ def generate_and_save_report(
                 "report_id": report_id,
                 "simulation_id": state.simulation_id,
                 "project_id": state.project_id,
-                "graph_id": graph_id,
+                "graph_id": state.graph_id,
                 "standard": state.standard,
                 "domain": domain,
                 "title": title,
