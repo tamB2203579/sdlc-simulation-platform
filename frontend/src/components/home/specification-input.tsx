@@ -1,20 +1,19 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   FileTextIcon,
-  SparklesIcon,
   ZapIcon,
   ArrowRightIcon,
   Loader2Icon,
 } from "lucide-react";
-import { toast } from "sonner";
 
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
+import { BriefPolishButton } from "@/components/common/brief-polish-button";
 import { FileDropzone } from "@/components/common/file-dropzone";
 import { AttachedFileRow } from "@/components/common/attached-file-row";
 import { useProjectStore } from "@/stores/project-store";
@@ -31,10 +30,12 @@ export function SpecificationInput() {
   const [description, setDescription] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isPolishing, setIsPolishing] = useState(false);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   // Require BOTH a written brief and at least one uploaded document.
   const canSubmit =
-    !isSubmitting && description.trim().length > 0 && files.length > 0;
+    !isSubmitting && !isPolishing && description.trim().length > 0 && files.length > 0;
 
   function addFiles(incoming: File[]) {
     setFiles((prev) => {
@@ -77,22 +78,22 @@ export function SpecificationInput() {
       </div>
 
       <div className="mt-3 flex justify-end">
-        <button
-          type="button"
-          onClick={() => toast.info(t("specInput.promptAiToast"))}
-          className="flex items-center gap-1.5 text-sm font-medium text-primary transition-opacity hover:opacity-80"
-        >
-          <SparklesIcon className="size-4" />
-          {t("specInput.promptAi")}
-        </button>
+        <BriefPolishButton
+          value={description}
+          onChange={setDescription}
+          disabled={isSubmitting}
+          onFocusInput={() => textareaRef.current?.focus()}
+          onPolishingChange={setIsPolishing}
+        />
       </div>
 
       <Textarea
+        ref={textareaRef}
         value={description}
         onChange={(e) => setDescription(e.target.value)}
         placeholder={t("specInput.placeholder")}
         className="mt-2 h-28 min-h-24 flex-none resize-y bg-muted/40 text-sm"
-        disabled={isSubmitting}
+        disabled={isSubmitting || isPolishing}
       />
 
       <p className="mt-5 flex-none text-xs uppercase tracking-widest text-muted-foreground">
