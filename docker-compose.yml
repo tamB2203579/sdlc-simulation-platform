@@ -2,7 +2,7 @@ name: agora
 
 services:
   frontend:
-    image: agora_frontend:1.1.0
+    image: agora_frontend:1.1.1
     container_name: agora_frontend
     build:
       context: .
@@ -27,7 +27,7 @@ services:
       - agora_network
 
   backend:
-    image: agora_backend:1.1.0
+    image: agora_backend:1.1.1
     container_name: agora_backend
     build:
       context: .
