@@ -1,6 +1,6 @@
 "use client";
 
-/** Knowledge base workspace: creates the project for `/project/new`, replaces the URL in place, then starts the graph build. */
+/** Knowledge base workspace: creates the project for `/project/new`, replaces the URL in place, and lets the user start the graph build. */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -346,9 +346,6 @@ export function Step1Workspace({
             duration: 15_000,
           });
         }
-
-        // Start the knowledge graph build automatically
-        await handleBuild(newProject.project_id);
       } catch (error) {
         if (!mountedRef.current) return;
         setIsGeneratingOntology(false);
@@ -366,9 +363,7 @@ export function Step1Workspace({
         applyProject(p);
         appendLog("info", t("workspace.log.projectLoaded", { status: p.status }));
 
-        if (p.status === "ontology_generated" && !p.graph_id) {
-          await handleBuild(p.project_id);
-        } else if (p.status === "graph_building" && p.graph_build_task_id) {
+        if (p.status === "graph_building" && p.graph_build_task_id) {
           await pollBuildTask(p.project_id, p.graph_build_task_id);
         } else if (p.status === "graph_completed") {
           setBuildState("done");
@@ -395,7 +390,6 @@ export function Step1Workspace({
     clearPendingUpload,
     failBuild,
     getPendingUpload,
-    handleBuild,
     initialProjectId,
     loadGraph,
     pollBuildTask,

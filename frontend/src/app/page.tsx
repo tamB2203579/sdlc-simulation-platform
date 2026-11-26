@@ -19,21 +19,19 @@ export default function HomePage() {
         <ScrollHint targetId={WORKSPACE_ID} />
       </section>
 
-      {/* Workflow + specification input — fills the viewport below the header
-          so scrolling down lands this section centered on screen. */}
-      <section
-        id={WORKSPACE_ID}
-        className="mx-auto flex min-h-[calc(100dvh-4rem)] w-full max-w-6xl scroll-mt-16 flex-col justify-center px-4 py-10 sm:px-6"
-      >
-        <div className="grid items-stretch gap-6 lg:grid-cols-[4fr_6fr]">
-          <WorkflowPanel />
-          <SpecificationInput />
-        </div>
-      </section>
+      {/* At least one screen tall so scrolling to the end never shows the hero's blank lower half. */}
+      <div className="min-h-[calc(100dvh-4rem)]">
+        <section id={WORKSPACE_ID} className="mx-auto w-full max-w-6xl scroll-mt-20 px-4 pt-6 pb-6 sm:px-6">
+          <div className="grid items-stretch gap-6 lg:grid-cols-[4fr_6fr]">
+            <WorkflowPanel />
+            <SpecificationInput />
+          </div>
+        </section>
 
-      <section className="mx-auto w-full max-w-6xl px-4 pb-16 sm:px-6">
-        <ProjectHistory />
-      </section>
+        <section className="mx-auto w-full max-w-6xl px-4 pb-16 sm:px-6">
+          <ProjectHistory />
+        </section>
+      </div>
     </div>
   );
 }

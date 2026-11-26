@@ -8,6 +8,7 @@ import { toast } from "sonner";
 
 import { ApiError } from "@/api/client";
 import { deleteProject, listProjects } from "@/api/projects";
+import { ConfirmDialog } from "@/components/common/confirm-dialog";
 import { NewSimulationDialog } from "@/components/common/new-simulation-dialog";
 import { PhaseStatusBadge, type PhaseStepStatus } from "@/components/common/phase-stepper";
 import { Button } from "@/components/ui/button";
@@ -23,6 +24,7 @@ export function ProjectHistory() {
   const [failed, setFailed] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [starting, setStarting] = useState<{ project: Project; continueFrom?: string } | null>(null);
+  const [confirming, setConfirming] = useState<Project | null>(null);
 
   const load = useCallback(() => {
     listProjects()
@@ -39,11 +41,11 @@ export function ProjectHistory() {
   };
 
   async function handleDelete(project: Project) {
-    if (!window.confirm(t("history.confirmDelete", { name: project.name }))) return;
     setDeleting(project.project_id);
     try {
       await deleteProject(project.project_id);
       setProjects((prev) => prev?.filter((p) => p.project_id !== project.project_id) ?? null);
+      setConfirming(null);
       toast.success(t("history.deleted"));
     } catch (error) {
       toast.error(error instanceof ApiError && error.status === 409 ? t("history.busy") : t("history.deleteFailed"));
@@ -170,7 +172,7 @@ export function ProjectHistory() {
                           aria-label={t("history.delete")}
                           title={t("history.delete")}
                           disabled={deleting === project.project_id}
-                          onClick={() => handleDelete(project)}
+                          onClick={() => setConfirming(project)}
                         >
                           {deleting === project.project_id ? <Loader2Icon className="animate-spin" /> : <Trash2Icon />}
                         </Button>
@@ -190,6 +192,18 @@ export function ProjectHistory() {
           continueFrom={starting.continueFrom}
           onClose={() => setStarting(null)}
         />
+      )}
+      {confirming && (
+        <ConfirmDialog
+          title={t("history.deleteTitle")}
+          confirmLabel={t("history.deleteConfirm")}
+          cancelLabel={t("history.cancel")}
+          busy={deleting === confirming.project_id}
+          onConfirm={() => handleDelete(confirming)}
+          onClose={() => setConfirming(null)}
+        >
+          {t("history.deleteWarning")}
+        </ConfirmDialog>
       )}
     </Card>
   );
