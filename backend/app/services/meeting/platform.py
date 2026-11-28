@@ -91,20 +91,20 @@ class MeetingPlatform(Platform):
         if priority not in ("must", "should", "could"):
             priority = "should"
         now = self._now()
-        self.pl_utils._execute_db_command(
-            "INSERT INTO post (user_id, content, created_at, num_likes, num_dislikes, num_shares) "
-            "VALUES (?, ?, ?, 0, 0, 0)",
-            (agent_id, content, now),
-            commit=True,
-        )
-        post_id = self.db_cursor.lastrowid
-        info: Dict[str, Any] = {
-            "content": content,
-            "post_id": post_id,
-            "agenda_topic": agenda_topic,
-            "priority": priority,
-        }
-        self._record(agent_id, SrsAction.PROPOSE_REQUIREMENT, info, now)
+        with self.db:
+            self.pl_utils._execute_db_command(
+                "INSERT INTO post (user_id, content, created_at, num_likes, num_dislikes, num_shares) "
+                "VALUES (?, ?, ?, 0, 0, 0)",
+                (agent_id, content, now),
+            )
+            post_id = self.db_cursor.lastrowid
+            info: Dict[str, Any] = {
+                "content": content,
+                "post_id": post_id,
+                "agenda_topic": agenda_topic,
+                "priority": priority,
+            }
+            self._record(agent_id, SrsAction.PROPOSE_REQUIREMENT, info, now)
         return {"success": True, "post_id": post_id}
 
     async def _reply(
@@ -115,20 +115,23 @@ class MeetingPlatform(Platform):
         content: str,
         evidence: str = "",
         evidence_verified: Optional[bool] = None,
+        spec_rowid: Optional[int] = None,
     ) -> Dict[str, Any]:
         if not self._post_exists(post_id):
             return {"success": False, "error": f"Requirement #{post_id} does not exist"}
         now = self._now()
-        self.pl_utils._execute_db_command(
-            "INSERT INTO comment (post_id, user_id, content, created_at) VALUES (?, ?, ?, ?)",
-            (post_id, agent_id, content, now),
-            commit=True,
-        )
-        comment_id = self.db_cursor.lastrowid
-        info: Dict[str, Any] = {"content": content, "post_id": post_id, "comment_id": comment_id}
-        if evidence_verified is not None:
-            info.update(evidence=evidence, evidence_verified=evidence_verified)
-        self._record(agent_id, action, info, now)
+        with self.db:
+            self.pl_utils._execute_db_command(
+                "INSERT INTO comment (post_id, user_id, content, created_at) VALUES (?, ?, ?, ?)",
+                (post_id, agent_id, content, now),
+            )
+            comment_id = self.db_cursor.lastrowid
+            info: Dict[str, Any] = {"content": content, "post_id": post_id, "comment_id": comment_id}
+            if evidence_verified is not None:
+                info.update(evidence=evidence, evidence_verified=evidence_verified)
+            if spec_rowid is not None:
+                info["spec_rowid"] = spec_rowid
+            self._record(agent_id, action, info, now)
         return {"success": True, "post_id": post_id, "comment_id": comment_id}
 
     async def clarify_question(self, agent_id: int, message: Tuple[int, str]) -> Dict[str, Any]:
@@ -151,9 +154,19 @@ class MeetingPlatform(Platform):
         """Write the specification of a requirement thread."""
         return await self._reply(agent_id, SrsAction.SYNTHESIZE_SPEC, *message)
 
-    async def confirm_spec(self, agent_id: int, message: Tuple[int, str]) -> Dict[str, Any]:
-        """Confirm the latest specification of a requirement thread."""
-        return await self._reply(agent_id, SrsAction.CONFIRM_SPEC, *message)
+    async def confirm_spec(self, agent_id: int, message: Tuple[Any, ...]) -> Dict[str, Any]:
+        """Record the specification version the participant reviewed."""
+        post_id, content, *version = message
+        self.db_cursor.execute(
+            "SELECT rowid FROM trace WHERE action = ? "
+            "AND CASE WHEN json_valid(info) THEN json_extract(info, '$.post_id') END = ? "
+            "ORDER BY rowid DESC LIMIT 1",
+            (SrsAction.SYNTHESIZE_SPEC.value, post_id),
+        )
+        latest = self.db_cursor.fetchone()
+        if not latest or (version and version[0] is not None and version[0] != latest[0]):
+            return {"success": False, "error": "The specification changed before confirmation"}
+        return await self._reply(agent_id, SrsAction.CONFIRM_SPEC, post_id, content, spec_rowid=latest[0])
 
 
 class MeetingAction(SocialAction):
@@ -203,6 +216,8 @@ class MeetingAction(SocialAction):
         """Write the specification of a requirement, with the quoted evidence and whether it was found."""
         return await self.perform_action((post_id, content, evidence, evidence_verified), SrsAction.SYNTHESIZE_SPEC.value)
 
-    async def confirm_spec(self, post_id: int, content: str) -> Dict[str, Any]:
-        """Confirm the latest specification of a requirement matches your need."""
-        return await self.perform_action((post_id, content), SrsAction.CONFIRM_SPEC.value)
+    async def confirm_spec(
+        self, post_id: int, content: str, spec_rowid: Optional[int] = None
+    ) -> Dict[str, Any]:
+        """Confirm the specification of a requirement matches your need."""
+        return await self.perform_action((post_id, content, spec_rowid), SrsAction.CONFIRM_SPEC.value)

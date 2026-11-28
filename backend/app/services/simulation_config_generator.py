@@ -7,6 +7,7 @@ import re
 from typing import Any, Callable, Dict, List, Optional
 
 from app.config import Config
+from app.services.meeting.srs import TURNS_PER_ROUND
 from app.models.project_model import ProjectManager
 from app.models.simulation_config_model import (
     EventConfig,
@@ -243,15 +244,17 @@ class SimulationConfigGenerator:
         system_prompt = (
             f"Estimate how many rounds a requirements-analysis meeting between these roles: {role_list} "
             f"needs to specify this software project ({min_r} to {max_r}). "
-            "In one round each role speaks once in turn. Weigh four factors from the context: functional "
+            f"A round has up to {TURNS_PER_ROUND} sequential turns. Each turn advances one task on one "
+            "requirement or opens an agenda topic. Account for clarification, a need-holder response, expert "
+            "review when applicable, drafting and confirmation. Weigh four factors from the context: functional "
             "breadth (modules, user roles, workflows), density of business rules and constraints, "
             "external integrations and failure states, and how many needs are vague, lack thresholds or "
             "conflict and so take several rounds of negotiation. Count from the context, including the "
             "entity counts per type in the knowledge graph section, rather than guessing. "
             + _round_bands(min_r, max_r)
             + "Most projects are not high complexity: do not default to the middle or the top of the range. "
-            "The count is a base budget, since the meeting stops early once it converges and runs extra "
-            "rounds only while it is still progressing. In reasoning, name the factors that decided the count."
+            "The count is a base budget. The meeting may stop when work is done or blocked, and may use extra "
+            "rounds while work remains. In reasoning, name the factors that decided the count."
         )
 
         try:

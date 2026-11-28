@@ -1,11 +1,14 @@
 """Unit tests for the requirements-meeting engine: transcript, roles, platform and agents, loop and graph services."""
 
 import asyncio
+from dataclasses import replace
 import json
 import os
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import httpx
+from openai import APIConnectionError
 import pytest
 
 from app.config import Config
@@ -72,7 +75,7 @@ def test_build_threads_groups_replies_under_their_proposal():
 
 
 def test_a_thread_is_specified_until_the_discussion_goes_on():
-    """A thread ending with a specification is specified; any later statement makes the spec outdated."""
+    """A new constraint after a specification reopens the requirement."""
     thread = build_threads(_specified_thread())[0]
     assert thread.is_specified() and not thread.needs_spec()
 
@@ -1166,6 +1169,21 @@ def test_confirm_spec_keeps_thread_specified_and_marks_confirmed():
     assert reopened.is_specified() is False and reopened.is_confirmed() is False
 
 
+def test_confirmation_tracks_specification_version_and_material_changes():
+    original = _specified_thread()
+    confirmed = replace(_u(5, 0, SrsAction.CONFIRM_SPEC, 1), spec_rowid=4)
+    question = _u(6, 1, SrsAction.CLARIFY_QUESTION, 1, "How are holidays handled?")
+    repeated = _u(7, 0, SrsAction.ELABORATE_DETAIL, 1, "ONE HOUR  AT MOST")
+    unsupported = replace(_u(8, 2, SrsAction.ASSERT_CONSTRAINT, 1, "New unverified rule"), evidence_verified=False)
+    assert build_threads([*original, confirmed, question, repeated, unsupported])[0].is_confirmed()
+    assert not build_threads([*original, confirmed, _u(9, 0, SrsAction.ELABORATE_DETAIL, 1, "Only 30 minutes")])[0].is_confirmed()
+
+    rewrite = _u(10, 1, SrsAction.SYNTHESIZE_SPEC, 1, "Allow 30 minutes per slot")
+    stale = replace(_u(11, 0, SrsAction.CONFIRM_SPEC, 1), spec_rowid=4)
+    assert not build_threads([*original, confirmed, rewrite, stale])[0].is_confirmed()
+    assert build_threads([*original, confirmed, rewrite, replace(stale, spec_rowid=10)])[0].is_confirmed()
+
+
 def test_meeting_run_normalizes_requirements_on_completion(simulation, model, monkeypatch):
     """After a meeting completes, normalizer produces requirements.json and logs event."""
     _install_fake_astep(monkeypatch)
@@ -1788,6 +1806,8 @@ def test_convergence_needs_k_quiet_rounds_and_the_whole_agenda():
     busy = {**quiet, "new_requirements": 1}
     assert not still_improving(quiet, 0.05) and still_improving(busy, 0.05)
     assert still_improving({**quiet, "d_spec": 0.05}, 0.05)
+    assert not still_improving({**quiet, "d_spec": 0.0}, 0)
+    assert still_improving({**quiet, "d_spec": 0.0, "work": {"reopened_specification": 1}}, 0.5)
     assert converged([busy, quiet, quiet], 2, 0.05)
     assert not converged([quiet], 2, 0.05)  # not enough rounds yet
     assert not converged([busy, quiet], 2, 0.05)
@@ -1807,70 +1827,214 @@ def _install_quiet_astep(monkeypatch):
     monkeypatch.setattr(MeetingAgent, "astep", fake_astep)
 
 
-def _install_proposing_astep(monkeypatch):
-    counter = iter(range(1000))
-
-    async def fake_astep(self, user_msg):
-        tool = self.tool_dict.get("propose_requirement")
-        if tool is None:
-            return SimpleNamespace(info={"tool_calls": []})
-        params = tool.get_openai_tool_schema()["function"]["parameters"]["properties"]
-        args = {"content": f"Players need feature number {next(counter)}"}
-        if "agenda_topic" in params:
-            args["agenda_topic"] = params["agenda_topic"]["enum"][0]
-        if "priority" in params:
-            args["priority"] = params["priority"]["enum"][0]
-        result = await tool.async_call(**args)
-        return SimpleNamespace(info={"tool_calls": [SimpleNamespace(tool_name="propose_requirement", args=args, result=result)]})
-
-    monkeypatch.setattr(MeetingAgent, "astep", fake_astep)
+def _add_uncovered_topics(simulation):
+    config = SimulationManager.get_config(simulation)
+    config["event_config"]["hot_topics"] = [f"Topic {n}" for n in range(12)]
+    SimulationManager.save_config(simulation, config)
 
 
-def test_a_quiet_meeting_converges_before_max_rounds(simulation, model, monkeypatch):
-    _adaptive_config(simulation, recommended_rounds=5, convergence_rounds=2, convergence_epsilon=0.05, extra_rounds=0)
-    _install_quiet_astep(monkeypatch)
+def test_meeting_converges_when_scheduled_work_is_done(simulation, model, monkeypatch):
+    _adaptive_config(simulation, recommended_rounds=5, convergence_rounds=2, convergence_epsilon=0, extra_rounds=0)
+    _install_fake_astep(monkeypatch)
 
     state = asyncio.run(MeetingRun(simulation, 5, model=model).run())
 
     assert state.status is RunStatus.COMPLETED and state.end_reason == "converged"
-    assert state.current_round == 2
+    assert state.current_round == state.completed_rounds == 2
+    assert (state.recommended_rounds, state.round_limit, state.confirmed, state.open_work) == (5, 5, 1, [])
     assert [row["round"] for row in state.metrics_history] == [0, 1, 2]
-    moderator = [e for e in _events(simulation) if e["event"] == "moderator"]
-    assert [e["decision"] for e in moderator] == ["converged"]
-    assert any(e["event"] == "closing_end" for e in _events(simulation))
+    assert state.metrics_history[1]["work"]["answered_questions"] == 1
+    assert state.metrics_history[2]["performance"]["model_calls"] == 2
+    events = _events(simulation)
+    selected = [e for e in events if e["event"] == "turn_selected"]
+    assert [(e["phase"], e["reason"], e["post_id"]) for e in selected] == [
+        ("ba", "clarify_requirement", 1),
+        ("customer", "answer_question", 1),
+        ("domain_expert", "assess_constraints", 1),
+        ("ba", "write_specification", 1),
+        ("customer", "review_specification", 1),
+    ]
+    assert [e["decision"] for e in events if e["event"] == "moderator"] == ["converged"]
+    spec = next(e for e in events if e.get("action") == "synthesize_spec")
+    confirmation = next(e for e in events if e.get("action") == "confirm_spec")
+    assert confirmation["spec_rowid"] == spec["rowid"]
 
 
 def test_a_meeting_still_progressing_runs_extra_rounds_up_to_the_budget(simulation, model, monkeypatch):
     _adaptive_config(simulation, recommended_rounds=2, convergence_rounds=2, convergence_epsilon=0.05, extra_rounds=2)
-    _install_proposing_astep(monkeypatch)
+    _add_uncovered_topics(simulation)
+    _install_fake_astep(monkeypatch)
 
     state = asyncio.run(MeetingRun(simulation, 2, model=model).run())
 
     assert state.end_reason == "budget" and state.current_round == 4 and state.total_rounds == 4
     decisions = [e["decision"] for e in _events(simulation) if e["event"] == "moderator"]
     assert decisions == ["extended", "extended", "budget"]
-    assert all(row["new_requirements"] > 0 for row in state.metrics_history[1:])
+    assert state.completed_rounds == state.round_limit == 4
+    assert any(item["reason"] == "uncovered_topic" for item in state.open_work)
+    assert [event["topic"] for event in _events(simulation)
+            if event["event"] == "turn_selected" and event["reason"] == "open_topic"][:2] == ["Topic 0", "Topic 1"]
 
 
-def test_a_stalled_meeting_ends_at_max_rounds_without_extra_rounds(simulation, model, monkeypatch):
-    _adaptive_config(simulation, recommended_rounds=2, convergence_rounds=5, convergence_epsilon=0.05, extra_rounds=3)
+def test_a_stalled_meeting_records_open_work_instead_of_converging(simulation, model, monkeypatch):
+    _adaptive_config(simulation, recommended_rounds=6, convergence_rounds=2, convergence_epsilon=0.05, extra_rounds=3)
     _install_quiet_astep(monkeypatch)
 
-    state = asyncio.run(MeetingRun(simulation, 2, model=model).run())
+    state = asyncio.run(MeetingRun(simulation, 6, model=model).run())
 
-    assert state.end_reason == "max_rounds" and state.current_round == 2 and state.total_rounds == 2
-    assert [e["decision"] for e in _events(simulation) if e["event"] == "moderator"] == ["max_rounds"]
+    assert state.end_reason == "blocked" and state.completed_rounds < state.recommended_rounds
+    assert state.open_work == [{"reason": "missing_specification", "post_id": 1}]
+    events = _events(simulation)
+    assert [e["decision"] for e in events if e["event"] == "moderator"] == ["blocked"]
+    assert len([e for e in events if e["event"] == "turn_selected" and e["reason"] == "write_specification"]) == 2
 
 
 def test_extra_rounds_never_run_past_the_hard_round_limit(simulation, model, monkeypatch):
     """Recommended rounds plus extra rounds stop at SIMULATION_MAX_ROUNDS."""
     monkeypatch.setattr(Config, "SIMULATION_MAX_ROUNDS", 3)
     _adaptive_config(simulation, recommended_rounds=2, convergence_rounds=2, convergence_epsilon=0.05, extra_rounds=5)
-    _install_proposing_astep(monkeypatch)
+    _add_uncovered_topics(simulation)
+    _install_fake_astep(monkeypatch)
 
     state = asyncio.run(MeetingRun(simulation, 2, model=model).run())
 
     assert state.end_reason == "budget" and state.current_round == 3
+
+
+def test_scheduled_retry_only_replays_uncommitted_work(simulation, model, monkeypatch):
+    _adaptive_config(simulation, convergence_rounds=2, extra_rounds=0)
+    _install_fake_astep(monkeypatch)
+    underlying = MeetingAgent.astep
+    attempts = []
+
+    async def flaky(self, user_msg):
+        attempts.append(self.role)
+        if len(attempts) == 1:
+            raise APIConnectionError(request=httpx.Request("POST", "https://example.test/"))
+        result = await underlying(self, user_msg)
+        if len(attempts) == 2:
+            raise APIConnectionError(request=httpx.Request("POST", "https://example.test/"))
+        return result
+
+    monkeypatch.setattr(MeetingAgent, "astep", flaky)
+    state = asyncio.run(MeetingRun(simulation, 3, model=model).run())
+
+    assert state.end_reason == "converged"
+    events = _events(simulation)
+    assert [e["turn_id"] for e in events if e["event"] == "turn_retry"] == ["1:1"]
+    assert len([e for e in events if e["event"] == "utterance" and e["turn_id"] == "1:1"]) == 1
+    receipt = next(e for e in events if e["event"] == "turn_end" and e["turn_id"] == "1:1")
+    assert receipt["model_calls"] == 2 and receipt["outcome"] == "recorded"
+
+
+def test_scheduled_stop_mid_round_does_not_complete_round(simulation, model, monkeypatch):
+    _adaptive_config(simulation, convergence_rounds=2)
+    _install_fake_astep(monkeypatch)
+    underlying = MeetingAgent.astep
+    run = MeetingRun(simulation, 5, model=model)
+
+    async def stop_after_action(self, user_msg):
+        state = run.store.load_state()
+        assert (state.stage, state.current_round, state.completed_rounds) == ("discussion", 1, 0)
+        result = await underlying(self, user_msg)
+        run.store.request_stop()
+        return result
+
+    monkeypatch.setattr(MeetingAgent, "astep", stop_after_action)
+    state = asyncio.run(run.run())
+
+    assert state.status is RunStatus.STOPPED
+    assert (state.current_round, state.completed_rounds) == (1, 0)
+    assert [e["round"] for e in _events(simulation) if e["event"] == "round_end"] == [0]
+
+
+def test_unresolved_answer_stays_open_and_is_not_retried_indefinitely(simulation, model, monkeypatch):
+    _adaptive_config(simulation, convergence_rounds=2, extra_rounds=0)
+    _install_fake_astep(monkeypatch)
+    underlying = MeetingAgent.astep
+
+    async def only_known(self, user_msg):
+        if list(self.tool_dict) == ["elaborate_detail"]:
+            tool = self.tool_dict["elaborate_detail"]
+            await tool.async_call(post_id=1, content="[TBD] Customer needs to check this", evidence="")
+            return SimpleNamespace(info={"tool_calls": []})
+        return await underlying(self, user_msg)
+
+    monkeypatch.setattr(MeetingAgent, "astep", only_known)
+    state = asyncio.run(MeetingRun(simulation, 5, model=model).run())
+
+    assert state.end_reason == "blocked"
+    assert state.open_work[0] == {"reason": "unanswered_question", "post_id": 1, "question": "clarify_question statement"}
+    events = _events(simulation)
+    assert len([e for e in events if e["event"] == "turn_selected" and e["reason"] == "answer_question"]) == 2
+
+
+def test_scheduled_meeting_reaches_same_confirmation_with_fewer_calls(simulation, model, monkeypatch):
+    original = SimulationManager.get_config(simulation)
+    adaptive = SimulationManager.create_simulation("proj_abcdef123456", None).simulation_id
+    SimulationManager.save_config(adaptive, original)
+    _adaptive_config(adaptive, convergence_rounds=2, extra_rounds=0)
+    calls = []
+
+    async def scripted(self, user_msg):
+        calls.append(self.role)
+        thread = self._threads[0]
+        reviewed = any(reply.action == SrsAction.ASSERT_CONSTRAINT.value for reply in thread.replies)
+        action = None
+        if self.role_group == "customer":
+            if thread.needs_customer_reply():
+                action = SrsAction.ELABORATE_DETAIL
+            elif thread.is_specified() and not thread.is_confirmed():
+                action = SrsAction.CONFIRM_SPEC
+        elif self.role_group == "ba":
+            if not thread.replies:
+                action = SrsAction.CLARIFY_QUESTION
+            elif reviewed and thread.needs_spec():
+                action = SrsAction.SYNTHESIZE_SPEC
+        elif not reviewed and thread.replies and not thread.needs_customer_reply():
+            action = SrsAction.ASSERT_CONSTRAINT
+        if action is not None and action.value in self.tool_dict:
+            tool = self.tool_dict[action.value]
+            props = tool.get_openai_tool_schema()["function"]["parameters"]["properties"]
+            args = {"post_id": thread.post_id, "content": f"{action.value} statement"}
+            if "evidence" in props:
+                args["evidence"] = thread.proposal.content
+            await tool.async_call(**args)
+        return SimpleNamespace(info={"tool_calls": []})
+
+    monkeypatch.setattr(MeetingAgent, "astep", scripted)
+    baseline = asyncio.run(MeetingRun(simulation, 5, model=model).run())
+    baseline_calls = len(calls)
+    calls.clear()
+    scheduled = asyncio.run(MeetingRun(adaptive, 5, model=model).run())
+
+    assert baseline.confirmed == scheduled.confirmed == 1
+    assert baseline.completed_rounds == 5 and scheduled.completed_rounds == 2
+    assert len(calls) == 5 and len(calls) < baseline_calls
+
+
+def test_confirmed_partial_spec_still_reports_an_open_decision():
+    from app.services.meeting.schedule import open_meeting_work
+
+    thread = build_threads([
+        *_specified_thread()[:3],
+        _u(4, 1, SrsAction.SYNTHESIZE_SPEC, 1, "Bookings are by the hour. Cancellation window [TBD]."),
+        replace(_u(5, 0, SrsAction.CONFIRM_SPEC, 1, "Confirmed the booking flow"), spec_rowid=4),
+    ])[0]
+    assert thread.is_confirmed()
+    assert open_meeting_work([thread], []) == [
+        {"reason": "unresolved_specification", "post_id": 1, "question": "Cancellation window [TBD]."},
+    ]
+
+
+def test_old_run_state_restores_completed_rounds_from_metrics():
+    from app.services.meeting.run_state import RunState
+
+    state = RunState.from_dict({
+        "simulation_id": "sim_older", "status": "stopped", "current_round": 3,
+        "metrics_history": [{"round": 0}, {"round": 1}, {"round": 2}],
+    })
+    assert state.current_round == 3 and state.completed_rounds == 2
 
 
 def test_a_config_saved_with_max_rounds_reads_as_recommended_rounds(simulation):

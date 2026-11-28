@@ -10,6 +10,7 @@ import shutil
 import threading
 from typing import Any, Dict, List, Optional
 
+from app.config import Config
 from app.utils.json_store import read_json, write_json_atomic
 from app.utils.timestamps import utc_now_iso
 
@@ -27,6 +28,11 @@ class RunStatus(str, Enum):
 TERMINAL_RUN_STATUSES = frozenset({RunStatus.COMPLETED, RunStatus.STOPPED, RunStatus.FAILED})
 
 
+def meeting_round_limit(recommended_rounds: int, extra_rounds: int) -> int:
+    """The fixed discussion limit for the run's budget."""
+    return min(recommended_rounds + extra_rounds, max(Config.SIMULATION_MAX_ROUNDS, recommended_rounds))
+
+
 @dataclass
 class RunState:
     """Progress of a meeting run, persisted as run_state.json."""
@@ -35,11 +41,17 @@ class RunState:
     status: RunStatus = RunStatus.STARTING
     total_rounds: int = 0
     current_round: int = 0
+    agent_count: int = 0
+    completed_rounds: int = 0
+    recommended_rounds: int = 0
+    round_limit: int = 0
+    stage: Optional[str] = None
+    open_work: List[Dict[str, Any]] = field(default_factory=list)
     phase: Optional[str] = None
     speaker: Optional[str] = None
     utterance_count: int = 0
     requirements: int = 0
-    specified: int = 0  # requirements whose latest specification nothing has followed
+    specified: int = 0  # requirements with an up-to-date specification
     confirmed: int = 0  # specifications confirmed by the Customer
     agenda_total: int = 0
     agenda_covered: int = 0
@@ -47,7 +59,7 @@ class RunState:
     graph_failed_batches: int = 0  # meeting batches Zep refused, so their content never reached the graph
     normalized_items: int = 0
     normalization_error: Optional[str] = None
-    end_reason: Optional[str] = None  # converged | max_rounds | budget | stopped
+    end_reason: Optional[str] = None  # converged | blocked | max_rounds | budget | stopped | llm_unavailable
     # One convergence snapshot per round (round 0 is the seed baseline), see engine.round_metrics.
     metrics_history: List[Dict[str, Any]] = field(default_factory=list)
     error: Optional[str] = None
@@ -70,6 +82,10 @@ class RunState:
         except ValueError:
             status = RunStatus.FAILED
         fields = {key: data.get(key) for key in cls.__dataclass_fields__ if key in data and key != "status"}
+        if "completed_rounds" not in fields:
+            history = fields.get("metrics_history") or []
+            fallback = fields.get("current_round", 0) if status is RunStatus.COMPLETED else 0
+            fields["completed_rounds"] = max((row.get("round", 0) for row in history), default=fallback)
         return cls(**{**fields, "status": status})
 
 
@@ -141,11 +157,14 @@ class RunStore:
                 if kind == "closing_start":
                     cached.closing = True
                 elif kind == "utterance" and isinstance(event.get("rowid"), int):
-                    cached.details[event["rowid"]] = {
+                    details = {
                         "round": event.get("round"),
                         "timestamp": event.get("timestamp"),
                         "closing": cached.closing,
                     }
+                    if isinstance(event.get("phase"), str):
+                        details["phase"] = event["phase"]
+                    cached.details[event["rowid"]] = details
             return dict(cached.details)
 
     def read_events(self, after: int = 0, limit: Optional[int] = None) -> List[Dict[str, Any]]:

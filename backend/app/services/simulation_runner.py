@@ -20,7 +20,8 @@ from app.config import Config
 from app.models.project_model import ProjectManager
 from app.models.simulation_model import SimulationManager, SimulationStatus
 from app.services.meeting.ipc import CommandClient, CommandStatus, CommandType
-from app.services.meeting.run_state import TERMINAL_RUN_STATUSES, RunState, RunStatus, RunStore
+from app.services.meeting.run_state import TERMINAL_RUN_STATUSES, RunState, RunStatus, RunStore, meeting_round_limit
+from app.utils.timestamps import utc_now_iso
 from app.utils.zep_client import graph_lifecycle_lock
 
 logger = logging.getLogger(__name__)
@@ -167,7 +168,12 @@ class SimulationRunner:
                 SimulationManager.save_simulation(state)
 
             store.reset_run_files()
-            run = RunState(simulation_id=sim_id, status=RunStatus.STARTING, total_rounds=rounds)
+            extra_rounds = int((config.get("round_config") or {}).get("extra_rounds", 0) or 0)
+            run = RunState(
+                simulation_id=sim_id, status=RunStatus.STARTING, total_rounds=rounds,
+                recommended_rounds=rounds, round_limit=meeting_round_limit(rounds, extra_rounds),
+                stage="seeding",
+            )
             store.save_state(run)
 
             command = [sys.executable, SCRIPT_PATH, "--simulation-id", sim_id, "--recommended-rounds", str(rounds)]
@@ -224,6 +230,10 @@ class SimulationRunner:
         log_file.close()
         try:
             cls.finish(sim_id, exit_code)
+        except FileNotFoundError:
+            if os.path.isdir(SimulationManager.sim_dir(sim_id)):
+                raise
+            logger.info("Meeting %s exited after its simulation directory was removed", sim_id)
         finally:
             with cls._guard:
                 if cls._processes.get(sim_id) is process:
@@ -237,14 +247,14 @@ class SimulationRunner:
         with cls._finish_lock(sim_id):
             store = RunStore(SimulationManager.sim_dir(sim_id))
             run = store.load_state() or RunState(simulation_id=sim_id)
-            if run.status not in TERMINAL_RUN_STATUSES and store.stop_requested():
-                # Killed after a stop request before it could finish the turn.
-                run.status, run.end_reason = RunStatus.STOPPED, "stopped"
-                store.save_state(run)
-            # A completed or stopped run keeps its recorded end; a later exit code only reflects closing its environment.
-            elif run.status not in TERMINAL_RUN_STATUSES or run.status is RunStatus.FAILED:
-                run.status = RunStatus.FAILED
-                run.error = run.error or store.log_tail() or f"Meeting process exited with code {exit_code}"
+            if run.status not in TERMINAL_RUN_STATUSES or run.status is RunStatus.FAILED:
+                if run.status is not RunStatus.FAILED and store.stop_requested():
+                    run.status, run.end_reason = RunStatus.STOPPED, "stopped"
+                else:
+                    run.status = RunStatus.FAILED
+                    run.error = run.error or store.log_tail() or f"Meeting process exited with code {exit_code}"
+                run.stage = run.phase = run.speaker = None
+                run.completed_at = run.completed_at or utc_now_iso()
                 store.save_state(run)
             proc = cls._registered(sim_id)
             proc_alive = (proc.poll() is None) if proc is not None else _pid_alive(run.pid, run.started_at)

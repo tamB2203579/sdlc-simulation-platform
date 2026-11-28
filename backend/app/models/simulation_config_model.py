@@ -13,7 +13,7 @@ from app.utils.timestamps import utc_now_iso
 class RoundConfig:
     """Estimated number of meeting rounds and why."""
 
-    recommended_rounds: int  # upper bound; the meeting may stop earlier once it converges
+    recommended_rounds: int  # base budget; extra rounds may extend it
     complexity: str = "medium"  # low | medium | high
     reasoning: str = ""
     convergence_rounds: int = 2
