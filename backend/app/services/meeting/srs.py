@@ -20,6 +20,7 @@ class SrsAction(str, Enum):
 
 
 SRS_ACTION_VALUES: Tuple[str, ...] = tuple(action.value for action in SrsAction)
+TURNS_PER_ROUND = 3
 
 # Actions that answer an existing requirement thread (stored as comments).
 REPLY_ACTIONS = frozenset({

@@ -1,8 +1,9 @@
-"""Turn-based requirements-analysis meeting loop on OASIS: rounds until converged or out of rounds, then the BA closes."""
+"""Turn-based requirements meeting on OASIS, with round budgets and explicit finalization."""
 
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 import logging
 import os
 import time
@@ -20,8 +21,14 @@ from app.services.meeting.graph import GraphContextRetriever, GraphMemoryUpdater
 from app.services.meeting.ipc import CommandServer, CommandStatus, CommandType
 from app.services.meeting.platform import MeetingPlatform
 from app.services.meeting.roles import complete_profile
-from app.services.meeting.run_state import RunState, RunStatus, RunStore
-from app.services.meeting.srs import SRS_PROTOCOL, Phase, SrsAction, allowed_actions
+from app.services.meeting.run_state import RunState, RunStatus, RunStore, meeting_round_limit
+from app.services.meeting.schedule import (
+    MAX_ASSIGNMENT_ATTEMPTS,
+    MeetingWork,
+    open_meeting_work,
+    turn_candidates,
+)
+from app.services.meeting.srs import SRS_PROTOCOL, TURNS_PER_ROUND, Phase, SrsAction, allowed_actions
 from app.services.requirements import RequirementNormalizer
 from app.services.simulation_continuation import simulation_brief, simulation_graph_id
 from app.services.meeting.transcript import (
@@ -70,11 +77,17 @@ def _max_gain(snapshot: Dict[str, Any]) -> float:
 
 def still_improving(snapshot: Dict[str, Any], epsilon: float) -> bool:
     """True when the round raised a requirement or moved a rate by at least epsilon."""
-    return snapshot["new_requirements"] > 0 or _max_gain(snapshot) >= epsilon
+    gain = _max_gain(snapshot)
+    return (
+        any(snapshot.get("work", {}).values()) or snapshot["new_requirements"] > 0
+        or (gain > 0 and gain >= epsilon)
+    )
 
 
 def converged(history: List[Dict[str, Any]], rounds: int, epsilon: float) -> bool:
-    """True after `rounds` quiet rounds in a row with the whole agenda covered."""
+    """The scheduled work is complete, or a historical rate snapshot meets the legacy rule."""
+    if history and "open_work_count" in history[-1]:
+        return history[-1]["open_work_count"] == 0
     recent = history[-rounds:]
     if rounds < 1 or len(recent) < rounds:
         return False
@@ -141,7 +154,14 @@ class MeetingRun:
         self.duplicate_checker = duplicate_checker
         self.normalizer = normalizer
         self.model = model
-        self.state = RunState(simulation_id=simulation_id, total_rounds=recommended_rounds)
+        self.state = RunState(
+            simulation_id=simulation_id, total_rounds=recommended_rounds, recommended_rounds=recommended_rounds,
+        )
+        self._assignment_attempts: Counter = Counter()
+        self._consulted: set = set()
+        self._agent_turns: Counter = Counter()
+        self._round_work: Counter = Counter()
+        self._round_performance: Counter = Counter()
         self.cursor = 0
         self.agenda: List[str] = []
         self._last_proposal_round = 0
@@ -166,11 +186,13 @@ class MeetingRun:
                 **rejection,
             )
 
-    def _collect(self, round_num: int) -> List[Utterance]:
+    def _collect(
+        self, round_num: int, phase: str = "seed", turn_id: Optional[str] = None,
+    ) -> List[Utterance]:
         """Utterances written since the last turn; logs each one and feeds it to the graph memory."""
         new = fetch_utterances(self.store.db_path, self.cursor)
         for utterance in new:
-            self.store.append_event("utterance", round=round_num, **utterance.to_dict())
+            self.store.append_event("utterance", round=round_num, phase=phase, turn_id=turn_id, **utterance.to_dict())
             if self.graph_memory is not None:
                 self.graph_memory.add(utterance, round_num)
         if new:
@@ -188,6 +210,8 @@ class MeetingRun:
         index_by_profile_id = {profile.get("agent_id"): index for index, profile in enumerate(profiles)}
         self.store.append_event("round_start", round=0)
         for seed in (config.get("event_config") or {}).get("initial_posts") or []:
+            if self.convergence_rounds and self.store.stop_requested():
+                break
             content = str(seed.get("content") or "").strip()
             if not content:
                 continue
@@ -213,7 +237,9 @@ class MeetingRun:
         )
 
     async def _run_round(self, env: Any, agents: List[MeetingAgent], round_num: int) -> bool:
-        """Run one round; returns False when a stop was requested mid-round."""
+        """Run a round using the configured schedule; False means a stop was requested."""
+        if self.convergence_rounds:
+            return await self._run_scheduled_round(env, agents, round_num)
         previous: List[Utterance] = fetch_utterances(self.store.db_path, max(0, self.cursor - 3), self.cursor)
         focus: Optional[Tuple[Optional[int], bool]] = None
         turns = errors = spoken = 0
@@ -273,10 +299,10 @@ class MeetingRun:
                 await env.step({agent: LLMAction()})
                 self._log_rejections(agent, round_num, phase)
                 agent.turn = None
-                new = self._collect(round_num)
+                new = self._collect(round_num, phase.value)
                 turns += 1
                 spoken += len(new)
-                if not new and agent.skip_reason == "error":
+                if not new and agent.skip_reason in ("error", "transient_error"):
                     errors += 1
                 if any(u.action == SrsAction.PROPOSE_REQUIREMENT.value for u in new):
                     self._last_proposal_round = round_num
@@ -289,6 +315,132 @@ class MeetingRun:
             self._save(end_reason="llm_unavailable")
             raise RuntimeError("Cannot call LLM: every turn in the round failed.")
         self._ready_focus = focus[0] if focus and focus[1] else None
+        return True
+
+    async def _scheduled_turn(
+        self, env: Any, agent: MeetingAgent, work: MeetingWork, round_num: int, turn_num: int,
+        utterances: List[Utterance], uncovered: List[str],
+    ) -> tuple[List[Utterance], str]:
+        turn_id = f"{round_num}:{turn_num}"
+        assignment = {
+            "round": round_num, "turn_id": turn_id, "agent_id": agent.social_agent_id,
+            "phase": work.phase.value, "post_id": work.post_id, "topic": work.topic or None,
+            "reason": work.reason,
+        }
+        self._save(phase=work.phase.value, speaker=agent.display_name)
+        self.store.append_event("turn_selected", **assignment)
+        started = time.monotonic()
+        context = ""
+        if self.retriever is not None:
+            relevant = (
+                [entry for entry in utterances if entry.post_id == work.post_id] if work.post_id is not None else []
+            )
+            topic = self.goal if work.topic == "other" else work.topic
+            topics = (topic,) if topic else ()
+            query_context = [relevant[0], *relevant[1:][-2:]] if relevant else (utterances[-1:] if not topics else [])
+            if query_context or topics:
+                context = await asyncio.to_thread(self.retriever.retrieve, query_context, topics)
+        graph_ms = round((time.monotonic() - started) * 1000)
+        if self.retriever is not None:
+            self.store.append_event(
+                "graph_context", round=round_num, agent_id=agent.social_agent_id,
+                turn_id=turn_id, chars=len(context), duration_ms=graph_ms,
+            )
+        turn = Turn(
+            round_num, work.phase, list(work.actions), context,
+            agenda=tuple(uncovered), full_agenda=tuple(self.agenda), goal=self.goal,
+            focus_post_id=work.post_id, focus_topic=work.topic, may_pass=work.optional, scheduled=True,
+        )
+        new: List[Utterance] = []
+        outcome = "stopped"
+        calls = 0
+        model_seconds = 0.0
+        for attempt in (1, 2):
+            if self.store.stop_requested():
+                break
+            agent.turn = turn
+            try:
+                await env.step({agent: LLMAction()})
+            finally:
+                agent.turn = None
+            calls += agent.model_calls
+            model_seconds += agent.model_seconds
+            self._log_rejections(agent, round_num, work.phase)
+            new = self._collect(round_num, work.phase.value, turn_id)
+            outcome = "recorded" if new else agent.skip_reason or "no_action"
+            # A provider error after a tool commit must never repeat the committed turn.
+            if outcome != "transient_error" or attempt == 2 or self.store.stop_requested():
+                break
+            self.store.append_event("turn_retry", **assignment, attempt=attempt + 1, cause=outcome)
+            await asyncio.sleep(0.25)
+        performance = {"model_calls": calls, "model_ms": round(model_seconds * 1000), "graph_ms": graph_ms}
+        self._round_performance.update(performance)
+        self.store.append_event(
+            "turn_end", **assignment, **performance, outcome=outcome,
+            duration_ms=round((time.monotonic() - started) * 1000),
+        )
+        if not new:
+            self.store.append_event("turn_skipped", **{**assignment, "reason": outcome})
+        return new, outcome
+
+    async def _run_scheduled_round(self, env: Any, agents: List[MeetingAgent], round_num: int) -> bool:
+        utterances = fetch_utterances(self.store.db_path)
+        roster = {phase: self._speakers(phase, agents) for phase in SRS_PROTOCOL.round_phases}
+        available_phases = {phase for phase, speakers in roster.items() if speakers}
+        attempted = set()
+        outcomes = []
+        agenda_turn_taken = False
+        for turn_num in range(1, TURNS_PER_ROUND + 1):
+            if self.store.stop_requested():
+                return False
+            threads = build_threads(utterances)
+            uncovered = uncovered_agenda(utterances, self.agenda)
+            candidates = turn_candidates(threads, uncovered, self._consulted, agenda_turn_taken, available_phases)
+            work = next((
+                item for item in candidates
+                if item.phase in available_phases and item.key not in attempted
+                and self._assignment_attempts[item.key] < MAX_ASSIGNMENT_ATTEMPTS
+            ), None)
+            if work is None:
+                break
+            agent = min(
+                roster[work.phase],
+                key=lambda speaker: (self._agent_turns[speaker.social_agent_id], speaker.social_agent_id),
+            )
+            self._agent_turns[agent.social_agent_id] += 1
+            attempted.add(work.key)
+            agenda_turn_taken |= bool(work.topic)
+            new, outcome = await self._scheduled_turn(env, agent, work, round_num, turn_num, utterances, uncovered)
+            outcomes.append(outcome)
+            if work.optional and outcome not in ("error", "transient_error", "stopped"):
+                self._consulted.add(work.key)
+                self._round_work["completed_consultation"] += 1
+            if not new:
+                self._assignment_attempts[work.key] += 1
+                if work.optional and self._assignment_attempts[work.key] >= MAX_ASSIGNMENT_ATTEMPTS:
+                    self._consulted.add(work.key)
+                continue
+            utterances.extend(new)
+            updated = {thread.post_id: thread for thread in build_threads(utterances)}
+            prior = next((thread for thread in threads if thread.post_id == work.post_id), None)
+            current = updated.get(work.post_id)
+            if prior is not None and current is not None:
+                if prior.is_specified() and current.needs_spec():
+                    self._round_work["reopened_specification"] += 1
+                answered = len(prior.pending_questions()) - len(current.pending_questions())
+                if answered > 0:
+                    self._round_work["answered_questions"] += answered
+                elif work.reason == "answer_question":
+                    self._assignment_attempts[work.key] += 1
+                    continue
+            for entry in new:
+                if not entry.unsupported:
+                    self._round_work[entry.action] += 1
+        if self.store.stop_requested():
+            return False
+        if outcomes and all(outcome in ("error", "transient_error") for outcome in outcomes):
+            self._save(end_reason="llm_unavailable")
+            raise RuntimeError("Cannot call LLM: every turn in the round failed.")
         return True
 
     def _coverage(self) -> SpecCoverage:
@@ -339,7 +491,7 @@ class MeetingRun:
             await env.step({ba: LLMAction()})
             self._log_rejections(ba, self.last_round, SRS_PROTOCOL.closing_writer)
             ba.turn = None
-            if not self._collect(self.last_round):
+            if not self._collect(self.last_round, SRS_PROTOCOL.closing_writer.value):
                 self.store.append_event(
                     "turn_skipped",
                     round=self.last_round,
@@ -368,7 +520,7 @@ class MeetingRun:
             await env.step({customer: LLMAction()})
             self._log_rejections(customer, self.last_round, SRS_PROTOCOL.closing_reviewer)
             customer.turn = None
-            if not self._collect(self.last_round):
+            if not self._collect(self.last_round, SRS_PROTOCOL.closing_reviewer.value):
                 self.store.append_event("turn_skipped", round=self.last_round, agent_id=customer.social_agent_id,
                                         phase=SRS_PROTOCOL.closing_reviewer.value, reason=customer.skip_reason or "no_action")
                 if customer.skip_reason == "no_valid_action":
@@ -394,7 +546,7 @@ class MeetingRun:
                 await env.step({customer: LLMAction()})
                 self._log_rejections(customer, self.last_round, SRS_PROTOCOL.need_phase)
                 customer.turn = None
-                if not self._collect(self.last_round):
+                if not self._collect(self.last_round, SRS_PROTOCOL.closing_reviewer.value):
                     self.store.append_event("turn_skipped", round=self.last_round, agent_id=customer.social_agent_id,
                                             phase=SRS_PROTOCOL.need_phase.value, reason=customer.skip_reason or "no_action")
                     if customer.skip_reason == "no_valid_action":
@@ -451,7 +603,7 @@ class MeetingRun:
             self.store.append_event("env_closed")
 
     async def run(self) -> RunState:
-        """Seed, run every round unless stopped, let the BA close, keep the environment open if asked, then close it."""
+        """Run and finalize the meeting, then optionally serve post-meeting commands."""
         config = SimulationManager.get_config(self.simulation_id)
         if config is None:
             raise ValueError(f"Simulation config not found: {self.simulation_id}")
@@ -479,10 +631,14 @@ class MeetingRun:
             end_reason=None,
             agenda_total=len(self.agenda),
             agenda_covered=0,
+            agent_count=len(profiles),
+            stage="seeding",
+            round_limit=meeting_round_limit(self.recommended_rounds, self.extra_rounds),
         )
         self.store.append_event(
             "simulation_start",
             total_rounds=self.recommended_rounds,
+            round_limit=self.state.round_limit,
             agents=len(profiles),
             graph_memory=self.graph_memory is not None,
             narrative_direction=self.goal,
@@ -528,7 +684,8 @@ class MeetingRun:
             snapshot = round_metrics(self._coverage(), self.state.agenda_total, self.state.agenda_covered, None)
             history = [{"round": 0, **snapshot}]
             self._save(metrics_history=list(history))
-            limit = min(self.recommended_rounds + self.extra_rounds, max(Config.SIMULATION_MAX_ROUNDS, self.recommended_rounds))
+            limit = self.state.round_limit or self.recommended_rounds
+            quiet_rounds = 0
             round_num = 0
             while True:
                 round_num += 1
@@ -536,15 +693,22 @@ class MeetingRun:
                     end_reason = "stopped"
                     break
                 self.last_round = round_num
-                self._save(current_round=round_num)
+                self._round_work.clear()
+                self._round_performance.clear()
+                self._save(current_round=round_num, stage="discussion", phase=None, speaker=None)
                 self.store.append_event("round_start", round=round_num)
                 if not await self._run_round(env, agents, round_num):
                     end_reason = "stopped"
                     break
                 coverage = self._coverage()
                 snapshot = round_metrics(coverage, self.state.agenda_total, self.state.agenda_covered, history[-1])
+                if self.convergence_rounds:
+                    utterances = fetch_utterances(self.store.db_path)
+                    work = open_meeting_work(build_threads(utterances), uncovered_agenda(utterances, self.agenda))
+                    snapshot.update(
+                        work=dict(self._round_work), performance=dict(self._round_performance), open_work_count=len(work),
+                    )
                 history.append({"round": round_num, **snapshot})
-                self._save(metrics_history=list(history))
                 memory = self.graph_memory.stats() if self.graph_memory is not None else {}
                 self.store.append_event(
                     "round_end",
@@ -559,61 +723,89 @@ class MeetingRun:
                     d_spec=snapshot["d_spec"],
                     d_confirm=snapshot["d_confirm"],
                     d_agenda=snapshot["d_agenda"],
+                    work=snapshot.get("work", {}), performance=snapshot.get("performance", {}),
+                    open_work_count=snapshot.get("open_work_count"),
                 )
-                # The seed round is only a baseline: convergence counts meeting rounds.
+                self._save(completed_rounds=round_num, metrics_history=list(history), phase=None, speaker=None)
+                improving = still_improving(snapshot, self.convergence_epsilon)
+                quiet_rounds = 0 if improving else quiet_rounds + 1
                 if self.convergence_rounds and converged(history[1:], self.convergence_rounds, self.convergence_epsilon):
                     end_reason = "converged"
-                    self.store.append_event("moderator", round=round_num, decision="converged", **snapshot)
-                    break
-                if round_num < self.recommended_rounds:
+                elif self.convergence_rounds and quiet_rounds >= self.convergence_rounds:
+                    end_reason = "blocked"
+                elif round_num >= limit:
+                    end_reason = "budget" if self.extra_rounds else "max_rounds"
+                elif round_num < self.recommended_rounds:
                     continue
-                improving = still_improving(snapshot, self.convergence_epsilon)
-                if improving and round_num < limit:
-                    # Still moving at the upper bound: run one more round within the budget.
+                elif improving or (self.convergence_rounds and quiet_rounds < self.convergence_rounds):
                     self._save(total_rounds=round_num + 1)
                     self.store.append_event("moderator", round=round_num, decision="extended", **snapshot)
                     continue
-                # "budget" only when extra rounds were allowed and used up; otherwise the bound was reached.
-                end_reason = "budget" if improving and self.extra_rounds else "max_rounds"
                 self.store.append_event("moderator", round=round_num, decision=end_reason, **snapshot)
                 break
-            if end_reason != "stopped" and not await self._close(env, agents):
-                end_reason = "stopped"
+            if end_reason != "stopped":
+                self._save(stage="closing", phase="closing", speaker=None)
+                if self.convergence_rounds:
+                    # Scheduled rounds already include spec and review. Preserve unresolved work at the limit.
+                    self.store.append_event(
+                        "closing_start", requirements_without_spec=coverage.requirements - coverage.specified,
+                    )
+                    self.store.append_event(
+                        "closing_end", requirements=coverage.requirements, specified=coverage.specified,
+                        confirmed=coverage.confirmed, open_work_count=len(work),
+                    )
+                elif not await self._close(env, agents):
+                    end_reason = "stopped"
         except Exception as error:
             logger.exception("Meeting %s failed", self.simulation_id)
             self._save(status=RunStatus.FAILED, error=str(error))
             raise
         finally:
             if self.graph_memory is not None:
-                # Send the tail batch and wait until Zep has folded the meeting into the graph.
-                self._save(phase="graph_ingestion", speaker=None)
+                self._save(stage="graph_ingestion", phase="graph_ingestion", speaker=None)
+                started = time.monotonic()
                 ingestion = await asyncio.to_thread(self.graph_memory.stop)
-                self.store.append_event("graph_memory", **ingestion)
+                self.store.append_event("graph_memory", **ingestion, duration_ms=round((time.monotonic() - started) * 1000))
                 self._save(
                     graph_pending_episodes=ingestion.get("unprocessed_episodes", 0),
                     graph_failed_batches=ingestion.get("failed_batches", 0),
                 )
+            if self.store.stop_requested():
+                end_reason = "stopped"
             if self.normalizer is not None and self.state.status is not RunStatus.FAILED and end_reason != "stopped":
-                self._save(phase="normalizing", speaker=None)
+                self._save(stage="normalizing", phase="normalizing", speaker=None)
+                started = time.monotonic()
                 try:
                     req_set = await asyncio.to_thread(self.normalizer.normalize, self.simulation_id)
-                    self.store.save_requirements(req_set.to_dict())
-                    self._save(normalized_items=len(req_set.items))
-                    self.store.append_event(
-                        "requirements_normalized",
-                        total_items=len(req_set.items),
-                        open_items=len(req_set.open_items),
-                        fallbacks=req_set.stats.get("fallbacks", 0),
-                    )
+                    if self.store.stop_requested():
+                        end_reason = "stopped"
+                    else:
+                        self.store.save_requirements(req_set.to_dict())
+                        self._save(normalized_items=len(req_set.items))
+                        self.store.append_event(
+                            "requirements_normalized",
+                            total_items=len(req_set.items),
+                            open_items=len(req_set.open_items),
+                            fallbacks=req_set.stats.get("fallbacks", 0),
+                            duration_ms=round((time.monotonic() - started) * 1000),
+                        )
                 except Exception as norm_err:
                     logger.warning("Requirements normalization failed for %s: %s", self.simulation_id, norm_err)
                     self._save(normalization_error=str(norm_err))
-                    self.store.append_event("normalization_error", error=str(norm_err))
-            if self.state.status is not RunStatus.FAILED:
+                    self.store.append_event(
+                        "normalization_error", error=str(norm_err),
+                        duration_ms=round((time.monotonic() - started) * 1000),
+                    )
+            utterances = fetch_utterances(self.store.db_path)
+            work = open_meeting_work(build_threads(utterances), uncovered_agenda(utterances, self.agenda))
+            final = self.state.status
+            if final is not RunStatus.FAILED:
                 final = RunStatus.STOPPED if end_reason == "stopped" else RunStatus.COMPLETED
-                self._save(status=final, end_reason=end_reason, phase=None, speaker=None, completed_at=utc_now_iso())
-            else:
-                self._save(phase=None, speaker=None, completed_at=utc_now_iso())
+            self._save(
+                status=final,
+                end_reason=self.state.end_reason if final is RunStatus.FAILED else end_reason,
+                stage=None, phase=None, speaker=None, open_work=work, completed_at=utc_now_iso(),
+            )
             self.store.append_event("simulation_end", status=self.state.status.value, end_reason=self.state.end_reason)
 
 

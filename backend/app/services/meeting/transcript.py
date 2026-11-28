@@ -6,13 +6,27 @@ from contextlib import closing
 from dataclasses import asdict, dataclass, field
 import json
 import os
+import re
 import sqlite3
+import unicodedata
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from app.services.meeting.roles import duty_holder, holds_need
 from app.services.meeting.srs import SRS_ACTION_VALUES, SrsAction
 from app.services.simulation_config_generator import normalize_role, role_group
 from app.utils.language import rank_by_words
+
+
+def normalized_statement(content: str) -> str:
+    """Compare statements without lossy normalization of prices, symbols or other constraints."""
+    return " ".join(unicodedata.normalize("NFKC", content).casefold().split())
+
+
+_OPEN_MARKER = re.compile(r"\[\s*(?:TBD|TBR)\b[^\]]*\]", re.IGNORECASE)
+
+MATERIAL_DISCUSSION = frozenset({
+    SrsAction.ASSERT_CONSTRAINT.value, SrsAction.CHALLENGE_ASSUMPTION.value, SrsAction.ELABORATE_DETAIL.value,
+})
 
 _INFO_POST_ID = "CASE WHEN json_valid(t.info) THEN json_extract(t.info, '$.post_id') END"
 
@@ -45,6 +59,7 @@ class Utterance:
     evidence_verified: Optional[bool] = None  # None when the action needs no evidence
     agenda_topic: str = ""
     priority: str = ""
+    spec_rowid: Optional[int] = None
 
     @property
     def unsupported(self) -> bool:
@@ -113,6 +128,7 @@ def fetch_utterances(
             evidence_verified=bool(verified) if verified is not None else None,
             agenda_topic=str(info.get("agenda_topic") or ""),
             priority=str(info.get("priority") or ""),
+            spec_rowid=info.get("spec_rowid"),
         ))
     return utterances
 
@@ -187,27 +203,53 @@ class RequirementThread:
         return None
 
     def is_specified(self) -> bool:
-        """True when the thread has a specification and only confirmations, if anything, follow the latest one."""
+        """True when the latest specification has no material changes after it."""
         spec_index = self.latest_spec_index()
-        return spec_index is not None and all(
-            reply.action == SrsAction.CONFIRM_SPEC.value for reply in self.replies[spec_index + 1 :]
-        )
+        if spec_index is None:
+            return False
+        seen = {
+            (reply.action, normalized_statement(reply.content))
+            for reply in self.replies[:spec_index]
+            if not reply.unsupported
+        }
+        for reply in self.replies[spec_index + 1:]:
+            if reply.action in MATERIAL_DISCUSSION and not reply.unsupported:
+                statement = (reply.action, normalized_statement(reply.content))
+                if statement[1] and statement not in seen:
+                    return False
+        return True
 
     def is_confirmed(self) -> bool:
-        """True when the latest specification is followed by a confirmation and no later discussion."""
+        """A confirmation applies to its specification version, with chronological fallback for older traces."""
         spec_index = self.latest_spec_index()
-        tail = self.replies[spec_index + 1 :] if spec_index is not None else []
-        return bool(tail) and all(reply.action == SrsAction.CONFIRM_SPEC.value for reply in tail)
+        if spec_index is None or not self.is_specified():
+            return False
+        spec_rowid = self.replies[spec_index].rowid
+        return any(
+            reply.action == SrsAction.CONFIRM_SPEC.value
+            and reply.spec_rowid in (None, spec_rowid)
+            for reply in self.replies[spec_index + 1:]
+        )
 
     def needs_spec(self) -> bool:
         """True when there is no specification yet, or the discussion went on after the latest one."""
         return not self.is_specified()
 
+    def unresolved_spec_clauses(self) -> List[str]:
+        """Explicit unknowns in the current specification that still need a decision."""
+        index = self.latest_spec_index()
+        if index is None or not self.is_specified():
+            return []
+        return [
+            clause.strip() for clause in re.split(r"(?<=[.!?])\s+|\n+", self.replies[index].content)
+            if _OPEN_MARKER.search(clause)
+        ]
+
     def pending_questions(self) -> List[Utterance]:
         """Clarifying questions asked after the need holder's last statement on this thread, oldest first."""
         last_answer_idx = -1
         for idx, reply in enumerate(self.replies):
-            if holds_need(reply.role):
+            if holds_need(reply.role) and not reply.unsupported and not _OPEN_MARKER.search(reply.content):
                 last_answer_idx = idx
         return [
             reply for reply in self.replies[last_answer_idx + 1 :]
