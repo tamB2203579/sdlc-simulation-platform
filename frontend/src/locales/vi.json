@@ -300,10 +300,10 @@
   "graphHint": "Đồ thị tri thức tiền nghiệm đang tải...",
   "adaptive": {
    "title": "Dừng thích ứng",
-   "k": "Số round yên (k)",
-   "epsilon": "Mức tăng tối thiểu ε (%)",
-   "extra": "Round cộng thêm",
-   "note": "Cuộc họp có thể dừng trước số round đề xuất khi đã hội tụ: k round liên tiếp không có yêu cầu mới, mọi tỷ lệ tăng dưới ε và agenda đã phủ hết. Nếu tới số round đề xuất mà vẫn còn tiến triển, hệ thống chạy thêm tối đa số round cộng thêm, nhưng không vượt giới hạn {max} round."
+   "k": "Số vòng chờ tiến triển (k)",
+   "epsilon": "Mức tăng độ phủ tối thiểu ε (%)",
+   "extra": "Vòng cộng thêm",
+   "note": "Cuộc họp dừng khi hết việc hoặc sau k vòng liên tiếp không có tiến triển. Các việc đã xử lý và mức tăng độ phủ từ ε trở lên đều được tính. Nếu vẫn còn việc và chưa tới ngưỡng dừng, hệ thống có thể dùng số vòng cộng thêm, tối đa {max} vòng."
   }
  },
  "step3": {
@@ -346,7 +346,8 @@
    "reqs": "YÊU CẦU",
    "specs": "ĐẶC TẢ",
    "speakers": "NGƯỜI THAM GIA",
-   "consensus": "ĐỒNG THUẬN"
+   "consensus": "LUỒNG TÁC NHÂN ĐÃ RÀ SOÁT",
+   "openDecisions": "QUYẾT ĐỊNH CÒN MỞ"
   },
   "controls": {
    "rerun": "Chạy lại",
@@ -370,10 +371,29 @@
    "resetFilters": "Đặt lại bộ lọc",
    "newMessages": "{n} lượt phát biểu mới",
    "round": "Vòng {n}",
-   "roundStat": "Vòng",
+   "closingStage": "Chốt và rà soát cuối buổi",
+   "roundStat": "Vòng đã xong",
+   "roundBudget": "Đề xuất {recommended} vòng · Tối đa {limit} vòng",
+   "stage": {
+    "seeding": "Đang chuẩn bị cuộc họp",
+    "discussion": "Đang thảo luận vòng {n}",
+    "closing": "Đang chốt và rà soát yêu cầu",
+    "graph_ingestion": "Đang đồng bộ đồ thị tri thức",
+    "normalizing": "Đang chuẩn hóa yêu cầu"
+   },
+   "openWork": "{n} việc còn mở từ cuộc họp",
+   "openWorkReason": {
+    "uncovered_topic": "Chủ đề chưa được thảo luận — {text}",
+    "no_requirements": "Chưa có yêu cầu nào được đề xuất",
+    "unanswered_question": "Yêu cầu #{id} — {text}",
+    "unresolved_specification": "Yêu cầu #{id} — Điểm chưa chốt trong đặc tả: {text}",
+    "missing_specification": "Yêu cầu #{id} chưa có đặc tả cập nhật",
+    "unconfirmed_specification": "Yêu cầu #{id} chưa được xác nhận"
+   },
+   "normalizationFailed": "Chưa chuẩn hóa được yêu cầu. Biên bản cuộc họp vẫn có thể xem.",
    "roundsOf": "vòng",
    "turn": "Lượt {n}",
-   "progressLabel": "Tiến độ cuộc họp",
+   "progressLabel": "Số vòng thảo luận đã kết thúc",
    "feedLabel": "Dòng thời gian cuộc họp",
    "emptyTitle": "Chưa có phát biểu nào",
    "emptyHint": "Các phát biểu sẽ xuất hiện ở đây khi các tác nhân bắt đầu tranh luận.",
@@ -393,10 +413,12 @@
   },
   "phaseLabel": "GIAI ĐOẠN 03 / 05",
   "endReason": {
-   "converged": "Hội tụ sớm",
-   "max_rounds": "Hết số round",
-   "budget": "Chạm trần round",
-   "stopped": "Đã dừng"
+   "converged": "Đã xử lý đủ",
+   "blocked": "Còn việc chưa thể xử lý",
+   "max_rounds": "Đã hết số vòng",
+   "budget": "Đã chạm giới hạn vòng",
+   "stopped": "Đã dừng",
+   "llm_unavailable": "Không gọi được mô hình"
   },
   "convergence": {
    "title": "Chỉ số hội tụ theo round ({count})",
