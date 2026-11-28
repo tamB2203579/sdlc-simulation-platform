@@ -5,7 +5,13 @@ from unittest.mock import MagicMock
 import pytest
 
 from app.config import Config, _int_env
-from app.utils.llm_client import LLMClient, LLMResponseError, _SCHEMA_REJECTED, _strip_code_fence
+from app.utils.llm_client import (
+    LLMClient,
+    LLMResponseError,
+    _SCHEMA_REJECTED,
+    _TEMPERATURE_REJECTED,
+    _strip_code_fence,
+)
 from app.utils.logger import get_logger
 
 
@@ -13,8 +19,10 @@ from app.utils.logger import get_logger
 def llm_client():
     """Fixture providing an initialized LLMClient instance."""
     _SCHEMA_REJECTED.clear()
+    _TEMPERATURE_REJECTED.clear()
     yield LLMClient()
     _SCHEMA_REJECTED.clear()
+    _TEMPERATURE_REJECTED.clear()
 
 
 @pytest.mark.parametrize(
@@ -210,6 +218,64 @@ def test_chat_json_falls_back_to_json_mode_when_schema_rejected(llm_client, monk
     monkeypatch.setattr(other_client, "chat", fake_chat)
     other_client.chat_json(messages=[{"role": "user", "content": "x"}], json_schema=_SCHEMA)
     assert [fmt["type"] for _, fmt in calls] == ["json_schema", "json_object", "json_object"]
+
+
+def test_chat_retries_without_temperature_when_rejected(llm_client, monkeypatch):
+    """A provider rejecting temperature on a reasoning model is retried without temperature and remembered."""
+    import httpx
+    from openai import BadRequestError
+
+    seen_kwargs = []
+
+    def fake_create(**kwargs):
+        seen_kwargs.append(dict(kwargs))
+        if "temperature" in kwargs:
+            response = httpx.Response(400, request=httpx.Request("POST", "http://proxy/v1/chat/completions"))
+            raise BadRequestError(
+                "litellm.UnsupportedParamsError: gpt-6-luna doesn't support temperature=0.4 while reasoning is active.",
+                response=response,
+                body=None,
+            )
+        mock_choice = MagicMock()
+        mock_choice.finish_reason = "stop"
+        mock_choice.message.content = "ok"
+        mock_resp = MagicMock()
+        mock_resp.choices = [mock_choice]
+        return mock_resp
+
+    monkeypatch.setattr(llm_client.client.chat.completions, "create", fake_create)
+
+    assert llm_client.chat(messages=[{"role": "user", "content": "hi"}], temperature=0.4) == "ok"
+    assert "temperature" in seen_kwargs[0]
+    assert "temperature" not in seen_kwargs[1]
+
+    # Subsequent calls for the same (base_url, model) omit temperature immediately.
+    other_client = LLMClient()
+    monkeypatch.setattr(other_client.client.chat.completions, "create", fake_create)
+    assert other_client.chat(messages=[{"role": "user", "content": "again"}], temperature=0.3) == "ok"
+    assert len(seen_kwargs) == 3
+    assert "temperature" not in seen_kwargs[2]
+
+
+def test_chat_reraises_unrelated_bad_request_error(llm_client, monkeypatch):
+    """BadRequestError unrelated to temperature is not retried or cached as temperature rejection."""
+    import httpx
+    from openai import BadRequestError
+
+    calls = 0
+
+    def fake_create(**kwargs):
+        nonlocal calls
+        calls += 1
+        response = httpx.Response(400, request=httpx.Request("POST", "http://proxy/v1/chat/completions"))
+        raise BadRequestError("context_length_exceeded", response=response, body=None)
+
+    monkeypatch.setattr(llm_client.client.chat.completions, "create", fake_create)
+
+    with pytest.raises(BadRequestError):
+        llm_client.chat(messages=[{"role": "user", "content": "hi"}], temperature=0.4)
+    assert calls == 1
+    assert (llm_client.base_url, llm_client.model) not in _TEMPERATURE_REJECTED
 
 
 def test_int_env_names_the_bad_variable(monkeypatch):

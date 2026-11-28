@@ -12,8 +12,24 @@ from app.config import Config
 
 logger = logging.getLogger(__name__)
 
-# (base_url, model) pairs whose provider rejected json_schema; skip it for the rest of the process.
+# (base_url, model) pairs whose provider rejected json_schema or temperature; skip them for the rest of the process.
 _SCHEMA_REJECTED: set = set()
+_TEMPERATURE_REJECTED: set = set()
+
+_TEMPERATURE_UNSUPPORTED_HINTS = (
+    "unsupported",
+    "doesn't support",
+    "does not support",
+    "not supported",
+    "only temperature",
+    "may only be set",
+)
+
+
+def _is_temperature_unsupported(error: BadRequestError) -> bool:
+    """True when the provider rejected the temperature parameter (e.g. reasoning models)."""
+    message = str(error).lower()
+    return "temperature" in message and any(hint in message for hint in _TEMPERATURE_UNSUPPORTED_HINTS)
 
 
 class LLMResponseError(ValueError):
@@ -81,13 +97,30 @@ class LLMClient:
     ) -> str:
         """Send a chat request and return the response text."""
 
+        key = (self.base_url, self.model)
         kwargs: Dict[str, Any] = {"model": self.model, "messages": messages}
-        if temperature is not None:
+        if temperature is not None and key not in _TEMPERATURE_REJECTED:
             kwargs["temperature"] = temperature
         if max_tokens is not None:
             kwargs["max_tokens"] = max_tokens
         if response_format is not None:
             kwargs["response_format"] = response_format
+
+        try:
+            return self._send_chat(kwargs, stop)
+        except BadRequestError as error:
+            if "temperature" not in kwargs or not _is_temperature_unsupported(error):
+                raise
+            logger.warning(
+                "Temperature rejected by provider for %s, omitting temperature from now on: %s",
+                self.model,
+                error,
+            )
+            _TEMPERATURE_REJECTED.add(key)
+            kwargs.pop("temperature", None)
+            return self._send_chat(kwargs, stop)
+
+    def _send_chat(self, kwargs: Dict[str, Any], stop: Optional[List[str]]) -> str:
         if stop:
             return self._chat_until(kwargs, stop)
 
