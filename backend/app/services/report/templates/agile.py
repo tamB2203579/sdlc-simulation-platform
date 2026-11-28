@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import List
 
-from app.services.report.templates.base import Section, SrsTemplate, agent_chapter
+from app.services.report.templates.base import Section, SrsTemplate, agent_chapter, render_open_items
 
 
 class AgileTemplate(SrsTemplate):
@@ -40,8 +40,5 @@ class AgileTemplate(SrsTemplate):
                 "Agile Backlog Traceability: what is traced, then a traceability matrix giving each backlog item its "
                 "category, priority and verification method in words."
             ), vi_title="5. Truy vết backlog"),
-            Section("6. Assumptions & Open Questions", agent_chapter(
-                "Agile Assumptions & Open Questions: each unresolved item with its id, the open question or "
-                "assumption and the backlog item it affects."
-            ), vi_title="6. Giả định & câu hỏi mở"),
+            Section("6. Assumptions & Open Questions", render_open_items, vi_title="6. Giả định & câu hỏi mở"),
         ]

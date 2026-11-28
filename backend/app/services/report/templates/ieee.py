@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import List
 
-from app.services.report.templates.base import Section, SrsTemplate, agent_chapter
+from app.services.report.templates.base import Section, SrsTemplate, agent_chapter, render_open_items
 
 
 class IeeeTemplate(SrsTemplate):
@@ -42,8 +42,5 @@ class IeeeTemplate(SrsTemplate):
                 "IEEE 830 §5 Requirements Traceability: what is traced, then a traceability matrix giving each "
                 "requirement its category, priority and verification method in words."
             ), vi_title="5. Truy vết yêu cầu"),
-            Section("6. Appendix: Open Items", agent_chapter(
-                "IEEE 830 Appendix: Open Items. Each unresolved TBD / TBR item with its id, what is still undecided "
-                "and the requirement it affects."
-            ), vi_title="6. Phụ lục: Hạng mục tồn đọng"),
+            Section("6. Appendix: Open Items", render_open_items, vi_title="6. Phụ lục: Hạng mục tồn đọng"),
         ]

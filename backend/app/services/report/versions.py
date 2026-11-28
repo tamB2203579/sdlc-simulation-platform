@@ -11,6 +11,8 @@ from app.services.report.generator import outline_from_markdown
 from app.services.report.identifiers import REQ_ID_PATTERN, build_rtm
 from app.services.report.requirements_sync import current_requirements, stamp_requirement_ids
 from app.services.report.review import get_baseline_versions
+from app.services.report.templates import get_template
+from app.services.report.templates.base import open_items_markdown
 from app.utils.timestamps import utc_now_iso
 
 # Longest markdown accepted from the editor.
@@ -55,6 +57,18 @@ def _freeze_version(state: ReportState, content: Dict[str, Any]) -> None:
     })
 
 
+def _restore_open_appendix(markdown: str, content: Dict[str, Any], standard: str) -> str:
+    section = get_template(standard).sections()[-1]
+    published_headings = {entry.get("title") for entry in content.get("sections", [])}
+    lang = "vi" if section.vi_title in published_headings else "en"
+    heading = section.title_for(lang)
+    appendix = f"## {heading}\n\n{open_items_markdown(content.get('open_items') or [], lang)}"
+    pattern = rf"^## {re.escape(heading)}[ \t]*\n.*?(?=^##\s|\Z)"
+    restored, count = re.subn(pattern, lambda match: appendix + ("\n\n" if match.end() < len(markdown) else ""),
+                              markdown, count=1, flags=re.MULTILINE | re.DOTALL)
+    return restored if count else f"{markdown.rstrip()}\n\n{appendix}"
+
+
 def save_edited_version(report_id: str, markdown: str, base_version: int) -> Dict[str, Any]:
     """Save edited markdown as a new version and return the new document; unchanged text is not re-versioned."""
     if not isinstance(markdown, str):
@@ -72,6 +86,9 @@ def save_edited_version(report_id: str, markdown: str, base_version: int) -> Dic
             raise VersionConflict(state.version)
 
         content = ReportManager.get_content(report_id) or {}
+        canonical_appendix = content.get("canonical_open_items") or content.get("source") == "reconciled"
+        if canonical_appendix and markdown != content.get("markdown_content"):
+            markdown = _restore_open_appendix(markdown, content, state.standard)
         domain = content.get("domain") or ""
         prior = current_requirements(content, domain)
         issued = (set(content.get("issued_req_ids") or ()) | {r["req_id"] for r in prior}
@@ -100,6 +117,8 @@ def save_edited_version(report_id: str, markdown: str, base_version: int) -> Dic
             "saved_at": now,
             "updated_at": now,
         }
+        if canonical_appendix:
+            updated["canonical_open_items"] = True
         ReportManager.save_content(report_id, updated)
         state.version = new_version
         ReportManager.save_state(state)

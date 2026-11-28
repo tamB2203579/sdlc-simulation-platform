@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import List
 
-from app.services.report.templates.base import Section, SrsTemplate, agent_chapter
+from app.services.report.templates.base import Section, SrsTemplate, agent_chapter, render_open_items
 
 
 class NasaTemplate(SrsTemplate):
@@ -58,8 +58,5 @@ class NasaTemplate(SrsTemplate):
                 "NASA SRS §7 Supporting Requirements Rationale: why the requirements are needed, from their "
                 "rationale, citing each requirement it explains."
             ), vi_title="7. Cơ sở của các yêu cầu"),
-            Section("8. Notes: Open Work Items", agent_chapter(
-                "NASA SRS §8 Notes: Open Work Items. Each unresolved TBD / TBR item with its id, what is still "
-                "undecided and the requirement it affects."
-            ), vi_title="8. Ghi chú: Hạng mục công việc tồn đọng"),
+            Section("8. Notes: Open Work Items", render_open_items, vi_title="8. Ghi chú: Hạng mục công việc tồn đọng"),
         ]

@@ -22,6 +22,7 @@ from app.services.report.react_writer import MAX_TOOL_CALLS, PREVIOUS_CHAPTER_CH
 from app.services.report.requirements_sync import current_requirements
 from app.services.report.templates import RenderContext, get_template
 from app.services.requirements import RequirementNormalizer, RequirementSet
+from app.services.requirements.decisions import requirements_with_decisions
 from app.services.requirements.normalizer import GRAPH_LINK_METHOD, LANGUAGE_RULE, WRITING_RULE
 from app.services.simulation_continuation import simulation_brief, simulation_graph_id
 from app.utils.json_store import write_json_atomic
@@ -110,7 +111,7 @@ def _meeting_requirements(
         saved = store.load_requirements()
         normalizer = RequirementNormalizer(llm_client=llm_client, zep_client=zep, graph_id=graph_id)
         if saved is not None:
-            req_set = RequirementSet.from_dict(saved)
+            req_set = requirements_with_decisions(saved, store.db_path)
             written_in = req_set.stats.get("language") or detect_document_language(
                 "", [item.statement for item in req_set.items]
             )
@@ -127,6 +128,8 @@ def _meeting_requirements(
                         store.save_requirements(req_set.to_dict())
                     except Exception as exc:  # noqa: BLE001 - the old links are still usable
                         logger.warning("Relinking requirements to the graph failed; keeping the saved links: %s", exc)
+                if req_set.schema_version != saved.get("schema_version"):
+                    store.save_requirements(req_set.to_dict())
                 return req_set
             logger.info("Requirements of %s are in %s (wording rule %s), the project in %s: normalizing again",
                         simulation_id, written_in, req_set.stats.get("writing_rule"), language)
@@ -190,7 +193,9 @@ def generate_and_save_report(
         issued = carry_over_ids(requirements, *_previous_ids(report_id, state.version))
         rtm = build_rtm(requirements)
         srs_of = canonical_to_srs(requirements)
-        open_items = [{**oi.to_dict(), "req_id": srs_of.get(oi.item_id)} for oi in req_set.open_items]
+        open_items = [{**oi.to_dict(), "req_id": srs_of.get(oi.item_id),
+                       "related_req_ids": [srs_of[key] for key in oi.related_item_ids if key in srs_of]}
+                      for oi in req_set.open_items]
 
         template = get_template(state.standard)
         project_meta = req_set.project.to_dict()
@@ -247,6 +252,7 @@ def generate_and_save_report(
                 "issued_req_ids": sorted(issued),
                 "rtm": rtm,
                 "open_items": open_items,
+                "canonical_open_items": True,
                 "generated_at": req_set.generated_at,
                 "version": state.version,
                 "source": "compiled",
