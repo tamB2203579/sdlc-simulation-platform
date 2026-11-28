@@ -90,7 +90,7 @@ export interface RoundConfig {
   recommended_rounds: number;
   complexity?: string;
   reasoning?: string;
-  /** Quiet rounds in a row that count as converged (k). */
+  /** Rounds without progress before stopping with outstanding work (k). */
   convergence_rounds?: number;
   /** Rate gain per round below which a round counts as quiet (ε, 0..0.5). */
   convergence_epsilon?: number;
@@ -224,10 +224,18 @@ export interface RoundMetrics {
   d_spec: number;
   d_confirm: number;
   d_agenda: number;
+  work?: Record<string, number>;
+  open_work_count?: number | null;
 }
 
-/** Why a meeting ended: converged early, reached its bound, used up its extra rounds, or was stopped. */
-export type EndReason = "converged" | "max_rounds" | "budget" | "stopped";
+export type EndReason = "converged" | "blocked" | "max_rounds" | "budget" | "stopped" | "llm_unavailable";
+export type MeetingStage = "seeding" | "discussion" | "closing" | "graph_ingestion" | "normalizing";
+
+export type OpenMeetingWork =
+  | { reason: "uncovered_topic"; topic: string }
+  | { reason: "no_requirements" }
+  | { reason: "unanswered_question" | "unresolved_specification"; post_id: number; question: string }
+  | { reason: "missing_specification" | "unconfirmed_specification"; post_id: number };
 
 /** Progress of one meeting run (mirrors backend RunState + process_alive). */
 export interface RunState {
@@ -235,6 +243,13 @@ export interface RunState {
   status: RunStatus;
   total_rounds: number;
   current_round: number;
+  completed_rounds?: number;
+  recommended_rounds?: number;
+  round_limit?: number;
+  agent_count?: number;
+  stage?: MeetingStage | null;
+  open_work?: OpenMeetingWork[];
+  normalization_error?: string | null;
   phase: string | null;
   speaker: string | null;
   utterance_count: number;
@@ -250,6 +265,7 @@ export interface RunState {
   completed_at: string | null;
   process_alive?: boolean;
   consensus_index?: number;
+  open_item_count?: number;
   /** Meeting episodes Zep had not processed when the run ended. */
   graph_pending_episodes?: number;
   /** Meeting batches Zep refused; their content never reached the graph. */
@@ -273,6 +289,7 @@ export interface Utterance {
   round?: number;
   /** True for turns spoken in the BA's closing pass. */
   closing?: boolean;
+  phase?: string;
   /** When the meeting logged the utterance (ISO 8601, UTC). */
   timestamp?: string;
 }

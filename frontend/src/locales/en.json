@@ -300,10 +300,10 @@
   "graphHint": "Prior Knowledge Graph is loading...",
   "adaptive": {
    "title": "Adaptive stop",
-   "k": "Quiet rounds (k)",
-   "epsilon": "Min. gain ε (%)",
+   "k": "Rounds without progress (k)",
+   "epsilon": "Minimum coverage gain ε (%)",
    "extra": "Extra rounds",
-   "note": "The meeting may stop before the recommended rounds once it converges: k rounds in a row with no new requirement, every rate rising less than ε, and the whole agenda covered. If it is still progressing at the recommended count, up to the extra rounds run, never past the {max}-round limit."
+   "note": "The meeting stops when the work is done or after k rounds without progress. Work completed and coverage gains at or above ε count as progress. If work remains and the stop threshold has not been reached, the meeting can use extra rounds, up to the {max}-round limit."
   }
  },
  "step3": {
@@ -346,7 +346,8 @@
    "reqs": "REQS",
    "specs": "SPECS",
    "speakers": "SPEAKERS",
-   "consensus": "CONSENSUS"
+   "consensus": "AGENT-REVIEWED THREADS",
+   "openDecisions": "OPEN DECISIONS"
   },
   "controls": {
    "rerun": "Run again",
@@ -370,10 +371,29 @@
    "resetFilters": "Reset Filters",
    "newMessages": "{n} new utterances",
    "round": "Round {n}",
-   "roundStat": "Round",
+   "closingStage": "Closing and final review",
+   "roundStat": "Rounds completed",
+   "roundBudget": "Recommended {recommended} rounds · Maximum {limit} rounds",
+   "stage": {
+    "seeding": "Preparing the meeting",
+    "discussion": "Discussing round {n}",
+    "closing": "Closing and reviewing requirements",
+    "graph_ingestion": "Syncing the knowledge graph",
+    "normalizing": "Normalizing requirements"
+   },
+   "openWork": "{n} open items from the meeting",
+   "openWorkReason": {
+    "uncovered_topic": "Topic not discussed — {text}",
+    "no_requirements": "No requirements were proposed",
+    "unanswered_question": "Requirement #{id} — {text}",
+    "unresolved_specification": "Requirement #{id} — Unresolved in the specification: {text}",
+    "missing_specification": "Requirement #{id} needs an up-to-date specification",
+    "unconfirmed_specification": "Requirement #{id} still needs confirmation"
+   },
+   "normalizationFailed": "Requirements could not be normalized. The meeting transcript is available.",
    "roundsOf": "rounds",
    "turn": "Turn {n}",
-   "progressLabel": "Meeting progress",
+   "progressLabel": "Completed discussion rounds",
    "feedLabel": "Meeting timeline",
    "emptyTitle": "No utterances yet",
    "emptyHint": "New statements will appear here once the agents start deliberating.",
@@ -393,10 +413,12 @@
   },
   "phaseLabel": "PHASE 03 OF 05",
   "endReason": {
-   "converged": "Converged early",
-   "max_rounds": "Reached max rounds",
-   "budget": "Extra rounds used up",
-   "stopped": "Stopped"
+   "converged": "Meeting work completed",
+   "blocked": "Outstanding work is blocked",
+   "max_rounds": "Reached the round limit",
+   "budget": "Round budget exhausted",
+   "stopped": "Stopped",
+   "llm_unavailable": "Model unavailable"
   },
   "convergence": {
    "title": "Convergence per round ({count})",
