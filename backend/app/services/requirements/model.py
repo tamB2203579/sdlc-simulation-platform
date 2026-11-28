@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Optional
 
 from app.utils.timestamps import utc_now_iso
 
-SCHEMA_VERSION = "1.0.0"
+SCHEMA_VERSION = "1.1.0"
 
 FIXED_CATEGORIES = frozenset({
     "performance",
@@ -60,6 +60,10 @@ class CanonicalItem:
     verification_method: str = "inspection"  # test | demonstration | inspection | analysis
     source_rowids: List[int] = field(default_factory=list)
     graph_node_ids: List[str] = field(default_factory=list)
+    confirmation: Optional[Dict[str, Any]] = None
+    scope: str = "unspecified"  # required | optional | unspecified
+    scope_evidence: Optional[Dict[str, Any]] = None
+    priority_source_rowids: List[int] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -79,6 +83,8 @@ class OpenItem:
     text: str
     item_id: Optional[str] = None
     source_rowids: List[int] = field(default_factory=list)
+    thread_id: Optional[str] = None
+    related_item_ids: List[str] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -91,6 +97,8 @@ class OpenItem:
             text=str(data.get("text") or ""),
             item_id=data.get("item_id"),
             source_rowids=list(data.get("source_rowids") or []),
+            thread_id=data.get("thread_id"),
+            related_item_ids=list(data.get("related_item_ids") or []),
         )
 
 
@@ -194,8 +202,16 @@ def thread_normalizer_schema() -> Dict[str, Any]:
     return {
         "type": "object",
         "additionalProperties": False,
-        "required": ["items"],
+        "required": ["items", "open_items"],
         "properties": {
+            "open_items": {
+                "type": "array",
+                "description": "Unresolved decisions and unanswered questions from the latest thread state. Quote the evidence exactly.",
+                "items": {"type": "object", "additionalProperties": False, "required": ["kind", "text", "rowid", "quote", "item_index"],
+                          "properties": {"kind": {"type": "string", "enum": ["TBD", "TBR"]},
+                                         "item_index": {"type": ["integer", "null"], "description": "One-based index into items, null for a thread-level question."},
+                                         "text": {"type": "string"}, "rowid": {"type": "integer"}, "quote": {"type": "string"}}},
+            },
             "items": {
                 "type": "array",
                 "items": {
@@ -218,8 +234,14 @@ def thread_normalizer_schema() -> Dict[str, Any]:
                         "acceptance_criteria",
                         "verification_method",
                         "source_rowids",
+                        "confirmation",
+                        "scope",
+                        "scope_evidence",
                     ],
                     "properties": {
+                        "confirmation": _evidence_schema("Exact affirmative quote from the latest confirmation that explicitly covers this item, or null."),
+                        "scope": {"type": "string", "enum": ["required", "optional", "unspecified"]},
+                        "scope_evidence": _evidence_schema("Exact quote explicitly establishing mandatory or optional product scope, or null."),
                         "title": {
                             "type": "string",
                             "description": (
@@ -365,3 +387,11 @@ def thread_normalizer_schema() -> Dict[str, Any]:
             },
         },
     }
+
+
+def _evidence_schema(description: str) -> Dict[str, Any]:
+    return {"description": description, "anyOf": [
+        {"type": "object", "additionalProperties": False, "required": ["rowid", "quote"],
+         "properties": {"rowid": {"type": "integer"}, "quote": {"type": "string"}}},
+        {"type": "null"},
+    ]}

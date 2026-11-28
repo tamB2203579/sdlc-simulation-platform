@@ -21,6 +21,7 @@ from app.models.simulation_model import SimulationManager, SimulationState, Simu
 from app.models.task_model import task_manager, TaskStatus
 from app.services.meeting.run_state import RunStore
 from app.services.meeting.transcript import fetch_utterances
+from app.services.requirements.decisions import requirements_with_decisions
 from app.services.persona_generator import (
     PersonaGenerationError,
     RosterLockedError,
@@ -616,6 +617,11 @@ def get_run_status(sim_id: str):
     reqs = status.get("requirements", 0)
     confirmed = status.get("confirmed", 0)
     status["consensus_index"] = round(confirmed / max(1, reqs), 2) if reqs > 0 else 0.0
+    if status.get("status") == "completed":
+        saved = RunStore(SimulationManager.sim_dir(sim_id)).load_requirements() or {}
+        count = (saved.get("stats") or {}).get("open_item_count")
+        if type(count) is int:
+            status["open_item_count"] = count
     return jsonify({"success": True, "data": status})
 
 
@@ -647,6 +653,9 @@ def get_simulation_requirements(sim_id: str):
     requirements = store.load_requirements()
     if requirements is None:
         return jsonify({"success": False, "error": "Requirements not normalized yet"}), 404
+    canonical_fields = {"id", "thread_id", "status", "kind", "statement"}
+    if all(isinstance(item, dict) and canonical_fields <= item.keys() for item in requirements.get("items") or []):
+        requirements = requirements_with_decisions(requirements, store.db_path).to_dict()
     return jsonify({"success": True, "data": requirements})
 
 

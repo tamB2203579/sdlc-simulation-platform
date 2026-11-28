@@ -18,6 +18,7 @@ from app.services.meeting.srs import ACTION_GUIDE
 from app.services.simulation_config_generator import agent_role
 from app.services.simulation_continuation import simulation_brief, simulation_graph_id
 from app.services.meeting.transcript import RequirementThread, Utterance, build_threads, fetch_utterances
+from app.services.requirements.decisions import checked_evidence, finalize_decisions
 from app.services.requirements.model import (
     FIXED_CATEGORIES,
     VALID_KINDS,
@@ -164,6 +165,7 @@ def _remap_open_items(items: List[OpenItem], remap: Dict[str, str]) -> List[Open
     for item in items:
         if item.item_id:
             item.item_id = remap.get(item.item_id, item.item_id)
+        item.related_item_ids = [key for key in _remap_ids(item.related_item_ids, remap) if key != item.item_id]
     return items
 
 
@@ -214,6 +216,9 @@ def _merge_items(members: List[CanonicalItem], doc_language: str) -> CanonicalIt
         _merge_nested(survivor.interfaces, other.interfaces, ("name",))
         if priority_rank.get(other.priority, 0) > priority_rank.get(survivor.priority, 0):
             survivor.priority = other.priority
+            survivor.priority_source_rowids = other.priority_source_rowids
+        if survivor.scope == "unspecified" and other.scope_evidence:
+            survivor.scope, survivor.scope_evidence = other.scope, other.scope_evidence
         if other.verification_method == "test":
             survivor.verification_method = "test"
 
@@ -438,9 +443,6 @@ class RequirementNormalizer:
         req_set.threads = all_threads
         req_set.items = all_items
 
-        # Number open items deterministically: OI-1, OI-2, ...
-        for idx, oi in enumerate(all_open_items, start=1):
-            oi.id = f"OI-{idx}"
         req_set.open_items = all_open_items
 
         by_kind: Dict[str, int] = {}
@@ -458,6 +460,7 @@ class RequirementNormalizer:
             "writing_rule": WRITING_RULE,
             **totals,
         }
+        finalize_decisions(req_set, threads)
         return req_set
 
     def relink(self, req_set: RequirementSet, graph_id: Optional[str]) -> RequirementSet:
@@ -713,7 +716,7 @@ class RequirementNormalizer:
             "3. Every statement, constraint, criterion, interface, and exception flow MUST cite the [#rowid] from this thread that supports it in source_rowids.\n"
             "4. Do not include figures, laws or business rules that are not in the thread text; write them as [TBD].\n"
             f"5. Write everything in {LANGUAGE_NAMES[thread_language]}, translating from the transcript when it "
-            "uses another language: this includes quoted UI messages, labels, error texts and enumerated values.\n"
+            "uses another language: this includes quoted UI messages, labels, error texts and enumerated values. Keep exact evidence quotes in their original language.\n"
             "6. Do not split notifications into separate requirements: loading notices, error messages, timeout "
             "warnings, empty states and retry prompts belong in the acceptance_criteria or exception_flows of the "
             "feature that owns them.\n"
@@ -723,6 +726,9 @@ class RequirementNormalizer:
             "trailing punctuation.\n"
             "9. Describe the product only: never name participants, their discussion roles (business analyst, "
             "domain expert), the meeting, this thread or #numbers. Actors are product users or external systems.\n"
+            "10. Record explicit item-level confirmation using an exact affirmative quote from the latest review after the latest specification. A partial confirmation covers only the stated portions. Leave confirmation null when ambiguous.\n"
+            "11. Extract every still-open question separately into open_items. Preserve explicit TBD/TBR and reservations in the latest review without reviving questions already answered. Link to the relevant item by its one-based index where possible.\n"
+            "12. Separate required or optional product scope from delivery priority. Only assign scope from an explicit statement in the thread and return the exact source quote. Use unspecified when scope is unclear.\n"
         )
         user_message = (
             f"Requirement Thread #{post_id}\n"
@@ -739,7 +745,7 @@ class RequirementNormalizer:
             fallback_item = CanonicalItem(
                 id=f"REQ-{post_id}.1",
                 thread_id=f"T-{post_id}",
-                status=thread_status,
+                status="specified" if thread_status == "confirmed" else thread_status,
                 kind="functional",
                 statement=latest_utterance.content,
                 title=short_title(latest_utterance.content),
@@ -747,6 +753,7 @@ class RequirementNormalizer:
                 rationale=thread.proposal.content if latest_utterance != thread.proposal else "",
                 actors=[],  # the proposer is a meeting participant, not a product actor
                 priority=stated_priority or "unknown",
+                priority_source_rowids=[thread.proposal.rowid] if stated_priority else [],
                 source_rowids=[latest_utterance.rowid],
                 verification_method="inspection",
             )
@@ -766,6 +773,7 @@ class RequirementNormalizer:
             return summary, canonical_items, open_items, stats
 
         raw_items: List[Dict[str, Any]] = []
+        raw_open_items: List[Any] = []
         is_fallback = False
         try:
             res = self.llm_client.chat_json_with_retry(
@@ -778,6 +786,7 @@ class RequirementNormalizer:
                 max_tokens=THREAD_NORMALIZER_MAX_TOKENS,
             )
             raw_items = [item for item in _list_field(res, "items") if isinstance(item, dict)]
+            raw_open_items = _list_field(res, "open_items")
             if not raw_items:
                 is_fallback = True
         except Exception as exc:
@@ -790,7 +799,9 @@ class RequirementNormalizer:
 
         # Deterministic validation and coercion
         item_counter = 0
-        for raw in raw_items:
+        item_ids_by_index = {}
+        evidence_turns = {turn.rowid: turn for turn in thread_utterances}
+        for raw_index, raw in enumerate(raw_items, 1):
             statement = str(raw.get("statement") or "").strip()
             if not statement:
                 continue
@@ -814,6 +825,7 @@ class RequirementNormalizer:
 
             item_counter += 1
             item_id = f"REQ-{post_id}.{item_counter}"
+            item_ids_by_index[raw_index] = item_id
 
             # Validate nested fields with source_rowids
             constraints: List[Dict[str, Any]] = []
@@ -925,7 +937,7 @@ class RequirementNormalizer:
             item = CanonicalItem(
                 id=item_id,
                 thread_id=f"T-{post_id}",
-                status=thread_status,
+                status="specified" if thread_status == "confirmed" else thread_status,
                 kind=kind,
                 statement=statement,
                 title=_clean_title(raw.get("title"), statement),
@@ -933,6 +945,7 @@ class RequirementNormalizer:
                 rationale=str(raw.get("rationale") or "").strip() or thread.proposal.content,
                 actors=[str(a).strip() for a in _list_field(raw, "actors") if str(a).strip()],
                 priority=priority,
+                priority_source_rowids=[thread.proposal.rowid] if stated_priority else [],
                 states_modes=[str(s).strip() for s in _list_field(raw, "states_modes") if str(s).strip()],
                 main_flow=[str(step).strip() for step in _list_field(raw, "main_flow") if str(step).strip()],
                 exception_flows=exception_flows,
@@ -942,12 +955,30 @@ class RequirementNormalizer:
                 acceptance_criteria=acceptance_criteria,
                 verification_method=verif,
                 source_rowids=valid_sources,
+                confirmation=checked_evidence(raw.get("confirmation"), evidence_turns, confirmation=True),
             )
+            scope = raw.get("scope")
+            if scope in ("required", "optional"):
+                item.scope_evidence = checked_evidence(raw.get("scope_evidence"), evidence_turns)
+                if item.scope_evidence:
+                    item.scope = scope
             canonical_items.append(item)
 
         if not canonical_items:
             # If all items were invalid or dropped, trigger fallback to ensure thread is preserved
             return fallback_result()
+
+        for raw in raw_open_items:
+            evidence = checked_evidence(raw, evidence_turns)
+            if not evidence or raw.get("kind") not in ("TBD", "TBR"):
+                continue
+            text = raw.get("text")
+            if isinstance(text, str) and text.strip():
+                index = raw.get("item_index")
+                item_id = item_ids_by_index.get(index) if type(index) is int else None
+                open_items.append(OpenItem("", raw["kind"], text.strip(), item_id, [evidence["rowid"]], f"T-{post_id}"))
+        for issue in open_items:
+            issue.thread_id = issue.thread_id or f"T-{post_id}"
 
         summary = ThreadSummary(
             thread_id=f"T-{post_id}",
