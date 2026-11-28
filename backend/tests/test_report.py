@@ -79,7 +79,7 @@ class _WriterLLM:
 
 
 @pytest.mark.parametrize("standard", available_standards())
-def test_every_chapter_is_written_by_the_agent_from_the_report_input(standard):
+def test_narrative_chapters_use_agent_and_appendix_uses_open_items(standard):
     from app.services.report.react_writer import build_tools
 
     ctx = _ctx()
@@ -88,13 +88,14 @@ def test_every_chapter_is_written_by_the_agent_from_the_report_input(standard):
     sections = get_template(standard).sections()
 
     rendered = [s.render(ctx) for s in sections]
-    assert all(text.startswith("Chapter written by the agent.") for text in rendered)
+    assert all(text.startswith("Chapter written by the agent.") for text in rendered[:-1])
+    assert rendered[-1] == "- **OI-1 (TBD)** payment gateway not decided"
     # The agent placed nothing, yet every record still gets exactly one block and the matrix appears once.
     doc = "\n\n".join(rendered)
     assert doc.count("#### [FR-001]") == 1 and doc.count("#### [NFR-001]") == 1
     assert doc.count("| Requirement | Verification Method |") == 1
     given = ctx.llm.inputs[0]
-    assert len(ctx.llm.inputs) == len(sections)
+    assert len(ctx.llm.inputs) == len(sections) - 1
     assert '"req_id": "FR-001"' in given and "allow players to book a court by the hour" in given
     assert "payment gateway not decided" in given
     assert '"thread_id"' not in given and '"graph_node_ids"' not in given  # bookkeeping, not product content
@@ -607,7 +608,8 @@ def test_generate_and_save_report_streams_document(report_dirs, monkeypatch):
     content = gen.generate_and_save_report(state.report_id, llm_client=writer)
 
     chapters = get_template("nasa").sections()
-    assert content["markdown_content"].count("Chapter written by the agent.") == len(chapters)
+    assert content["markdown_content"].count("Chapter written by the agent.") == len(chapters) - 1
+    assert "- **OI-1 (TBD)** payment gateway not decided (FR-001)" in content["markdown_content"]
     assert content["domain"] == "COURTB"
     assert [r["req_id"] for r in content["requirements"]] == ["FR-001", "NFR-001"]
     assert len(content["rtm"]) == 2 and content["sections"][0]["level"] == 1

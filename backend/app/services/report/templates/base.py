@@ -200,10 +200,32 @@ def render_requirement(req: Dict[str, Any], *, story: bool = False, lang: str = 
     else:
         body = [head, requirement_line(req.get("statement", ""), lang)]
     body.extend(_attr_lines(req, lang))
+    if req.get("scope") in {"required", "optional"}:
+        scope_label, values = ("Phạm vi", {"required": "bắt buộc", "optional": "tùy chọn"}) if lang == "vi" else (
+            "Product scope", {"required": "required", "optional": "optional"})
+        body.append(f"- **{scope_label}:** {values[req['scope']]}")
     ac = _acceptance_md(req, lang)
     if ac:
         body.append(ac)
     return "\n".join(body)
+
+
+def render_open_items(ctx: RenderContext) -> str:
+    """Render the same decisions exposed in the report's structured payload."""
+    return open_items_markdown(ctx.open_items, ctx.lang)
+
+
+def open_items_markdown(issues: List[Dict[str, Any]], lang: str) -> str:
+    if not issues:
+        return "Không có mục còn mở được ghi nhận." if lang == "vi" else "No open items are recorded."
+    lines = []
+    for issue in issues:
+        target = ", ".join(filter(None, [issue.get("req_id"), *issue.get("related_req_ids", [])])) or issue.get("thread_id")
+        source = ", ".join(f"T{rowid}" for rowid in issue.get("source_rowids", []))
+        context = " · ".join(value for value in (target, source) if value)
+        text = " ".join(issue["text"].split())
+        lines.append(f"- **{issue['id']} ({issue['kind']})** {text}" + (f" ({context})" if context else ""))
+    return "\n".join(lines)
 
 
 def verification_matrix(ctx: RenderContext) -> str:
@@ -223,7 +245,7 @@ def verification_matrix(ctx: RenderContext) -> str:
 Renderer = Callable[[RenderContext], str]
 
 # Record fields the agent writes from; thread, graph and transcript links are bookkeeping, not product content.
-_RECORD_FIELDS = ("req_id", "kind", "categories", "priority", "statement", "rationale", "actors", "states_modes",
+_RECORD_FIELDS = ("req_id", "kind", "categories", "priority", "scope", "status", "statement", "rationale", "actors", "states_modes",
                   "data_entities", "constraints", "interfaces", "acceptance_criteria", "verification_method")
 
 
