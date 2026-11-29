@@ -397,6 +397,8 @@
    "feedLabel": "Meeting timeline",
    "emptyTitle": "No utterances yet",
    "emptyHint": "New statements will appear here once the agents start deliberating.",
+   "startingTitle": "Starting OASIS meeting...",
+   "startingHint": "The agents (Customer, BA, Domain Expert) are joining the discussion. Live utterances will appear as soon as round 1 begins.",
    "now": "Now",
    "nowHint": "Waiting for the next statement in round {n}",
    "nowSpeakerHint": "{speaker} is deliberating in round {n}…",

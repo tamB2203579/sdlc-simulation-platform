@@ -327,10 +327,10 @@ export function MeetingTimelineCard({
                   </span>
                 </div>
                 <p className="font-heading text-[14px] font-semibold text-foreground">
-                  Đang khởi chạy phiên họp OASIS...
+                  {t("step3.timeline.startingTitle")}
                 </p>
                 <p className="max-w-sm text-[13px] text-muted-foreground">
-                  Các agent (Khách hàng, BA, Chuyên gia kỹ thuật) đang tham gia thảo luận. Lời thoại theo thời gian thực sẽ hiển thị ngay khi vòng 1 bắt đầu.
+                  {t("step3.timeline.startingHint")}
                 </p>
               </>
             ) : (
@@ -349,43 +349,46 @@ export function MeetingTimelineCard({
           </div>
         ) : (
           <div className="px-4 py-4 sm:px-5">
-            {roundGroups.map(({ key, round, phase, items }, roundIndex) => (
-              <section
-                key={`round-${key}`}
-                aria-labelledby={`round-${key}`}
-                className="pb-4 last:pb-0"
-              >
-                <h2
-                  id={`round-${key}`}
-                  className="-mx-4 flex items-center gap-2.5 bg-card/95 px-4 py-2 backdrop-blur-sm sm:-mx-5 sm:px-5"
+            {roundGroups.map(({ key, round, phase, items }, roundIndex) => {
+              const sectionId = `round-${key}-${roundIndex}`;
+              return (
+                <section
+                  key={sectionId}
+                  aria-labelledby={sectionId}
+                  className="pb-4 last:pb-0"
                 >
-                  <span className="text-[9.5px] font-semibold tracking-[0.18em] text-primary uppercase">
-                    {key === "closing" ? t("step3.timeline.closingStage") : t("step3.timeline.round", { n: round })}
-                  </span>
-                  <span className="text-[9.5px] tracking-[0.14em] text-muted-foreground uppercase">
-                    {key === "closing" ? null : t(PHASE_KEY[phase])}
-                  </span>
-                  <span className="h-px flex-1 bg-border" aria-hidden />
-                </h2>
-                <ol className="mt-2">
-                  {items.map((utterance, index) => (
-                    <TimelineUtteranceCard
-                      key={utterance.id}
-                      utterance={utterance}
-                      isLast={
-                        !stats.is_running &&
-                        roundIndex === roundGroups.length - 1 &&
-                        index === items.length - 1
-                      }
-                    />
-                  ))}
-                  {/* The run is still going: keep the axis open at "now". */}
-                  {stats.is_running && stage === "discussion" && roundIndex === roundGroups.length - 1 && (
-                    <TimelineNowMarker round={stats.current_round} speaker={stats.current_speaker} rawPhase={stats.raw_phase} isStarting={stats.is_starting} />
-                  )}
-                </ol>
-              </section>
-            ))}
+                  <h2
+                    id={sectionId}
+                    className="-mx-4 flex items-center gap-2.5 bg-card/95 px-4 py-2 backdrop-blur-sm sm:-mx-5 sm:px-5"
+                  >
+                    <span className="text-[9.5px] font-semibold tracking-[0.18em] text-primary uppercase">
+                      {key === "closing" ? t("step3.timeline.closingStage") : t("step3.timeline.round", { n: round })}
+                    </span>
+                    <span className="text-[9.5px] tracking-[0.14em] text-muted-foreground uppercase">
+                      {key === "closing" ? null : t(PHASE_KEY[phase])}
+                    </span>
+                    <span className="h-px flex-1 bg-border" aria-hidden />
+                  </h2>
+                  <ol className="mt-2">
+                    {items.map((utterance, index) => (
+                      <TimelineUtteranceCard
+                        key={utterance.id}
+                        utterance={utterance}
+                        isLast={
+                          !stats.is_running &&
+                          roundIndex === roundGroups.length - 1 &&
+                          index === items.length - 1
+                        }
+                      />
+                    ))}
+                    {/* The run is still going: keep the axis open at "now". */}
+                    {stats.is_running && stage === "discussion" && roundIndex === roundGroups.length - 1 && (
+                      <TimelineNowMarker round={stats.current_round} speaker={stats.current_speaker} rawPhase={stats.raw_phase} isStarting={stats.is_starting} />
+                    )}
+                  </ol>
+                </section>
+              );
+            })}
           </div>
         )}
         {unseen > 0 && (
