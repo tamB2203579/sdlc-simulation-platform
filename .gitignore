@@ -56,3 +56,6 @@ backend/uploads/
 
 # Bash scripts
 *.sh
+
+# Evaluation
+backend/eval/

@@ -397,6 +397,8 @@
    "feedLabel": "Dòng thời gian cuộc họp",
    "emptyTitle": "Chưa có phát biểu nào",
    "emptyHint": "Các phát biểu sẽ xuất hiện ở đây khi các tác nhân bắt đầu tranh luận.",
+   "startingTitle": "Đang khởi chạy phiên họp OASIS...",
+   "startingHint": "Các agent (Khách hàng, BA, Chuyên gia kỹ thuật) đang tham gia thảo luận. Lời thoại theo thời gian thực sẽ hiển thị ngay khi vòng 1 bắt đầu.",
    "now": "Hiện tại",
    "nowHint": "Đang chờ phát biểu tiếp theo ở vòng {n}",
    "nowSpeakerHint": "{speaker} đang suy luận ở vòng {n}…",
