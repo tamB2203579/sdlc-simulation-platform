@@ -287,10 +287,10 @@ export function MeetingTimelineCard({
                   </span>
                 </div>
                 <p className="font-heading text-[14px] font-semibold text-foreground">
-                  Đang khởi chạy phiên họp OASIS...
+                  {t("step3.timeline.startingTitle")}
                 </p>
                 <p className="max-w-sm text-[13px] text-muted-foreground">
-                  Các agent (Khách hàng, BA, Chuyên gia kỹ thuật) đang tham gia thảo luận. Lời thoại theo thời gian thực sẽ hiển thị ngay khi vòng 1 bắt đầu.
+                  {t("step3.timeline.startingHint")}
                 </p>
               </>
             ) : (

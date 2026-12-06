@@ -2,6 +2,7 @@
 
 import { listDiagrams, updateDiagram, type Diagram } from "@/api/report";
 import { DRAWIO_EMBED_URL } from "@/lib/constants";
+import { translate } from "@/lib/i18n-core";
 
 const STEP_TIMEOUT_MS = 30_000;
 const SVG_DATA_PREFIX = "data:image/svg+xml;base64,";
@@ -33,7 +34,7 @@ function nextMessage(frame: HTMLIFrameElement, event: string): Promise<DrawioMes
       window.removeEventListener("message", onMessage);
       settle();
     };
-    const timer = setTimeout(() => finish(() => reject(new Error(`Draw.io sent no ${event} reply`))), STEP_TIMEOUT_MS);
+    const timer = setTimeout(() => finish(() => reject(new Error(translate("en", "notifications.drawioTimeout", { event })))), STEP_TIMEOUT_MS);
     function onMessage(evt: MessageEvent) {
       if (evt.origin !== window.location.origin || evt.source !== frame.contentWindow || typeof evt.data !== "string") return;
       let msg: DrawioMessage;
@@ -63,11 +64,11 @@ async function convert(frame: HTMLIFrameElement, diagram: Diagram) {
       ? { xml: diagram.drawio_xml }
       : { descriptor: { format: diagram.format ?? "mermaid", data: diagram.mermaid } }),
   });
-  if (loaded.error || !(diagram.drawio_xml || loaded.xml)) throw new Error("Draw.io could not load the diagram");
+  if (loaded.error || !(diagram.drawio_xml || loaded.xml)) throw new Error("notifications.drawioLoadFailed");
 
   const svg = decodeDrawioSvg((await ask(frame, "export", { action: "export", format: "xmlsvg" })).data);
   const png = (await ask(frame, "export", { action: "export", format: "png", scale: 2, border: 10 })).data;
-  if (!svg || !png) throw new Error("Draw.io could not export the diagram");
+  if (!svg || !png) throw new Error("notifications.drawioExportFailed");
   return { drawio_xml: diagram.drawio_xml || loaded.xml, svg: diagram.svg || svg, png };
 }
 

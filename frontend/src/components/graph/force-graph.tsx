@@ -28,6 +28,7 @@ import {
   type ZoomBehavior,
   type ZoomTransform,
 } from "d3-zoom";
+import { useT } from "@/lib/i18n";
 import type { GraphColorFn, GraphLink, GraphNode } from "@/components/graph/types";
 
 const NODE_RADIUS = 13;
@@ -369,7 +370,8 @@ export const ForceGraph = forwardRef<ForceGraphHandle, ForceGraphProps>(
       ? !focusSet.has(id)
       : neighbors !== null && !neighbors.has(id);
 
-  const summary = `Entity-relation graph with ${data.nodes.length} nodes and ${data.links.length} edges.`;
+  const { t } = useT();
+  const summary = t("notifications.graphSummary", { nodes: data.nodes.length, edges: data.links.length });
 
   return (
     <svg

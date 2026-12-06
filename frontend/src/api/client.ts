@@ -1,6 +1,7 @@
 /** Typed fetch wrapper: base URL, JSON parsing and error handling for every endpoint module. */
 
 import { API_BASE_URL } from "@/lib/constants";
+import { translate } from "@/lib/i18n-core";
 
 /** Normalized API error carrying the HTTP status and any server message. */
 export class ApiError extends Error {
@@ -22,6 +23,16 @@ type ApiFetchOptions = Omit<RequestInit, "body"> & {
   formData?: FormData;
 };
 
+/** Send the active interface language to both Next.js endpoints and the backend. */
+export function localizedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const headers = new Headers(input instanceof Request ? input.headers : undefined);
+  new Headers(init?.headers).forEach((value, key) => headers.set(key, value));
+  if (!headers.has("Accept-Language") && typeof document !== "undefined") {
+    headers.set("Accept-Language", document.documentElement.lang || "en");
+  }
+  return fetch(input, { ...init, headers });
+}
+
 /** Request the backend and parse JSON; throws {@link ApiError} on non-2xx or network failure. */
 export async function apiFetch<T>(
   path: string,
@@ -41,10 +52,10 @@ export async function apiFetch<T>(
 
   let response: Response;
   try {
-    response = await fetch(url, { ...init, headers: finalHeaders, body });
+    response = await localizedFetch(url, { ...init, headers: finalHeaders, body });
   } catch (cause) {
     throw new ApiError(
-      "Network error — could not reach the server.",
+      translate("en", "notifications.network"),
       0,
       cause,
     );
@@ -56,7 +67,7 @@ export async function apiFetch<T>(
     const message =
       (isRecord(payload) && typeof payload.error === "string" && payload.error) ||
       (isRecord(payload) && typeof payload.message === "string" && payload.message) ||
-      `Request failed with status ${response.status}`;
+      translate("en", "notifications.requestStatus", { status: response.status });
     throw new ApiError(message, response.status, payload);
   }
 
@@ -76,7 +87,7 @@ export async function apiData<T>(
 ): Promise<T> {
   const envelope = await apiFetch<ApiEnvelope<T>>(path, options);
   if (!envelope.success || envelope.data === undefined) {
-    throw new ApiError(envelope.error || "Request failed", 0, envelope);
+    throw new ApiError(envelope.error || translate("en", "notifications.requestFailed"), 0, envelope);
   }
   return envelope.data;
 }

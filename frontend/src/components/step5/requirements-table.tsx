@@ -8,6 +8,7 @@ import { ChevronDown, ChevronRight, TriangleAlert } from "lucide-react";
 import type { RequirementReviewStatus } from "@/api/report";
 import { ReviewStatusBadge } from "@/components/step5/review-status";
 import { useT } from "@/lib/i18n";
+import { valueLabel } from "@/lib/i18n-core";
 import { cn } from "@/lib/utils";
 
 export interface RequirementRow {
@@ -123,7 +124,7 @@ export function RequirementsTable({
         <FilterSelect
           label={t("step5.table.criticality")}
           value={filters.priority}
-          options={[all, ...priorities.map((p) => ({ value: p, label: p.toUpperCase() }))]}
+          options={[all, ...priorities.map((p) => ({ value: p, label: valueLabel(p, t) }))]}
           onChange={(value) => onFiltersChange({ ...filters, priority: value })}
         />
         <span className="ml-auto rounded-md bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
@@ -174,7 +175,7 @@ export function RequirementsTable({
                   {t("step5.table.warnings", { count: row.warnings })}
                 </span>
               ) : (
-                <span className="font-mono text-[10px] text-chart-3">OK</span>
+                <span className="font-mono text-[10px] text-chart-3">{t("notifications.ok")}</span>
               );
               return (
                 <Fragment key={row.id}>
@@ -216,11 +217,11 @@ export function RequirementsTable({
                       <p className={cn("text-xs text-muted-foreground", open ? "" : "line-clamp-2")}>{row.statement}</p>
                       <div className="mt-2 flex flex-wrap items-center gap-1.5 sm:hidden">
                         <ReviewStatusBadge status={row.status} />
-                        {row.priority ? <span className="text-[10px] uppercase text-muted-foreground">{row.priority}</span> : null}
+                        {row.priority ? <span className="text-[10px] uppercase text-muted-foreground">{valueLabel(row.priority, t)}</span> : null}
                         {verificationBadge}
                       </div>
                     </td>
-                    <td className="hidden px-2 py-2.5 text-[11px] uppercase sm:table-cell">{row.priority || "—"}</td>
+                    <td className="hidden px-2 py-2.5 text-[11px] uppercase sm:table-cell">{row.priority ? valueLabel(row.priority, t) : "—"}</td>
                     <td className="hidden px-2 py-2.5 sm:table-cell">
                       <ReviewStatusBadge status={row.status} />
                     </td>

@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 
 import { useT } from "@/lib/i18n";
+import { roleLabel } from "@/lib/role-label";
 import { cn } from "@/lib/utils";
 import {
   ACTION_CONFIG,
@@ -46,7 +47,7 @@ export function TimelineUtteranceCard({
   /** Last row on the axis: stop the line at its marker instead of running on. */
   isLast?: boolean;
 }) {
-  const { t } = useT();
+  const { t, locale } = useT();
 
   const action = ACTION_CONFIG[utterance.action] ?? ACTION_CONFIG.elaborate_detail;
   const role = roleStyle(utterance.agent_role, utterance.agent_id);
@@ -54,11 +55,14 @@ export function TimelineUtteranceCard({
   const actionLabel = t(
     ACTION_LABEL_KEY[utterance.action] ?? "step3.actions.elaborateDetail",
   );
-  const initial = utterance.agent_name.trim().charAt(0).toUpperCase() || "?";
+  const displayName = utterance.agent_name
+    ? roleLabel(utterance.agent_name)
+    : t("notifications.agent", { id: utterance.agent_id });
+  const initial = displayName.trim().charAt(0).toUpperCase() || "?";
   const spokenAt = new Date(utterance.timestamp);
   const clock = Number.isNaN(spokenAt.getTime())
     ? utterance.timestamp
-    : spokenAt.toLocaleTimeString("en-GB", { hour12: false });
+    : spokenAt.toLocaleTimeString(locale, { hour12: false });
 
   return (
     <li className={cn(TIMELINE_ROW, "group relative pb-3 first:pt-1 last:pb-0")}>
@@ -107,7 +111,7 @@ export function TimelineUtteranceCard({
             </span>
             <div className="min-w-0">
               <h3 className="truncate font-heading text-[13.5px] leading-tight font-semibold text-foreground">
-                {utterance.agent_name}
+                {displayName}
               </h3>
               <p
                 className={cn(
@@ -115,7 +119,7 @@ export function TimelineUtteranceCard({
                   role.text,
                 )}
               >
-                {utterance.agent_role}
+                {roleLabel(utterance.agent_role)}
               </p>
             </div>
           </div>
@@ -168,7 +172,7 @@ export function TimelineUtteranceCard({
         {/* Footer: the event's coordinates, in tabular mono like a log line. */}
         <footer className="flex items-center justify-end px-3.5 pb-2.5 sm:px-4">
           <span className="font-mono text-[9.5px] tabular-nums tracking-[0.08em] text-muted-foreground/70">
-            R{utterance.round_num} &bull; T{utterance.turn_num}
+            {t("notifications.roundTurn", { round: utterance.round_num, turn: utterance.turn_num })}
           </span>
         </footer>
       </article>

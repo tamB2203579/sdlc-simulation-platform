@@ -14,7 +14,6 @@ import {
   Loader2,
   Pencil,
   Plus,
-  RotateCcw,
   Square,
   Trash2,
   X,
@@ -42,6 +41,8 @@ import type {
   ChatThreadSummaryResponse,
 } from "@/lib/agent/chat-types";
 import { useT } from "@/lib/i18n";
+import { localizedFetch } from "@/api/client";
+import { ChatErrorBanner } from "@/components/common/chat-error-banner";
 import { cn } from "@/lib/utils";
 
 /** Fallback starters for when the model cannot write them; normally `/api/chat/suggestions`. */
@@ -56,11 +57,11 @@ function newThreadId(): string {
 }
 
 async function fetchThreads(simulationId: string): Promise<ChatThreadSummary[]> {
-  const response = await fetch(
+  const response = await localizedFetch(
     `/api/chat/threads?simulationId=${encodeURIComponent(simulationId)}`,
     { cache: "no-store" },
   );
-  if (!response.ok) throw new Error("Could not load chat history");
+  if (!response.ok) throw new Error("notifications.chatHistoryFailed");
   const data = (await response.json()) as ChatThreadListResponse;
   return data.threads;
 }
@@ -69,11 +70,11 @@ async function fetchThread(
   threadId: string,
   simulationId: string,
 ): Promise<ChatThreadDetail> {
-  const response = await fetch(
+  const response = await localizedFetch(
     `/api/chat/threads/${encodeURIComponent(threadId)}?simulationId=${encodeURIComponent(simulationId)}`,
     { cache: "no-store" },
   );
-  if (!response.ok) throw new Error("Could not load the chat");
+  if (!response.ok) throw new Error("notifications.chatLoadFailed");
   const data = (await response.json()) as ChatThreadResponse;
   return data.thread;
 }
@@ -83,7 +84,7 @@ async function renameThread(
   simulationId: string,
   title: string,
 ): Promise<ChatThreadSummary> {
-  const response = await fetch(
+  const response = await localizedFetch(
     `/api/chat/threads/${encodeURIComponent(threadId)}?simulationId=${encodeURIComponent(simulationId)}`,
     {
       method: "PATCH",
@@ -91,7 +92,7 @@ async function renameThread(
       body: JSON.stringify({ title }),
     },
   );
-  if (!response.ok) throw new Error("Could not rename the chat");
+  if (!response.ok) throw new Error("notifications.chatRenameFailed");
   const data = (await response.json()) as ChatThreadSummaryResponse;
   return data.thread;
 }
@@ -100,11 +101,11 @@ async function deleteThread(
   threadId: string,
   simulationId: string,
 ): Promise<void> {
-  const response = await fetch(
+  const response = await localizedFetch(
     `/api/chat/threads/${encodeURIComponent(threadId)}?simulationId=${encodeURIComponent(simulationId)}`,
     { method: "DELETE" },
   );
-  if (!response.ok) throw new Error("Could not delete the chat");
+  if (!response.ok) throw new Error("notifications.chatDeleteFailed");
 }
 
 /** Starter questions written from the run overview; an empty list means "use the fallback". */
@@ -112,13 +113,13 @@ async function fetchSuggestions(
   context: SuggestionContext,
   signal: AbortSignal,
 ): Promise<string[]> {
-  const response = await fetch("/api/chat/suggestions", {
+  const response = await localizedFetch("/api/chat/suggestions", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ context }),
     signal,
   });
-  if (!response.ok) throw new Error("Could not load suggestions");
+  if (!response.ok) throw new Error("notifications.suggestionsFailed");
   const data = (await response.json()) as { suggestions?: unknown };
   if (!Array.isArray(data.suggestions)) return [];
   return data.suggestions
@@ -568,6 +569,7 @@ function ChatSession({
     () =>
       // eslint-disable-next-line react-hooks/refs -- body() reads the refs when a request is sent, not during render.
       new DefaultChatTransport({
+        fetch: localizedFetch,
         api: "/api/chat",
         body: () => {
           const selection = selectionRef.current;
@@ -594,6 +596,7 @@ function ChatSession({
     id: threadId,
     messages: initialMessages,
     transport,
+    onError: (failure) => console.error("Chat response failed", failure),
     onFinish: () => onFinished(),
   });
 
@@ -787,31 +790,21 @@ function ChatSession({
       </div>
 
       {error ? (
-        <div className="mx-4 mb-2 flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-          <span className="min-w-0 flex-1">
-            {t("agent.error.stream")}
-            {error.message ? ` — ${error.message}` : ""}
-          </span>
-          <button
-            type="button"
-            onClick={() => {
-              clearError();
-              void regenerate();
-            }}
-            className="inline-flex shrink-0 items-center gap-1 font-medium underline-offset-2 hover:underline"
-          >
-            <RotateCcw className="size-3" aria-hidden />
-            {t("agent.retry")}
-          </button>
-          <button
-            type="button"
-            onClick={clearError}
-            aria-label={t("agent.dismiss")}
-            className="shrink-0"
-          >
-            <X className="size-3.5" aria-hidden />
-          </button>
-        </div>
+        <ChatErrorBanner
+          error={error}
+          onRetry={() => {
+            clearError();
+            void regenerate();
+          }}
+          onDismiss={clearError}
+          onEdit={() => {
+            const lastQuestion = [...messages].reverse().find((item) => item.role === "user");
+            const draft = lastQuestion?.parts.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n") ?? "";
+            setInput((current) => current || draft);
+            clearError();
+            textareaRef.current?.focus();
+          }}
+        />
       ) : null}
 
       {readyCount >= minApplyAllProposals && !isBusy ? (

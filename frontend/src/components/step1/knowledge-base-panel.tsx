@@ -17,6 +17,7 @@ import {
   PhaseStepCard,
 } from "@/components/common/phase-stepper";
 import { useT } from "@/lib/i18n";
+import { SystemMessage } from "@/components/common/system-message";
 import { cn } from "@/lib/utils";
 import type {
   BuildState,
@@ -258,7 +259,7 @@ export function KnowledgeBasePanel({
               {/* Progress bar with smooth animation */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-[11px]">
-                  <span className="truncate pr-2 text-muted-foreground">{buildMessage || t("phase.build.extracting")}</span>
+                  <span className="truncate pr-2 text-muted-foreground"><SystemMessage text={buildMessage || ""} fallback={t("phase.build.extracting")} /></span>
                   <span className="shrink-0 font-mono font-semibold text-amber-500 tabular-nums">{Math.round(buildProgress)}%</span>
                 </div>
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted/60">
@@ -402,7 +403,7 @@ export function KnowledgeBasePanel({
               )}
               {buildState === "error" && buildMessage && (
                 <p className="text-[11px] text-destructive">
-                  {buildMessage}
+                  <SystemMessage text={buildMessage} fallback={t("workspace.log.buildFailed")} />
                 </p>
               )}
             </>

@@ -8,11 +8,9 @@ import {
   type AllowedExtension,
 } from "@/lib/constants";
 
-export interface FileValidationResult {
-  ok: boolean;
-  /** Human-readable reason when `ok` is false. */
-  error?: string;
-}
+export type FileValidationResult =
+  | { ok: true }
+  | { ok: false; error: string; vars: Record<string, string | number> };
 
 /** Lowercased extension without the dot, or "" if none. */
 export function getExtension(fileName: string): string {
@@ -30,13 +28,15 @@ export function validateFile(file: File): FileValidationResult {
   if (!isAllowedExtension(ext)) {
     return {
       ok: false,
-      error: `Unsupported file type ".${ext || "unknown"}". Allowed: ${ALLOWED_EXTENSIONS_LABEL}.`,
+      error: "notifications.unsupportedFile",
+      vars: { extension: ext, allowed: ALLOWED_EXTENSIONS_LABEL },
     };
   }
   if (file.size > MAX_FILE_SIZE_BYTES) {
     return {
       ok: false,
-      error: `"${file.name}" exceeds the ${MAX_FILE_SIZE_LABEL} limit.`,
+      error: "notifications.fileTooLarge",
+      vars: { name: file.name, limit: MAX_FILE_SIZE_LABEL },
     };
   }
   return { ok: true };

@@ -276,7 +276,7 @@ export function ReportPane({ className, inert }: ReportPaneProps) {
             <button
               type="button"
               onClick={() => setPickerOpen(false)}
-              aria-label="Close"
+              aria-label={t("notifications.close")}
               className="absolute right-4 top-4 z-10 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
               <X className="size-4" aria-hidden />

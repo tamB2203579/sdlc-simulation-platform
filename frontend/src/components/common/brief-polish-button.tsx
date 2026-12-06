@@ -5,6 +5,7 @@ import { Loader2Icon, SparklesIcon, Undo2Icon } from "lucide-react";
 import { toast } from "sonner";
 
 import { useT } from "@/lib/i18n";
+import { localizedFetch } from "@/api/client";
 
 /** Action button (plus an Undo toggle) that refines a rough brief via Next.js `/api/polish-brief`. */
 export function BriefPolishButton({
@@ -35,7 +36,7 @@ export function BriefPolishButton({
     setPolishing(true);
     onPolishingChange?.(true);
     try {
-      const response = await fetch("/api/polish-brief", {
+      const response = await localizedFetch("/api/polish-brief", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -45,7 +46,7 @@ export function BriefPolishButton({
       });
       const payload = (await response.json().catch(() => null)) as { polishedBrief?: string } | null;
       if (!response.ok || !payload?.polishedBrief) {
-        throw new Error("Brief polish failed");
+        throw new Error("specInput.promptAiFailed");
       }
       setPreviousBrief(value);
       onChange(payload.polishedBrief);

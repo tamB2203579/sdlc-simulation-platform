@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { postIdOf } from "@/lib/report/review";
 import { useT } from "@/lib/i18n";
+import { roleLabel } from "@/lib/role-label";
 import type { Project } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -42,8 +43,8 @@ interface ReviewSidePanelProps {
   className?: string;
 }
 
-function formatTime(value: string | null | undefined): string {
-  return value ? new Date(value).toLocaleString() : "—";
+function formatTime(value: string | null | undefined, locale: string): string {
+  return value ? new Date(value).toLocaleString(locale) : "—";
 }
 
 export function ReviewSidePanel({
@@ -267,7 +268,7 @@ function EvidenceTab({
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className={cn("size-1.5 rounded-full", role.dot)} aria-hidden />
                       <span className={cn("font-semibold", role.text)}>{u.speaker}</span>
-                      <span className="text-muted-foreground">· {u.role}</span>
+                      <span className="text-muted-foreground">· {roleLabel(u.role)}</span>
                       {action ? (
                         <span className={cn("ml-auto rounded-md border px-1.5 py-0.5 text-[10px]", action.badgeClass)}>
                           {t(ACTION_LABEL_KEY[u.action as SrsActionType])}
@@ -308,7 +309,7 @@ function CommentsTab({
   busy: boolean;
   onComment: (text: string) => Promise<boolean>;
 }) {
-  const { t } = useT();
+  const { t, locale } = useT();
   const [text, setText] = useState("");
 
   if (!review) return <p className="text-xs text-muted-foreground">{t("step5.evidence.pick")}</p>;
@@ -324,7 +325,7 @@ function CommentsTab({
             <li key={`${comment.at}-${index}`} className="rounded-lg border border-border/70 bg-background/60 p-2.5 text-xs">
               <p className="flex justify-between gap-2 font-mono text-[10px] text-muted-foreground">
                 <span>{comment.author}</span>
-                <span>{formatTime(comment.at)}</span>
+                <span>{formatTime(comment.at, locale)}</span>
               </p>
               <p className="mt-1 whitespace-pre-wrap leading-relaxed">{comment.text}</p>
             </li>
@@ -358,7 +359,7 @@ function CommentsTab({
 }
 
 function HistoryTab({ reviews }: { reviews: ReviewState | null }) {
-  const { t } = useT();
+  const { t, locale } = useT();
   const { report } = useSrsSync();
   const { refreshVersions } = report;
 
@@ -386,7 +387,7 @@ function HistoryTab({ reviews }: { reviews: ReviewState | null }) {
             <li key={m.key} className="flex justify-between gap-2">
               <span>{t(`step5.history.${m.key}`)}</span>
               <span className="font-mono text-[11px] text-muted-foreground">
-                {formatTime(m.at)} {m.at && m.detail ? `· ${m.detail}` : ""}
+                {formatTime(m.at, locale)} {m.at && m.detail ? `· ${m.detail}` : ""}
               </span>
             </li>
           ))}
@@ -402,11 +403,11 @@ function HistoryTab({ reviews }: { reviews: ReviewState | null }) {
               <span className="font-mono font-semibold">
                 v{v.version}
                 {reviews?.approved_version === v.version ? (
-                  <span className="ml-1.5 rounded bg-chart-3/15 px-1 text-[10px] text-chart-3">BASELINE</span>
+                  <span className="ml-1.5 rounded bg-chart-3/15 px-1 text-[10px] text-chart-3">{t("notifications.baseline")}</span>
                 ) : null}
               </span>
               <span className="text-muted-foreground">
-                {t(`step5.history.source.${v.source}`)} · {formatTime(v.saved_at)}
+                {t(`step5.history.source.${v.source}`)} · {formatTime(v.saved_at, locale)}
               </span>
             </li>
           ))}

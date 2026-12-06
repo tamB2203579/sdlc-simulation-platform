@@ -1,5 +1,7 @@
 /** `POST /api/chat`: streams the report agent's answer with read-only tools bound to the request context. */
 
+import { localizedErrorResponse } from "@/lib/api-error";
+
 import { convertToModelMessages, stepCountIs, streamText, type UIMessage } from "ai";
 
 import { appendAssistantTurn, renameChatThread, saveUserTurn } from "@/lib/agent/chat-store";
@@ -14,39 +16,31 @@ export const runtime = "nodejs";
 // generate_diagram waits up to 90 s for the backend job, plus the answer itself.
 export const maxDuration = 180;
 
-function errorResponse(message: string, status: number): Response {
-  return Response.json({ error: message }, { status });
-}
-
 /** Browser-facing stream error; provider errors may name the model or endpoint, so they stay in the server log. */
 function streamErrorMessage(error: unknown): string {
-  if (error instanceof AgentConfigError) return error.message;
   console.error("agent stream failed", error);
-  return "The agent stream failed; check the server logs";
+  return JSON.stringify({ code: error instanceof AgentConfigError ? "service_unavailable" : "request_failed" });
 }
 
 export async function POST(request: Request): Promise<Response> {
+  const errorResponse = (key: string, status: number) => localizedErrorResponse(request, key, status);
   const raw = await request.text();
 
   if (raw.length > AGENT_LIMITS.maxBodyChars) {
-    return errorResponse("The request is too large", 413);
+    return errorResponse("serverMessages.requestTooLarge", 413);
   }
 
   let body: unknown;
   try {
     body = JSON.parse(raw);
   } catch {
-    return errorResponse("The request body is not valid JSON", 400);
+    return errorResponse("serverMessages.invalidJson", 400);
   }
 
   const parsed = chatRequestSchema.safeParse(body);
   if (!parsed.success) {
-    const issue = parsed.error.issues[0];
-    const path = issue?.path.join(".");
-    return errorResponse(
-      `${path ? `${path}: ` : ""}${issue?.message ?? "Invalid chat request"}`,
-      400,
-    );
+    const field = parsed.error.issues[0]?.path.join(".") || "request";
+    return localizedErrorResponse(request, "serverMessages.invalidField", 400, { field });
   }
 
   const { messages, context, threadId } = parsed.data;
@@ -98,10 +92,11 @@ export async function POST(request: Request): Promise<Response> {
       },
     });
   } catch (error) {
+    console.error("Report chat could not start", error);
     if (error instanceof AgentConfigError) {
-      return errorResponse(error.message, 500);
+      return errorResponse("serverMessages.agentConfig", 503);
     }
-    const message = error instanceof Error ? error.message : "The agent could not start";
+    const message = error instanceof Error ? error.message : "serverMessages.agentStart";
     return errorResponse(message, 500);
   }
 }
