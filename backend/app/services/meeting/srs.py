@@ -135,7 +135,6 @@ SRS_PROTOCOL = MeetingProtocol(
     closing_reviewer=Phase.CLOSING_REVIEW,
 )
 
-ROUND_PHASES: Tuple[Phase, ...] = SRS_PROTOCOL.round_phases
 PHASE_ROLE_GROUP: Dict[Phase, Optional[str]] = {phase: rule.role_group for phase, rule in SRS_PROTOCOL.rules.items()}
 
 

@@ -17,14 +17,6 @@ export const PLANTUML_URL = "/plantuml";
 export const ALLOWED_EXTENSIONS = ["txt", "md", "pdf", "docx"] as const;
 export type AllowedExtension = (typeof ALLOWED_EXTENSIONS)[number];
 
-/** MIME types matching ALLOWED_EXTENSIONS, for the <input accept> attribute. */
-export const ALLOWED_MIME_TYPES: Record<AllowedExtension, string> = {
-  txt: "text/plain",
-  md: "text/markdown",
-  pdf: "application/pdf",
-  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-};
-
 const DOTTED_EXTENSIONS = ALLOWED_EXTENSIONS.map((e) => `.${e}`);
 
 /** `accept` attribute value for file inputs, e.g. ".txt,.md,.pdf,.docx". */
