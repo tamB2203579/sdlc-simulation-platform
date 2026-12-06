@@ -16,6 +16,7 @@ import { ReviewStatusBadge } from "@/components/step5/review-status";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useT } from "@/lib/i18n";
+import { valueLabel } from "@/lib/i18n-core";
 import { cn } from "@/lib/utils";
 
 type ReasonMode = Extract<RequirementReviewStatus, "needs_change" | "rejected">;
@@ -58,7 +59,7 @@ export function RequirementReviewCard({
   onAsk,
   onDecide,
 }: RequirementReviewCardProps) {
-  const { t } = useT();
+  const { t, message } = useT();
   const hasErrors = findings.some((f) => f.severity === "error");
   const frozen = busy || draft;
   const [mode, setMode] = useState<ReasonMode | null>(null);
@@ -100,7 +101,7 @@ export function RequirementReviewCard({
         </div>
         {requirement?.priority ? (
           <span className="shrink-0 rounded-md border border-border px-1.5 py-0.5 text-[10px] uppercase text-muted-foreground">
-            {requirement.priority}
+            {valueLabel(requirement.priority, t)}
           </span>
         ) : null}
         <ReviewStatusBadge status={review.status} />
@@ -121,7 +122,7 @@ export function RequirementReviewCard({
               )}
             >
               <TriangleAlert className="mt-0.5 size-3 shrink-0" aria-hidden />
-              {finding.message}
+              {message(finding.message)}
             </li>
           ))}
         </ul>

@@ -242,7 +242,7 @@ export function useSrsReport(simulationId: string): UseSrsReport {
         failures += 1;
         if (failures >= COMPILE_POLL_RETRIES) {
           setCompilingId(null);
-          setError(err instanceof Error ? err.message : "Compilation status unavailable");
+          setError(err instanceof Error ? err.message : "notifications.compileStatusFailed");
           setPhase("failed");
           return;
         }
@@ -354,7 +354,7 @@ export function useSrsReport(simulationId: string): UseSrsReport {
             ? "meeting-not-finished"
             : err instanceof Error
               ? err.message
-              : "The synthesis could not be started",
+              : "notifications.synthesisStartFailed",
         );
         return false;
       } finally {
@@ -399,7 +399,7 @@ export function useSrsReport(simulationId: string): UseSrsReport {
         return "error";
       };
       if (!reportId || !REPORT_ID_PATTERN.test(reportId)) {
-        setSaveFailure({ message: "This SRS has not been compiled on the server", at: Date.now() });
+        setSaveFailure({ message: "notifications.notCompiled", at: Date.now() });
         return "readonly";
       }
       try {
@@ -415,10 +415,10 @@ export function useSrsReport(simulationId: string): UseSrsReport {
         return "saved";
       } catch (err) {
         if (conflictVersion(err) === null) {
-          return fail(err instanceof Error ? err.message : "Save failed");
+          return fail(err instanceof Error ? err.message : "notifications.saveFailed");
         }
         const latest = await getReport(reportId).catch(() => null);
-        if (!latest) return fail("The newer version could not be loaded");
+        if (!latest) return fail("notifications.latestLoadFailed");
         setConflict({
           markdown: latest.markdown_content ?? "",
           sections: latest.sections ?? [],
@@ -494,7 +494,7 @@ export function useSrsReport(simulationId: string): UseSrsReport {
         setPhase("idle");
       })
       .catch((err) => {
-        setError(err instanceof Error ? err.message : "Load failed");
+        setError(err instanceof Error ? err.message : "notifications.loadFailed");
         setPhase("failed");
       });
   }, [enter, simulationId]);

@@ -3,6 +3,8 @@
 /** Readable summary blocks of a tool call's result; none when nothing is worth showing. */
 
 import { useT } from "@/lib/i18n";
+import { valueLabel } from "@/lib/i18n-core";
+import { roleLabel } from "@/lib/role-label";
 
 const MAX_TAGS = 8;
 const MAX_LINES = 5;
@@ -120,11 +122,11 @@ function graphBlocks(name: string, output: unknown, t: Translate): SummaryBlock[
 }
 
 /** "name · count" tags of a count map, largest first. */
-function countTags(value: unknown): string[] {
+function countTags(value: unknown, t?: Translate): string[] {
   return Object.entries(asRecord(value) ?? {})
     .filter((entry): entry is [string, number] => typeof entry[1] === "number")
     .sort((a, b) => b[1] - a[1])
-    .map(([key, count]) => `${key} · ${count}`);
+    .map(([key, count]) => `${t ? valueLabel(key, t) : key} · ${count}`);
 }
 
 function requirementBlocks(output: unknown, t: Translate): SummaryBlock[] {
@@ -135,7 +137,7 @@ function requirementBlocks(output: unknown, t: Translate): SummaryBlock[] {
       title: t("agent.tool.summary.requirements"),
       items: records(output, "items").map((row) => ({
         text: stringField(row, "statement"),
-        meta: joinMeta(stringField(row, "id"), stringField(row, "kind"), stringField(row, "status")),
+        meta: joinMeta(stringField(row, "id"), valueLabel(stringField(row, "kind"), t), valueLabel(stringField(row, "status"), t)),
       })),
     },
     {
@@ -146,8 +148,8 @@ function requirementBlocks(output: unknown, t: Translate): SummaryBlock[] {
         meta: stringField(row, "thread_id") || undefined,
       })),
     },
-    { kind: "tags", title: t("agent.tool.summary.byKind"), items: countTags(stats?.by_kind) },
-    { kind: "tags", title: t("agent.tool.summary.byStatus"), items: countTags(stats?.by_status) },
+    { kind: "tags", title: t("agent.tool.summary.byKind"), items: countTags(stats?.by_kind, t) },
+    { kind: "tags", title: t("agent.tool.summary.byStatus"), items: countTags(stats?.by_status, t) },
   ];
 }
 
@@ -176,7 +178,7 @@ function overviewBlocks(output: unknown, t: Translate): SummaryBlock[] {
       kind: "tags",
       title: t("agent.tool.summary.participants"),
       items: records(output, "participants").map((row) =>
-        stringField(row, "role") ? `${stringField(row, "name")} (${stringField(row, "role")})` : stringField(row, "name"),
+        stringField(row, "role") ? `${stringField(row, "name")} (${roleLabel(stringField(row, "role"))})` : stringField(row, "name"),
       ),
     },
     { kind: "tags", title: t("agent.tool.summary.unavailable"), items: strings(output, "unavailable") },
@@ -221,7 +223,7 @@ export function toolSummary(name: string, output: unknown, t: Translate): Summar
             text: stringField(row, "content"),
             meta: joinMeta(
               stringField(row, "speaker"),
-              stringField(row, "role"),
+              roleLabel(stringField(row, "role")),
               numberField(row, "rowid") !== null ? `R:${numberField(row, "rowid")}` : undefined,
             ),
           })),

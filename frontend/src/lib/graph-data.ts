@@ -13,7 +13,7 @@ export function mapGraphData(api: ApiGraphData): GraphData {
     const id = n.id || n.uuid || `n${idx}`;
     // A repeated id would stack two nodes on the same point in the force layout.
     if (nodeIds.has(id)) return;
-    const label = n.label || n.name || `Entity ${idx + 1}`;
+    const label = n.label || n.name || id;
     const primaryLabel = n.labels?.find((l) => l !== "Entity" && l !== "Node");
     nodeIds.add(id);
     nodeNameById.set(id, label);

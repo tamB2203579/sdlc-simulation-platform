@@ -89,7 +89,7 @@ function mapUtteranceToMeeting(
     turn_num: Math.max(1, u.rowid - 3),
     phase,
     agent_id: u.agent_id,
-    agent_name: u.speaker || `Agent ${u.agent_id}`,
+    agent_name: u.speaker || "",
     agent_role: roleName,
     action: srsAction,
     post_id: u.post_id ?? undefined,
@@ -472,14 +472,14 @@ export function Step3Workspace({
     setIsActionLoading(true);
     try {
       await stopSimulation(simId);
-      toast.warning("Stopping meeting simulation...");
+      toast.warning(t("notifications.stopping"));
       appendLog("warn", "Emergency stop triggered. Meeting is terminating.");
     } catch {
-      toast.error("Failed to stop simulation.");
+      toast.error(t("notifications.stopFailed"));
     } finally {
       setIsActionLoading(false);
     }
-  }, [appendLog, simId]);
+  }, [appendLog, simId, t]);
 
   // Running again replaces the previous transcript, so it always asks first.
   const handleRerun = useCallback(async () => {

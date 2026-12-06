@@ -1,5 +1,7 @@
 /** `POST /api/stakeholder-chat`: ask one simulated stakeholder (persona read from the backend) with read-only memory tools. */
 
+import { localizedErrorResponse } from "@/lib/api-error";
+
 import { convertToModelMessages, stepCountIs, streamText, type UIMessage } from "ai";
 import { z } from "zod";
 
@@ -26,26 +28,22 @@ const requestSchema = chatRequestSchema.extend({
     .optional(),
 });
 
-function errorResponse(message: string, status: number): Response {
-  return Response.json({ error: message }, { status });
-}
-
 export async function POST(request: Request): Promise<Response> {
+  const errorResponse = (key: string, status: number) => localizedErrorResponse(request, key, status);
   const raw = await request.text();
-  if (raw.length > AGENT_LIMITS.maxBodyChars) return errorResponse("The request is too large", 413);
+  if (raw.length > AGENT_LIMITS.maxBodyChars) return errorResponse("serverMessages.requestTooLarge", 413);
 
   let body: unknown;
   try {
     body = JSON.parse(raw);
   } catch {
-    return errorResponse("The request body is not valid JSON", 400);
+    return errorResponse("serverMessages.invalidJson", 400);
   }
 
   const parsed = requestSchema.safeParse(body);
   if (!parsed.success) {
-    const issue = parsed.error.issues[0];
-    const path = issue?.path.join(".");
-    return errorResponse(`${path ? `${path}: ` : ""}${issue?.message ?? "Invalid request"}`, 400);
+    const field = parsed.error.issues[0]?.path.join(".") || "request";
+    return localizedErrorResponse(request, "serverMessages.invalidField", 400, { field });
   }
   const { messages, context, agentId, focus } = parsed.data;
 
@@ -54,10 +52,11 @@ export async function POST(request: Request): Promise<Response> {
     const profiles = await callBackend<StakeholderPersona[]>(`/api/simulation/${context.simulationId}/profiles`);
     persona = profiles.find((p) => p.agent_id === agentId);
   } catch (error) {
+    console.error("Stakeholder could not be loaded", error);
     const status = error instanceof BackendError && error.status === 404 ? 404 : 502;
-    return errorResponse(error instanceof Error ? error.message : "Could not load the stakeholder", status);
+    return errorResponse(error instanceof Error ? error.message : "serverMessages.stakeholderLoadFailed", status);
   }
-  if (!persona) return errorResponse(`Stakeholder ${agentId} is not part of this simulation`, 404);
+  if (!persona) return localizedErrorResponse(request, "serverMessages.stakeholderMissing", 404, { id: agentId });
 
   try {
     // Answer in the language of the reviewer's latest message, not the interface language.
@@ -78,13 +77,13 @@ export async function POST(request: Request): Promise<Response> {
     });
     return result.toUIMessageStreamResponse({
       onError: (error) => {
-        if (error instanceof AgentConfigError) return error.message;
         console.error("stakeholder stream failed", error);
-        return "The stakeholder agent failed; check the server logs";
+        return JSON.stringify({ code: error instanceof AgentConfigError ? "service_unavailable" : "request_failed" });
       },
     });
   } catch (error) {
-    if (error instanceof AgentConfigError) return errorResponse(error.message, 500);
-    return errorResponse(error instanceof Error ? error.message : "The agent could not start", 500);
+    console.error("Stakeholder chat could not start", error);
+    if (error instanceof AgentConfigError) return errorResponse("serverMessages.agentConfig", 503);
+    return errorResponse(error instanceof Error ? error.message : "serverMessages.agentStart", 500);
   }
 }

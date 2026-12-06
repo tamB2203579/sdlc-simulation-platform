@@ -38,6 +38,7 @@ import { DRAWIO_EMBED_URL, PLANTUML_URL } from "@/lib/constants";
 import { decodeDrawioSvg } from "@/lib/report/drawio-export";
 import { useSrsSync } from "@/components/step4/srs-sync-context";
 import { useT } from "@/lib/i18n";
+import { SystemMessage } from "@/components/common/system-message";
 import { cn } from "@/lib/utils";
 
 const DIAGRAM_TYPES: DiagramType[] = [
@@ -265,7 +266,7 @@ export function DesignModelsPanel({ reportId, className }: DesignModelsPanelProp
         </div>
       )}
 
-      {error && <p className="px-3 py-2 text-xs text-destructive">{error}</p>}
+      {error && <div className="px-3 py-2 text-xs text-destructive"><SystemMessage text={error} fallback={t("step4.diagrams.saveFailed")} /></div>}
 
       <div className="min-h-0 flex-1 overflow-hidden p-3">
         {loading && diagrams.length === 0 ? (
@@ -481,6 +482,7 @@ function DrawioEditor({
   onError,
   t,
 }: DrawioEditorProps) {
+  const { lang } = useT();
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [ready, setReady] = useState(false);
 
@@ -536,7 +538,7 @@ function DrawioEditor({
   return (
     <div className="flex h-full flex-col gap-2">
       <div className="min-h-0 flex-1 overflow-hidden rounded-xl border border-border/80">
-        <iframe ref={frameRef} src={DRAWIO_EMBED_URL} title="Draw.io" className="size-full border-0" />
+        <iframe ref={frameRef} src={`${DRAWIO_EMBED_URL}&lang=${lang}`} title={t("notifications.drawioTitle")} className="size-full border-0" />
       </div>
       <div className="flex shrink-0 items-center justify-end">
         <button

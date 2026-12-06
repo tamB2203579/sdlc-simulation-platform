@@ -1,5 +1,7 @@
 /** `POST /api/polish-brief`: polish a rough product or simulation brief using the Next.js AI gateway. */
 
+import { localizedErrorResponse } from "@/lib/api-error";
+
 import { z } from "zod";
 
 import { MAX_BRIEF_CHARS, polishBriefText } from "@/lib/agent/brief-polisher";
@@ -10,35 +12,28 @@ export const runtime = "nodejs";
 const MAX_BODY_CHARS = 16_000;
 
 const requestSchema = z.object({
-  brief: z.string().trim().min(1, "brief is required").max(MAX_BRIEF_CHARS),
+  brief: z.string().trim().min(1, "serverMessages.briefRequired").max(MAX_BRIEF_CHARS),
   language: z.enum(["vi", "en"]).optional(),
 });
 
-function errorResponse(message: string, status: number): Response {
-  return Response.json({ error: message }, { status });
-}
-
 export async function POST(request: Request): Promise<Response> {
+  const errorResponse = (key: string, status: number) => localizedErrorResponse(request, key, status);
   const raw = await request.text();
   if (raw.length > MAX_BODY_CHARS) {
-    return errorResponse("The request is too large", 413);
+    return errorResponse("serverMessages.requestTooLarge", 413);
   }
 
   let body: unknown;
   try {
     body = JSON.parse(raw);
   } catch {
-    return errorResponse("The request body is not valid JSON", 400);
+    return errorResponse("serverMessages.invalidJson", 400);
   }
 
   const parsed = requestSchema.safeParse(body);
   if (!parsed.success) {
-    const issue = parsed.error.issues[0];
-    const path = issue?.path.join(".");
-    return errorResponse(
-      `${path ? `${path}: ` : ""}${issue?.message ?? "Invalid brief polish request"}`,
-      400,
-    );
+    const field = parsed.error.issues[0]?.path.join(".") || "request";
+    return localizedErrorResponse(request, "serverMessages.invalidField", 400, { field });
   }
 
   try {
@@ -50,6 +45,6 @@ export async function POST(request: Request): Promise<Response> {
       return errorResponse(error.message, 503);
     }
     console.error("polish-brief failed", error);
-    return errorResponse("Brief polishing is unavailable", 502);
+    return errorResponse("serverMessages.briefUnavailable", 502);
   }
 }

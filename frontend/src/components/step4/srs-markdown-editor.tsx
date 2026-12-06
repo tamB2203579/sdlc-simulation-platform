@@ -72,7 +72,7 @@ export function SrsMarkdownEditor({
   waiting,
   onSkipReveal,
 }: SrsMarkdownEditorProps) {
-  const { t } = useT();
+  const { t, errorMessage: userErrorMessage } = useT();
   const {
     report,
     clauseRequest,
@@ -158,9 +158,9 @@ export function SrsMarkdownEditor({
   // Say why a save failed instead of only flagging it.
   useEffect(() => {
     if (report.saveFailure) {
-      toast.error(t("step4.report.editor.saveError"), { description: report.saveFailure.message });
+      toast.error(t("step4.report.editor.saveError"), { description: userErrorMessage(report.saveFailure.message, t("notifications.serverError")) });
     }
-  }, [report.saveFailure, t]);
+  }, [report.saveFailure, t, userErrorMessage]);
 
   // Taking the newer version ends the conflict without a save of ours.
   const [seenConflict, setSeenConflict] = useState(report.conflict);
@@ -366,7 +366,7 @@ export function SrsMarkdownEditor({
         <div className="flex min-w-0 items-center gap-2">
           {saveLabel ? (
             <span
-              title={saveState === "error" ? report.saveFailure?.message : undefined}
+              title={saveState === "error" ? userErrorMessage(report.saveFailure?.message ?? "", t("notifications.serverError")) : undefined}
               className="inline-flex min-w-0 items-center gap-1 truncate font-mono text-[10px] uppercase tracking-wide text-muted-foreground"
             >
               {saveState === "saving" ? (

@@ -44,7 +44,7 @@ export function FileDropzone({
       if (result.ok) {
         accepted.push(file);
       } else {
-        toast.error(result.error);
+        toast.error(t(result.error, { ...result.vars, extension: result.vars.extension || t("notifications.unknown") }));
       }
     }
     if (accepted.length > 0) onFilesAccepted(accepted);

@@ -115,9 +115,8 @@ export function SpecificationInput() {
               disabled={isSubmitting}
               trailing={
                 <Badge className="shrink-0 bg-brand-secondary/15 text-xs text-brand-secondary">
-                  {t("specInput.filesAttached", {
+                  {t(files.length === 1 ? "specInput.fileAttached" : "specInput.filesAttached", {
                     count: files.length,
-                    plural: files.length > 1 ? "s" : "",
                   })}
                 </Badge>
               }

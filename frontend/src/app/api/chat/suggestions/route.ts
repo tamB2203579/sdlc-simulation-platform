@@ -1,5 +1,7 @@
 /** `POST /api/chat/suggestions`: three starter questions for an empty report chat, from the project overview. */
 
+import { localizedErrorResponse } from "@/lib/api-error";
+
 import { z } from "zod";
 
 import { agentContextSchema } from "@/lib/agent/context";
@@ -13,31 +15,24 @@ const MAX_BODY_CHARS = 4_000;
 
 const requestSchema = z.object({ context: agentContextSchema });
 
-function errorResponse(message: string, status: number): Response {
-  return Response.json({ error: message }, { status });
-}
-
 export async function POST(request: Request): Promise<Response> {
+  const errorResponse = (key: string, status: number) => localizedErrorResponse(request, key, status);
   const raw = await request.text();
   if (raw.length > MAX_BODY_CHARS) {
-    return errorResponse("The request is too large", 413);
+    return errorResponse("serverMessages.requestTooLarge", 413);
   }
 
   let body: unknown;
   try {
     body = JSON.parse(raw);
   } catch {
-    return errorResponse("The request body is not valid JSON", 400);
+    return errorResponse("serverMessages.invalidJson", 400);
   }
 
   const parsed = requestSchema.safeParse(body);
   if (!parsed.success) {
-    const issue = parsed.error.issues[0];
-    const path = issue?.path.join(".");
-    return errorResponse(
-      `${path ? `${path}: ` : ""}${issue?.message ?? "Invalid suggestion request"}`,
-      400,
-    );
+    const field = parsed.error.issues[0]?.path.join(".") || "request";
+    return localizedErrorResponse(request, "serverMessages.invalidField", 400, { field });
   }
 
   try {
@@ -49,6 +44,6 @@ export async function POST(request: Request): Promise<Response> {
       return errorResponse(error.message, 503);
     }
     console.error("chat suggestions failed", error);
-    return errorResponse("Suggestions are unavailable", 503);
+    return errorResponse("serverMessages.suggestionsUnavailable", 503);
   }
 }

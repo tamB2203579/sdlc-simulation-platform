@@ -11,53 +11,30 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import en from "@/locales/en.json";
-import vi from "@/locales/vi.json";
+import { LOCALES, localizeMessage, translate, userMessage, type Lang, type TranslationVars } from "./i18n-core";
 
-export type Lang = "en" | "vi";
+export type { Lang } from "./i18n-core";
 export const LANGS: Lang[] = ["en", "vi"];
 const DEFAULT_LANG: Lang = "en";
 const STORAGE_KEY = "agora-lang";
 
-const DICTIONARIES: Record<Lang, unknown> = { en, vi };
-
-/** Replacements for `{placeholder}` tokens in a translated string. */
-type Vars = Record<string, string | number>;
-
-/** Walk a dot-path (e.g. "phase.build.done") into a nested dictionary. */
-function resolve(dict: unknown, key: string): unknown {
-  return key
-    .split(".")
-    .reduce<unknown>(
-      (acc, part) =>
-        acc && typeof acc === "object"
-          ? (acc as Record<string, unknown>)[part]
-          : undefined,
-      dict,
-    );
-}
-
-function translate(lang: Lang, key: string, vars?: Vars): string {
-  const raw = resolve(DICTIONARIES[lang], key) ?? resolve(DICTIONARIES.en, key);
-  let str = typeof raw === "string" ? raw : key;
-  if (vars) {
-    for (const [name, value] of Object.entries(vars)) {
-      str = str.split(`{${name}}`).join(String(value));
-    }
-  }
-  return str;
-}
-
 interface I18nContextValue {
   lang: Lang;
   setLang: (lang: Lang) => void;
-  t: (key: string, vars?: Vars) => string;
+  t: (key: string, vars?: TranslationVars) => string;
+  message: (raw: string, fallback?: string) => string;
+  errorMessage: (raw: string, fallback: string) => string;
+  locale: string;
 }
 
 const I18nContext = createContext<I18nContextValue | null>(null);
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>(DEFAULT_LANG);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
 
   // Read the saved preference after mount (keeps SSR === first client render).
   useEffect(() => {
@@ -84,6 +61,9 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
       lang,
       setLang,
       t: (key, vars) => translate(lang, key, vars),
+      message: (raw, fallback) => localizeMessage(lang, raw, fallback),
+      errorMessage: (raw, fallback) => userMessage(lang, raw, fallback),
+      locale: LOCALES[lang],
     }),
     [lang, setLang],
   );

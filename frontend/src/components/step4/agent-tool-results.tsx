@@ -2,7 +2,7 @@
 
 /** Renderings for the agent's write tools: `rewrite_srs` diffs to apply or reject, `generate_diagram` reloads. */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { AlertTriangle, Check, PenLine, X } from "lucide-react";
 import { toast } from "sonner";
 

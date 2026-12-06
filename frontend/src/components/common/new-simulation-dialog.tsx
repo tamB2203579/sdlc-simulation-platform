@@ -31,7 +31,7 @@ export function NewSimulationDialog({
   continueFrom?: string;
   onClose: () => void;
 }) {
-  const { t } = useT();
+  const { t, errorMessage: userErrorMessage } = useT();
   const router = useRouter();
   const [brief, setBrief] = useState(continueFrom ? "" : (projectBrief ?? ""));
   const [files, setFiles] = useState<File[]>([]);
@@ -50,7 +50,7 @@ export function NewSimulationDialog({
       const sim = continueFrom
         ? await continueSimulation(continueFrom, brief, files)
         : await createSimulation(projectId, null, brief.trim() === (projectBrief ?? "").trim() ? undefined : brief.trim());
-      for (const skipped of sim.skipped_files ?? []) toast.warning(`${skipped.filename}: ${skipped.reason}`);
+      for (const skipped of sim.skipped_files ?? []) toast.warning(t("notifications.skippedFile", { name: skipped.filename }), { description: userErrorMessage(skipped.reason, t("notifications.serverError")) });
       router.push(`/simulation/${sim.simulation_id}`);
     } catch (error) {
       toast.error(

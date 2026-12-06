@@ -83,7 +83,7 @@ export function Step1Workspace({
   projectId: string;
 }) {
   const router = useRouter();
-  const { t } = useT();
+  const { t, errorMessage: userErrorMessage } = useT();
   const getPendingUpload = useProjectStore((s) => s.getPendingUpload);
   const clearPendingUpload = useProjectStore((s) => s.clearPendingUpload);
   const setCurrentProject = useProjectStore((s) => s.setCurrentProject);
@@ -342,7 +342,7 @@ export function Step1Workspace({
         if (skipped.length > 0) {
           // A toast, because the log restarts when the URL changes to the new project.
           toast.warning(t("workspace.toast.filesSkipped", { n: skipped.length }), {
-            description: skipped.map((file) => `${file.filename}: ${file.reason}`).join("; "),
+            description: skipped.map((file) => `${file.filename}: ${userErrorMessage(file.reason, t("notifications.serverError"))}`).join("; "),
             duration: 15_000,
           });
         }
@@ -392,6 +392,7 @@ export function Step1Workspace({
     getPendingUpload,
     initialProjectId,
     loadGraph,
+    userErrorMessage,
     pollBuildTask,
     router,
     t,

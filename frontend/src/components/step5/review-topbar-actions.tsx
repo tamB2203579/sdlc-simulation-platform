@@ -19,6 +19,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { useT } from "@/lib/i18n";
+import { valueLabel } from "@/lib/i18n-core";
 import { cn } from "@/lib/utils";
 
 const POLL_MS = 1500;
@@ -51,7 +52,7 @@ export function ReviewTopbarActions({
   onOpenFinding,
   onFixAll,
 }: ReviewTopbarActionsProps) {
-  const { t } = useT();
+  const { t, message } = useT();
   const [verifying, setVerifying] = useState(false);
   const [pending, setPending] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -206,10 +207,10 @@ export function ReviewTopbarActions({
                                 "rounded px-1 font-mono text-[9px] uppercase",
                                 finding.severity === "error" ? "bg-destructive/10 text-destructive" : "bg-muted text-muted-foreground",
                               )}>
-                                {finding.code}
+                                {valueLabel(finding.code, t)}
                               </span>
                             </span>
-                            <span className="text-xs text-foreground/80">{finding.message}</span>
+                            <span className="text-xs text-foreground/80">{message(finding.message)}</span>
                           </button>
                         </li>
                       ))}

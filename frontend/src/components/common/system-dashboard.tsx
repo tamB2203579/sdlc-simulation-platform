@@ -5,6 +5,7 @@
 import { useEffect, useRef } from "react";
 import { Trash2, Zap } from "lucide-react";
 import { useT } from "@/lib/i18n";
+import { localizeMessage } from "@/lib/i18n-core";
 import { cn } from "@/lib/utils";
 
 export interface LogLine {
@@ -96,7 +97,7 @@ export function SystemDashboard({
                 )}
                 aria-hidden
               />
-              <span className="text-slate-300">{line.message}</span>
+              <span className="text-slate-300">{localizeMessage("en", line.message)}</span>
             </div>
           ))
         )}
@@ -110,7 +111,7 @@ export function SystemDashboard({
               <span className="relative inline-flex size-2 rounded-full bg-amber-400" />
             </span>
             <span className="truncate font-medium text-amber-300">
-              {liveStatus.message}
+              {localizeMessage("en", liveStatus.message)}
             </span>
           </div>
           {typeof liveStatus.elapsedSeconds === "number" && (

@@ -32,6 +32,8 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useT } from "@/lib/i18n";
+import { roleLabel } from "@/lib/role-label";
+import { ACTION_LABEL_KEY, type SrsActionType } from "@/components/step3/types";
 import { cn } from "@/lib/utils";
 
 import {
@@ -491,11 +493,6 @@ function CustomPersonaModal({
   );
 }
 
-/** Full display name for a role; the backend uses the short "BA" code. */
-function roleLabel(role: string): string {
-  return role === "BA" ? "Business Analyst" : role;
-}
-
 /** Per-role accent classes (full class names so Tailwind JIT keeps them). */
 function roleStyle(role: string): { chip: string; strip: string; avatar: string } {
   switch (role) {
@@ -679,7 +676,7 @@ function PersonaModal({
               <DetailLabel>{t("step2.personas.focus")}</DetailLabel>
               <p className="text-xs leading-relaxed text-foreground/85">
                 {profile.focus} · {profile.role_category && profile.role_category !== profile.role
-                  ? `${profile.role_category} (${roleLabel(profile.role)})`
+                  ? `${roleLabel(profile.role_category)} (${roleLabel(profile.role)})`
                   : roleLabel(profile.role)}
               </p>
             </div>
@@ -711,7 +708,7 @@ function PersonaModal({
                     key={a}
                     className="rounded-full border border-primary/25 bg-accent/70 px-2.5 py-0.5 text-[11px] font-medium text-accent-foreground"
                   >
-                    {a}
+                    {ACTION_LABEL_KEY[a as SrsActionType] ? t(ACTION_LABEL_KEY[a as SrsActionType]) : a}
                   </span>
                 ))}
               </div>

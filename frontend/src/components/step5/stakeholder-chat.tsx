@@ -6,12 +6,15 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
-import { ArrowUp, Loader2, Pin, RotateCcw, Square, X } from "lucide-react";
+import { ArrowUp, Loader2, Pin, Square, X } from "lucide-react";
 
 import { getProfilesRealtime, type AgentProfile } from "@/api/simulation";
 import { roleStyle } from "@/components/step3/types";
 import { ChatMessage } from "@/components/step4/chat-message";
 import { useT } from "@/lib/i18n";
+import { localizedFetch } from "@/api/client";
+import { roleLabel } from "@/lib/role-label";
+import { ChatErrorBanner } from "@/components/common/chat-error-banner";
 import { cn } from "@/lib/utils";
 
 export interface AskFocus {
@@ -124,7 +127,7 @@ export function StakeholderChat({
               <PersonaAvatar profile={profile} />
               <span className="min-w-0">
                 <span className="block truncate text-xs font-semibold">{profile.name}</span>
-                <span className={cn("block truncate text-[10px] font-medium", style.text)}>{profile.role}</span>
+                <span className={cn("block truncate text-[10px] font-medium", style.text)}>{roleLabel(profile.role)}</span>
               </span>
             </button>
           );
@@ -189,6 +192,7 @@ function PersonaSession({
     () =>
       // eslint-disable-next-line react-hooks/refs -- body() reads the ref when a request is sent, not during render.
       new DefaultChatTransport({
+        fetch: localizedFetch,
         api: "/api/stakeholder-chat",
         body: () => {
           const { focus: current, ...context } = requestRef.current;
@@ -205,9 +209,11 @@ function PersonaSession({
   const { messages, sendMessage, status, stop, error, regenerate, clearError } = useChat({
     id: `stakeholder-${simulationId}-${profile.agent_id}`,
     transport,
+    onError: (failure) => console.error("Chat response failed", failure),
   });
 
   const [input, setInput] = useState("");
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [pinned, setPinned] = useState<Set<string>>(new Set());
   const scrollRef = useRef<HTMLDivElement>(null);
   const isBusy = status === "submitted" || status === "streaming";
@@ -276,23 +282,21 @@ function PersonaSession({
       </div>
 
       {error ? (
-        <div className="mx-4 mb-2 flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-          <span className="min-w-0 flex-1">
-            {t("agent.error.stream")}
-            {error.message ? ` — ${error.message}` : ""}
-          </span>
-          <button
-            type="button"
-            onClick={() => {
-              clearError();
-              void regenerate();
-            }}
-            className="inline-flex shrink-0 items-center gap-1 font-medium hover:underline"
-          >
-            <RotateCcw className="size-3" aria-hidden />
-            {t("agent.retry")}
-          </button>
-        </div>
+        <ChatErrorBanner
+          error={error}
+          onRetry={() => {
+            clearError();
+            void regenerate();
+          }}
+          onDismiss={clearError}
+          onEdit={() => {
+            const lastQuestion = [...messages].reverse().find((item) => item.role === "user");
+            const draft = lastQuestion?.parts.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n") ?? "";
+            setInput((current) => current || draft);
+            clearError();
+            textareaRef.current?.focus();
+          }}
+        />
       ) : null}
 
       <form
@@ -304,6 +308,7 @@ function PersonaSession({
       >
         <div className="flex items-end gap-2 rounded-xl border border-border bg-background p-2 transition-colors focus-within:border-primary/40 focus-within:ring-2 focus-within:ring-primary/15">
           <textarea
+            ref={textareaRef}
             value={input}
             onChange={(event) => setInput(event.target.value)}
             onKeyDown={(event) => {

@@ -250,7 +250,7 @@ function Step4WorkspaceBody({ simulationId, initialProjectId }: Step4WorkspacePr
           <Link href="/" className="flex shrink-0 items-center gap-2">
             <Image
               src="/agora-logo.png"
-              alt={`${APP_NAME} logo`}
+              alt={t("header.logoAlt", { app: APP_NAME })}
               width={32}
               height={32}
               className="size-8 rounded-md object-contain"
