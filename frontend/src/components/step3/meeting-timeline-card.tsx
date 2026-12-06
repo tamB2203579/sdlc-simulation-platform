@@ -119,21 +119,17 @@ export function MeetingTimelineCard({
   const roundGroups = orderedUtterances.reduce<
     { key: string; round: number; phase: MeetingUtterance["phase"]; items: MeetingUtterance[] }[]
   >((groups, utterance) => {
-    const closing = utterance.phase === "closing" || utterance.phase === "closing_review";
-    const key = closing ? "closing" : `${utterance.round_num}-${utterance.phase}`;
-    const group = groups.at(-1)?.key === key ? groups.at(-1) : undefined;
+    // Each speaking turn of a round gets its own section; closing turns share the last round number.
+    const key = `${utterance.round_num}-${utterance.phase}`;
+    const group = groups.find((item) => item.key === key);
     if (group) group.items.push(utterance);
     else groups.push({ key, round: utterance.round_num, phase: utterance.phase, items: [utterance] });
     return groups;
   }, []);
-  const limit = stats.round_limit || stats.total_rounds;
-  const stage = stats.stage ?? (
-    stats.raw_phase === "graph_ingestion" || stats.raw_phase === "normalizing" ? stats.raw_phase
-      : stats.raw_phase === "closing" || stats.raw_phase === "closing_review" ? "closing"
-      : stats.is_starting || stats.current_round === 0 ? "seeding"
-      : "discussion"
-  );
-  const progress = limit > 0 ? Math.min(100, (stats.completed_rounds / limit) * 100) : 0;
+  const progress =
+    stats.total_rounds > 0
+      ? Math.min(100, (stats.current_round / stats.total_rounds) * 100)
+      : 0;
 
   // Keep the newest utterance in view while at the bottom; offer a jump back after scrolling up.
   const feedRef = useRef<HTMLElement>(null);
@@ -182,8 +178,8 @@ export function MeetingTimelineCard({
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <Stat
               label={t("step3.timeline.roundStat")}
-              value={stats.completed_rounds}
-              suffix={`/${limit}`}
+              value={stats.current_round}
+              suffix={`/${stats.total_rounds}`}
             />
             {METRICS.map(({ key, value }) => (
               <Stat key={key} label={t(key)} value={value(stats, utterances)} />
@@ -193,9 +189,6 @@ export function MeetingTimelineCard({
               value={Math.round((stats.consensus_index ?? 0) * 100)}
               suffix="%"
             />
-            {stats.open_item_count !== undefined && (
-              <Stat label={t("step3.stats.openDecisions")} value={stats.open_item_count} />
-            )}
           </div>
           <div className="ml-auto flex flex-wrap items-center justify-end gap-2.5">
             {/* Interactive Control Buttons; the run status lives in the phase badge. */}
@@ -223,60 +216,27 @@ export function MeetingTimelineCard({
                 <span>{t("step3.controls.rerun")}</span>
               </Button>
             )}
-            {!stats.is_running && stats.end_reason && stats.end_reason !== "stopped" ? (
+            {!stats.is_running && stats.end_reason ? (
               <span className="rounded-md border border-primary/30 bg-primary/5 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide text-primary">
                 {t(`step3.endReason.${stats.end_reason}`)}
               </span>
             ) : null}
           </div>
         </div>
-        {(stats.is_running || stats.recommended_rounds > 0) && (
-          <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 px-4 pb-2 text-xs text-muted-foreground sm:px-5">
-            {stats.is_running && (
-              <span role="status">{t(`step3.timeline.stage.${stage}`, { n: stats.current_round })}</span>
-            )}
-            {stats.recommended_rounds > 0 && (
-              <span className="ml-auto">{t("step3.timeline.roundBudget", { recommended: stats.recommended_rounds, limit })}</span>
-            )}
-          </div>
-        )}
-        {stats.is_running && stage === "discussion" && limit > 0 && (
+        {/* Hairline progress: the only full-bleed rule in the console. */}
+        <div
+          className="h-0.5 w-full bg-border/60"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={stats.total_rounds}
+          aria-valuenow={stats.current_round}
+          aria-label={t("step3.timeline.progressLabel")}
+        >
           <div
-            className="h-0.5 w-full bg-border/60"
-            role="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={limit}
-            aria-valuenow={stats.completed_rounds}
-            aria-label={t("step3.timeline.progressLabel")}
-          >
-            <div
-              className="h-full bg-primary motion-safe:transition-[width] motion-safe:duration-500"
-              style={{ width: `${progress}%` }}
-            />
-          </div>
-        )}
-        {stats.normalization_error && (
-          <p role="alert" className="border-t border-border/60 px-4 py-2 text-xs text-destructive sm:px-5">
-            {t("step3.timeline.normalizationFailed")}
-          </p>
-        )}
-        {!!stats.open_work?.length && (
-          <details className="border-t border-border/60 px-4 py-2 text-xs sm:px-5">
-            <summary className="cursor-pointer font-medium">
-              {t("step3.timeline.openWork", { n: stats.open_work.length })}
-            </summary>
-            <ul className="mt-2 max-h-44 list-disc space-y-1 overflow-y-auto pl-4 text-muted-foreground">
-              {stats.open_work.map((item, index) => (
-                <li key={index}>
-                  {t(`step3.timeline.openWorkReason.${item.reason}`, {
-                    id: "post_id" in item ? item.post_id : "",
-                    text: "question" in item ? item.question : "topic" in item ? item.topic : "",
-                  })}
-                </li>
-              ))}
-            </ul>
-          </details>
-        )}
+            className="h-full bg-primary motion-safe:transition-[width] motion-safe:duration-500"
+            style={{ width: `${progress}%` }}
+          />
+        </div>
         {stats.metrics_history && stats.metrics_history.length > 1 ? (
           <details className="border-t border-border/60 px-4 py-2 sm:px-5">
             <summary className="cursor-pointer text-[10px] uppercase tracking-widest text-muted-foreground">
@@ -327,10 +287,10 @@ export function MeetingTimelineCard({
                   </span>
                 </div>
                 <p className="font-heading text-[14px] font-semibold text-foreground">
-                  {t("step3.timeline.startingTitle")}
+                  Đang khởi chạy phiên họp OASIS...
                 </p>
                 <p className="max-w-sm text-[13px] text-muted-foreground">
-                  {t("step3.timeline.startingHint")}
+                  Các agent (Khách hàng, BA, Chuyên gia kỹ thuật) đang tham gia thảo luận. Lời thoại theo thời gian thực sẽ hiển thị ngay khi vòng 1 bắt đầu.
                 </p>
               </>
             ) : (
@@ -349,46 +309,43 @@ export function MeetingTimelineCard({
           </div>
         ) : (
           <div className="px-4 py-4 sm:px-5">
-            {roundGroups.map(({ key, round, phase, items }, roundIndex) => {
-              const sectionId = `round-${key}-${roundIndex}`;
-              return (
-                <section
-                  key={sectionId}
-                  aria-labelledby={sectionId}
-                  className="pb-4 last:pb-0"
+            {roundGroups.map(({ key, round, phase, items }, roundIndex) => (
+              <section
+                key={`round-${key}`}
+                aria-labelledby={`round-${key}`}
+                className="pb-4 last:pb-0"
+              >
+                <h2
+                  id={`round-${key}`}
+                  className="-mx-4 flex items-center gap-2.5 bg-card/95 px-4 py-2 backdrop-blur-sm sm:-mx-5 sm:px-5"
                 >
-                  <h2
-                    id={sectionId}
-                    className="-mx-4 flex items-center gap-2.5 bg-card/95 px-4 py-2 backdrop-blur-sm sm:-mx-5 sm:px-5"
-                  >
-                    <span className="text-[9.5px] font-semibold tracking-[0.18em] text-primary uppercase">
-                      {key === "closing" ? t("step3.timeline.closingStage") : t("step3.timeline.round", { n: round })}
-                    </span>
-                    <span className="text-[9.5px] tracking-[0.14em] text-muted-foreground uppercase">
-                      {key === "closing" ? null : t(PHASE_KEY[phase])}
-                    </span>
-                    <span className="h-px flex-1 bg-border" aria-hidden />
-                  </h2>
-                  <ol className="mt-2">
-                    {items.map((utterance, index) => (
-                      <TimelineUtteranceCard
-                        key={utterance.id}
-                        utterance={utterance}
-                        isLast={
-                          !stats.is_running &&
-                          roundIndex === roundGroups.length - 1 &&
-                          index === items.length - 1
-                        }
-                      />
-                    ))}
-                    {/* The run is still going: keep the axis open at "now". */}
-                    {stats.is_running && stage === "discussion" && roundIndex === roundGroups.length - 1 && (
-                      <TimelineNowMarker round={stats.current_round} speaker={stats.current_speaker} rawPhase={stats.raw_phase} isStarting={stats.is_starting} />
-                    )}
-                  </ol>
-                </section>
-              );
-            })}
+                  <span className="text-[9.5px] font-semibold tracking-[0.18em] text-primary uppercase">
+                    {t("step3.timeline.round", { n: round })}
+                  </span>
+                  <span className="text-[9.5px] tracking-[0.14em] text-muted-foreground uppercase">
+                    {t(PHASE_KEY[phase])}
+                  </span>
+                  <span className="h-px flex-1 bg-border" aria-hidden />
+                </h2>
+                <ol className="mt-2">
+                  {items.map((utterance, index) => (
+                    <TimelineUtteranceCard
+                      key={utterance.id}
+                      utterance={utterance}
+                      isLast={
+                        !stats.is_running &&
+                        roundIndex === roundGroups.length - 1 &&
+                        index === items.length - 1
+                      }
+                    />
+                  ))}
+                  {/* The run is still going: keep the axis open at "now". */}
+                  {stats.is_running && roundIndex === roundGroups.length - 1 && (
+                    <TimelineNowMarker round={stats.current_round} speaker={stats.current_speaker} rawPhase={stats.raw_phase} isStarting={stats.is_starting} />
+                  )}
+                </ol>
+              </section>
+            ))}
           </div>
         )}
         {unseen > 0 && (

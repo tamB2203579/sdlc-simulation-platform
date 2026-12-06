@@ -346,8 +346,7 @@
    "reqs": "YÊU CẦU",
    "specs": "ĐẶC TẢ",
    "speakers": "NGƯỜI THAM GIA",
-   "consensus": "LUỒNG TÁC NHÂN ĐÃ RÀ SOÁT",
-   "openDecisions": "QUYẾT ĐỊNH CÒN MỞ"
+   "consensus": "ĐỒNG THUẬN"
   },
   "controls": {
    "rerun": "Chạy lại",
@@ -371,34 +370,13 @@
    "resetFilters": "Đặt lại bộ lọc",
    "newMessages": "{n} lượt phát biểu mới",
    "round": "Vòng {n}",
-   "closingStage": "Chốt và rà soát cuối buổi",
-   "roundStat": "Vòng đã xong",
-   "roundBudget": "Đề xuất {recommended} vòng · Tối đa {limit} vòng",
-   "stage": {
-    "seeding": "Đang chuẩn bị cuộc họp",
-    "discussion": "Đang thảo luận vòng {n}",
-    "closing": "Đang chốt và rà soát yêu cầu",
-    "graph_ingestion": "Đang đồng bộ đồ thị tri thức",
-    "normalizing": "Đang chuẩn hóa yêu cầu"
-   },
-   "openWork": "{n} việc còn mở từ cuộc họp",
-   "openWorkReason": {
-    "uncovered_topic": "Chủ đề chưa được thảo luận — {text}",
-    "no_requirements": "Chưa có yêu cầu nào được đề xuất",
-    "unanswered_question": "Yêu cầu #{id} — {text}",
-    "unresolved_specification": "Yêu cầu #{id} — Điểm chưa chốt trong đặc tả: {text}",
-    "missing_specification": "Yêu cầu #{id} chưa có đặc tả cập nhật",
-    "unconfirmed_specification": "Yêu cầu #{id} chưa được xác nhận"
-   },
-   "normalizationFailed": "Chưa chuẩn hóa được yêu cầu. Biên bản cuộc họp vẫn có thể xem.",
+   "roundStat": "Vòng",
    "roundsOf": "vòng",
    "turn": "Lượt {n}",
-   "progressLabel": "Số vòng thảo luận đã kết thúc",
+   "progressLabel": "Tiến độ cuộc họp",
    "feedLabel": "Dòng thời gian cuộc họp",
    "emptyTitle": "Chưa có phát biểu nào",
    "emptyHint": "Các phát biểu sẽ xuất hiện ở đây khi các tác nhân bắt đầu tranh luận.",
-   "startingTitle": "Đang khởi chạy phiên họp OASIS...",
-   "startingHint": "Các agent (Khách hàng, BA, Chuyên gia kỹ thuật) đang tham gia thảo luận. Lời thoại theo thời gian thực sẽ hiển thị ngay khi vòng 1 bắt đầu.",
    "now": "Hiện tại",
    "nowHint": "Đang chờ phát biểu tiếp theo ở vòng {n}",
    "nowSpeakerHint": "{speaker} đang suy luận ở vòng {n}…",
@@ -415,11 +393,11 @@
   },
   "phaseLabel": "GIAI ĐOẠN 03 / 05",
   "endReason": {
-   "converged": "Đã xử lý đủ",
-   "blocked": "Còn việc chưa thể xử lý",
-   "max_rounds": "Đã hết số vòng",
-   "budget": "Đã chạm giới hạn vòng",
+   "converged": "Hội tụ sớm",
+   "max_rounds": "Hết số round",
+   "budget": "Chạm trần round",
    "stopped": "Đã dừng",
+   "blocked": "Còn việc chưa thể xử lý",
    "llm_unavailable": "Không gọi được mô hình"
   },
   "convergence": {

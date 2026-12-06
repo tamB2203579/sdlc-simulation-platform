@@ -68,9 +68,7 @@ function toMeetingPhase(raw: string | null | undefined): MeetingPhase {
 }
 
 /** The speaking turn of one utterance, from who spoke and whether the closing had begun. */
-function utterancePhase(role: string | null | undefined, closing?: boolean, phase?: string): MeetingPhase {
-  const recorded = MEETING_PHASES.find((entry) => entry === phase);
-  if (recorded) return recorded;
+function utterancePhase(role: string | null | undefined, closing?: boolean): MeetingPhase {
   const speaker = role?.toLowerCase().replace(/[\s-]+/g, "_");
   if (closing) return speaker === "customer" ? "closing_review" : "closing";
   if (speaker === "ba" || speaker === "business_analyst") return "ba";
@@ -257,7 +255,6 @@ export function Step3Workspace({
             setStats((prev) => ({
               ...prev,
               total_rounds: prev.total_rounds || recommendedRounds,
-              recommended_rounds: prev.recommended_rounds || recommendedRounds,
               requirements_count: prev.requirements_count || seedUtterances.length,
               active_speakers_count: prev.active_speakers_count || profiles.length || 3,
             }));
@@ -282,8 +279,6 @@ export function Step3Workspace({
           if (run) {
             setStats((prev) => ({
               ...prev,
-              status: run.status,
-              stage: run.stage,
               is_running: run.status === "starting" || run.status === "running",
               current_speaker: run.speaker,
               raw_phase: run.phase,
@@ -350,23 +345,13 @@ export function Step3Workspace({
             ...prev,
             total_rounds: run.total_rounds || prev.total_rounds,
             current_round: run.current_round ?? prev.current_round,
-            completed_rounds: run.completed_rounds ?? (
-              run.metrics_history?.at(-1)?.round ?? (run.status === "completed" ? run.current_round : 0)
-            ),
-            recommended_rounds: run.recommended_rounds || prev.recommended_rounds || run.total_rounds,
-            round_limit: run.round_limit || run.total_rounds,
-            status: run.status,
-            stage: run.stage,
-            open_work: run.open_work,
-            normalization_error: run.normalization_error,
             phase: currentPhase,
             total_acts: run.utterance_count || prev.total_acts,
             requirements_count: run.requirements ?? prev.requirements_count,
             specifications_count: run.specified ?? prev.specifications_count,
-            active_speakers_count: run.agent_count || prev.active_speakers_count,
+            active_speakers_count: 3,
             is_running: isRunningOrStarting,
             consensus_index: currentConsensus,
-            open_item_count: run.open_item_count,
             current_speaker: run.speaker,
             raw_phase: run.phase,
             is_starting: run.status === "starting",
@@ -378,7 +363,7 @@ export function Step3Workspace({
           if (run.status !== lastStatusRef.current) {
             lastStatusRef.current = run.status;
             if (run.status === "completed") {
-              appendLog("success", "Meeting simulation completed. Review open decisions in the SRS workspace.");
+              appendLog("success", "All negotiation rounds completed. SRS specifications finalized.");
             } else if (run.status === "stopped") {
               appendLog("warn", "Meeting stopped.");
             } else if (run.status === "failed") {
@@ -409,7 +394,7 @@ export function Step3Workspace({
             lastConsensusRef.current = currentConsensus;
             appendLog(
               "info",
-              `Agent-reviewed threads: ${Math.round(currentConsensus * 100)}% (${run.confirmed}/${run.requirements}).`,
+              `Consensus Index updated: ${Math.round(currentConsensus * 100)}% (${run.confirmed}/${run.requirements} specs confirmed).`,
             );
           }
         }
@@ -422,7 +407,7 @@ export function Step3Workspace({
             mapUtteranceToMeeting(
               u,
               u.round ?? (lastRoundRef.current || 1),
-              utterancePhase(u.role, u.closing, u.phase),
+              utterancePhase(u.role, u.closing),
             ),
           );
 
@@ -562,10 +547,11 @@ export function Step3Workspace({
   const colorFn = useMemo(() => colorForType(entityTypes), [entityTypes]);
 
   const currentStatusBadge: PhaseStepStatus =
-    stats.status === "completed" ? "completed"
-      : stats.status === "failed" ? "failed"
-      : stats.is_running ? "in_progress"
-      : "pending";
+    stats.is_running
+      ? "in_progress"
+      : stats.total_rounds > 0 && stats.current_round >= stats.total_rounds
+        ? "completed"
+        : "in_progress";
 
   return (
     <>
@@ -625,12 +611,7 @@ export function Step3Workspace({
           <PhaseHeaderCard
             label={t("step3.phaseLabel")}
             title={t("step3.title")}
-            badge={
-              <PhaseStatusBadge
-                status={currentStatusBadge}
-                label={stats.status === "stopped" ? t("step3.endReason.stopped") : undefined}
-              />
-            }
+            badge={<PhaseStatusBadge status={currentStatusBadge} />}
           />
           <MeetingTimelineCard
             simulationId={simId}
