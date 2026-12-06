@@ -1,11 +1,8 @@
 import type { Dispatch, SetStateAction } from "react";
-import type { AgentProfile, CustomPersonaInput } from "@/api/simulation";
+import type { AgentProfile, CustomPersonaInput, RoundLimits } from "@/api/simulation";
 
 // Wall-clock seconds per meeting round, everything included; measured at about 30 s over three runs.
 export const SECONDS_PER_ROUND = 30;
-// Allowed round bounds — mirrors backend SIMULATION_MIN/MAX_ROUNDS.
-export const ALLOWED_MIN_ROUNDS = 10;
-export const ALLOWED_MAX_ROUNDS = 50;
 
 export type Phase = "creating" | "preparing" | "ready" | "failed";
 
@@ -36,6 +33,8 @@ export interface SetupPanelProps {
   saving: boolean;
   /** Effective round count (`draft.recommendedRounds` or the config estimate). */
   rounds: number;
+  /** Allowed round bounds from the backend's current environment. */
+  roundLimits: RoundLimits | null;
   /** The system's original round estimate, highlighted as "recommended". */
   recommended: number | null;
   /** Owner project, used by the button that returns to the knowledge base. */
