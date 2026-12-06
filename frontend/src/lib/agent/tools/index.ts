@@ -21,5 +21,3 @@ export function buildTools(context: AgentContext) {
     generate_diagram: generateDiagramTool(context),
   };
 }
-
-export type AgentTools = ReturnType<typeof buildTools>;

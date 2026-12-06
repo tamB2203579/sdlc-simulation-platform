@@ -21,7 +21,6 @@ import {
   type ReportRequirement,
   type ReportSection,
   type ReportStandard,
-  type ReportStatus,
   type ReportSummary,
   type ReportVersionInfo,
 } from "@/api/report";
@@ -581,12 +580,4 @@ export function useSrsReport(simulationId: string): UseSrsReport {
       writerSteps,
     ],
   );
-}
-
-/** Narrow helper used by the header pill. */
-export function statusOf(phase: SrsPhase): ReportStatus | null {
-  if (phase === "generating") return "generating";
-  if (phase === "completed") return "completed";
-  if (phase === "failed") return "failed";
-  return null;
 }

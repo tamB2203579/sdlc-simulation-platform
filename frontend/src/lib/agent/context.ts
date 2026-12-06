@@ -58,5 +58,3 @@ export const chatRequestSchema = z.object({
     .max(AGENT_LIMITS.maxMessages, "Too many messages"),
   context: agentContextSchema,
 });
-
-export type ChatRequest = z.infer<typeof chatRequestSchema>;
