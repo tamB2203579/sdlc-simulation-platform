@@ -32,7 +32,6 @@ FIXED_CATEGORIES = frozenset({
 VALID_KINDS = frozenset({"functional", "quality", "constraint", "interface", "data"})
 VALID_PRIORITIES = frozenset({"must", "should", "could", "unknown"})
 VALID_VERIFICATION_METHODS = frozenset({"test", "demonstration", "inspection", "analysis"})
-VALID_STATUSES = frozenset({"confirmed", "specified", "open"})
 
 
 @dataclass

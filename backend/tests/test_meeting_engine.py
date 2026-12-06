@@ -1799,8 +1799,8 @@ def test_round_metrics_rates_and_gains():
     assert (second["d_spec"], second["d_confirm"]) == (0.5, 0.25)
 
 
-def test_convergence_needs_k_quiet_rounds_and_the_whole_agenda():
-    from app.services.meeting.engine import converged, still_improving
+def test_progress_tracks_rate_gains_new_requirements_and_scheduled_work():
+    from app.services.meeting.engine import still_improving
 
     quiet = {"new_requirements": 0, "d_spec": 0.01, "d_confirm": -0.2, "d_agenda": 0.0, "agenda_total": 3, "agenda_covered": 3}
     busy = {**quiet, "new_requirements": 1}
@@ -1808,10 +1808,23 @@ def test_convergence_needs_k_quiet_rounds_and_the_whole_agenda():
     assert still_improving({**quiet, "d_spec": 0.05}, 0.05)
     assert not still_improving({**quiet, "d_spec": 0.0}, 0)
     assert still_improving({**quiet, "d_spec": 0.0, "work": {"reopened_specification": 1}}, 0.5)
-    assert converged([busy, quiet, quiet], 2, 0.05)
-    assert not converged([quiet], 2, 0.05)  # not enough rounds yet
-    assert not converged([busy, quiet], 2, 0.05)
-    assert not converged([quiet, {**quiet, "agenda_covered": 2}], 2, 0.05)  # agenda still open
+
+
+def test_convergence_does_not_need_quiet_rounds_when_work_is_complete():
+    from app.services.meeting.engine import converged
+
+    snapshot = {"open_work_count": 0, "new_requirements": 1, "d_spec": 0.5, "d_confirm": 0.5, "d_agenda": 0.5}
+
+    assert converged(snapshot)
+
+
+def test_quiet_rates_and_full_agenda_do_not_converge_with_pending_work():
+    from app.services.meeting.engine import converged
+
+    snapshot = {"open_work_count": 1, "new_requirements": 0, "d_spec": 0.0, "d_confirm": 0.0,
+                "d_agenda": 0.0, "agenda_total": 3, "agenda_covered": 3}
+
+    assert not converged(snapshot)
 
 
 def _adaptive_config(simulation, **round_config):
@@ -1845,6 +1858,8 @@ def test_meeting_converges_when_scheduled_work_is_done(simulation, model, monkey
     assert [row["round"] for row in state.metrics_history] == [0, 1, 2]
     assert state.metrics_history[1]["work"]["answered_questions"] == 1
     assert state.metrics_history[2]["performance"]["model_calls"] == 2
+    assert state.metrics_history[1]["open_work_count"] > 0
+    assert state.metrics_history[2]["open_work_count"] == 0
     events = _events(simulation)
     selected = [e for e in events if e["event"] == "turn_selected"]
     assert [(e["phase"], e["reason"], e["post_id"]) for e in selected] == [
@@ -1884,6 +1899,7 @@ def test_a_stalled_meeting_records_open_work_instead_of_converging(simulation, m
 
     assert state.end_reason == "blocked" and state.completed_rounds < state.recommended_rounds
     assert state.open_work == [{"reason": "missing_specification", "post_id": 1}]
+    assert state.metrics_history[-1]["open_work_count"] == len(state.open_work) == 1
     events = _events(simulation)
     assert [e["decision"] for e in events if e["event"] == "moderator"] == ["blocked"]
     assert len([e for e in events if e["event"] == "turn_selected" and e["reason"] == "write_specification"]) == 2
