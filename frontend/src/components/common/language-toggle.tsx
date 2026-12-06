@@ -6,7 +6,7 @@ import { LANGS, useT, type Lang } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 /** Language selector dropdown; the active language is checked. */
-export function LanguageToggle() {
+export function LanguageToggle({ compact = false }: { compact?: boolean }) {
   const { lang, setLang, t } = useT();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -41,13 +41,14 @@ export function LanguageToggle() {
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={t("languageToggle.switchAria")}
-        className="flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-sm text-foreground/80 transition-colors hover:bg-accent"
+        className={cn("flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-sm text-foreground/80 transition-colors hover:bg-accent", compact && "px-2 sm:px-3")}
       >
         <GlobeIcon className="size-4" aria-hidden />
-        <span className="text-xs">{t(`languageToggle.${lang}`)}</span>
+        <span className={cn("text-xs", compact && "hidden sm:inline")}>{t(`languageToggle.${lang}`)}</span>
         <ChevronDownIcon
           className={cn(
             "size-3.5 opacity-60 transition-transform",
+            compact && "hidden sm:block",
             open && "rotate-180",
           )}
           aria-hidden
