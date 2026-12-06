@@ -279,6 +279,7 @@ export function Step3Workspace({
           if (run) {
             setStats((prev) => ({
               ...prev,
+              status: run.status,
               is_running: run.status === "starting" || run.status === "running",
               current_speaker: run.speaker,
               raw_phase: run.phase,
@@ -288,22 +289,24 @@ export function Step3Workspace({
           appendLog("info", "Attached to live ongoing meeting simulation.");
         } else if (simState.status === "stopped" || simState.status === "failed") {
           // An ended run keeps its transcript; running it again is the user's decision.
+          setStats((prev) => ({ ...prev, status: simState.status === "stopped" ? "stopped" : "failed" }));
           setRerunnable(true);
           setEnded(simState.status === "stopped");
           appendLog("info", t("step3.logs.rerunAvailable"));
         } else if (simState.status === "ready") {
           appendLog("info", "Step 3 mounted: Starting OASIS multi-agent meeting simulation...");
-          setStats((prev) => ({ ...prev, is_running: true, is_starting: true }));
+          setStats((prev) => ({ ...prev, status: "starting", is_running: true, is_starting: true }));
           try {
             await startSimulation(simId);
             appendLog("success", "OASIS negotiation active.");
           } catch (startErr) {
             const startMsg = startErr instanceof Error ? startErr.message : String(startErr);
-            setStats((prev) => ({ ...prev, is_running: false, is_starting: false }));
+            setStats((prev) => ({ ...prev, status: "failed", is_running: false, is_starting: false }));
             toast.error(t("step3.toast.startFailed"));
             appendLog("warn", "Start simulation failed: " + startMsg);
           }
         } else if (simState.status === "completed") {
+          setStats((prev) => ({ ...prev, status: "completed" }));
           setEnded(true);
           appendLog("success", "Meeting deliberation completed. Ready for SRS synthesis.");
         } else if (simState.status === "preparing") {
@@ -343,6 +346,7 @@ export function Step3Workspace({
 
           setStats((prev) => ({
             ...prev,
+            status: run.status,
             total_rounds: run.total_rounds || prev.total_rounds,
             current_round: run.current_round ?? prev.current_round,
             phase: currentPhase,
@@ -496,7 +500,7 @@ export function Step3Workspace({
       setEnded(false);
       setUtterances([]);
       setGraphGap(null);
-      setStats({ ...EMPTY_MEETING_STATS, is_running: true, is_starting: true });
+      setStats({ ...EMPTY_MEETING_STATS, status: "starting", is_running: true, is_starting: true });
       setPollRun((run) => run + 1);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -547,11 +551,10 @@ export function Step3Workspace({
   const colorFn = useMemo(() => colorForType(entityTypes), [entityTypes]);
 
   const currentStatusBadge: PhaseStepStatus =
-    stats.is_running
-      ? "in_progress"
-      : stats.total_rounds > 0 && stats.current_round >= stats.total_rounds
-        ? "completed"
-        : "in_progress";
+    stats.status === "completed" ? "completed"
+      : stats.status === "failed" ? "failed"
+      : stats.status === "starting" || stats.status === "running" ? "in_progress"
+      : "pending";
 
   return (
     <>
@@ -611,7 +614,12 @@ export function Step3Workspace({
           <PhaseHeaderCard
             label={t("step3.phaseLabel")}
             title={t("step3.title")}
-            badge={<PhaseStatusBadge status={currentStatusBadge} />}
+            badge={
+              <PhaseStatusBadge
+                status={currentStatusBadge}
+                label={stats.status === "stopped" ? t("step3.endReason.stopped") : undefined}
+              />
+            }
           />
           <MeetingTimelineCard
             simulationId={simId}
