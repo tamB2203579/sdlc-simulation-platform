@@ -1,6 +1,6 @@
 /** Types and styling for the meeting timeline (Customer, BA, Domain Expert). */
 
-import type { EndReason, RoundMetrics } from "@/api/simulation";
+import type { EndReason, RoundMetrics, RunStatus } from "@/api/simulation";
 
 export type SrsActionType =
   | "propose_requirement"
@@ -38,6 +38,7 @@ export interface MeetingUtterance {
 }
 
 export interface MeetingStats {
+  status: RunStatus | null;
   total_rounds: number;
   current_round: number;
   phase: MeetingPhase;
@@ -56,6 +57,7 @@ export interface MeetingStats {
 
 /** Initial clean empty stats before meeting simulation begins or status is fetched. */
 export const EMPTY_MEETING_STATS: MeetingStats = {
+  status: null,
   total_rounds: 0,
   current_round: 0,
   phase: "customer",

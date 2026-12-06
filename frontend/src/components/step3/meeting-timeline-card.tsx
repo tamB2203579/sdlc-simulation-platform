@@ -14,7 +14,6 @@ import { Card } from "@/components/ui/card";
 import { useT } from "@/lib/i18n";
 import {
   EMPTY_MEETING_STATS,
-  type MeetingPhase,
   type MeetingStats,
   type MeetingUtterance,
 } from "./types";
@@ -37,16 +36,6 @@ function scrollerOf(el: HTMLElement | null): HTMLElement {
   }
   return (document.scrollingElement as HTMLElement | null) ?? document.documentElement;
 }
-
-const PHASE_KEY: Record<MeetingPhase, string> = {
-  customer: "step3.phase.customer",
-  ba: "step3.phase.ba",
-  domain_expert: "step3.phase.domain_expert",
-  closing: "step3.phase.closing",
-  closing_review: "step3.phase.closing_review",
-  graph_ingestion: "step3.phase.graph_ingestion",
-  normalizing: "step3.phase.normalizing",
-};
 
 const METRICS: {
   key: string;
@@ -97,7 +86,7 @@ interface MeetingTimelineCardProps {
   isActionLoading?: boolean;
 }
 
-/** Meeting transcript console: a run strip, then one time-ordered axis with sticky round dividers. */
+/** Meeting transcript console: backend-ordered turns with dividers when the round changes. */
 
 export function MeetingTimelineCard({
   initialUtterances = [],
@@ -109,21 +98,14 @@ export function MeetingTimelineCard({
   const { t } = useT();
   const stats = initialStats;
   const utterances = initialUtterances;
-  // Sort by time before grouping by round, so the axis reads in order even for unsorted input.
-  const orderedUtterances = [...utterances].sort(
-    (a, b) =>
-      a.round_num - b.round_num ||
-      a.timestamp.localeCompare(b.timestamp) ||
-      a.turn_num - b.turn_num,
-  );
-  const roundGroups = orderedUtterances.reduce<
-    { key: string; round: number; phase: MeetingUtterance["phase"]; items: MeetingUtterance[] }[]
+  // Preserve the API sequence, including repeated speakers and timestamps. Only adjacent
+  // turns of the same round share a section; later turns are never moved into earlier groups.
+  const roundGroups = utterances.reduce<
+    { key: string; round: number; items: MeetingUtterance[] }[]
   >((groups, utterance) => {
-    // Each speaking turn of a round gets its own section; closing turns share the last round number.
-    const key = `${utterance.round_num}-${utterance.phase}`;
-    const group = groups.find((item) => item.key === key);
-    if (group) group.items.push(utterance);
-    else groups.push({ key, round: utterance.round_num, phase: utterance.phase, items: [utterance] });
+    const previous = groups.at(-1);
+    if (previous?.round === utterance.round_num) previous.items.push(utterance);
+    else groups.push({ key: utterance.id, round: utterance.round_num, items: [utterance] });
     return groups;
   }, []);
   const progress =
@@ -309,7 +291,7 @@ export function MeetingTimelineCard({
           </div>
         ) : (
           <div className="px-4 py-4 sm:px-5">
-            {roundGroups.map(({ key, round, phase, items }, roundIndex) => (
+            {roundGroups.map(({ key, round, items }, roundIndex) => (
               <section
                 key={`round-${key}`}
                 aria-labelledby={`round-${key}`}
@@ -321,9 +303,6 @@ export function MeetingTimelineCard({
                 >
                   <span className="text-[9.5px] font-semibold tracking-[0.18em] text-primary uppercase">
                     {t("step3.timeline.round", { n: round })}
-                  </span>
-                  <span className="text-[9.5px] tracking-[0.14em] text-muted-foreground uppercase">
-                    {t(PHASE_KEY[phase])}
                   </span>
                   <span className="h-px flex-1 bg-border" aria-hidden />
                 </h2>
