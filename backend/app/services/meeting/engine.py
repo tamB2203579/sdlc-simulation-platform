@@ -84,15 +84,9 @@ def still_improving(snapshot: Dict[str, Any], epsilon: float) -> bool:
     )
 
 
-def converged(history: List[Dict[str, Any]], rounds: int, epsilon: float) -> bool:
-    """The scheduled work is complete, or a historical rate snapshot meets the legacy rule."""
-    if history and "open_work_count" in history[-1]:
-        return history[-1]["open_work_count"] == 0
-    recent = history[-rounds:]
-    if rounds < 1 or len(recent) < rounds:
-        return False
-    agenda_done = recent[-1]["agenda_total"] == 0 or recent[-1]["agenda_covered"] >= recent[-1]["agenda_total"]
-    return agenda_done and not any(still_improving(snapshot, epsilon) for snapshot in recent)
+def converged(snapshot: Dict[str, Any]) -> bool:
+    """The current round has no scheduled work left."""
+    return snapshot["open_work_count"] == 0
 
 
 # Safety valve: rounds without a new proposal after which the Customer must open an uncovered agenda topic.
@@ -729,7 +723,7 @@ class MeetingRun:
                 self._save(completed_rounds=round_num, metrics_history=list(history), phase=None, speaker=None)
                 improving = still_improving(snapshot, self.convergence_epsilon)
                 quiet_rounds = 0 if improving else quiet_rounds + 1
-                if self.convergence_rounds and converged(history[1:], self.convergence_rounds, self.convergence_epsilon):
+                if self.convergence_rounds and converged(snapshot):
                     end_reason = "converged"
                 elif self.convergence_rounds and quiet_rounds >= self.convergence_rounds:
                     end_reason = "blocked"

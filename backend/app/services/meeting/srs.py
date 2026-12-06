@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Tuple
 
 
 class SrsAction(str, Enum):
@@ -21,16 +21,6 @@ class SrsAction(str, Enum):
 
 SRS_ACTION_VALUES: Tuple[str, ...] = tuple(action.value for action in SrsAction)
 TURNS_PER_ROUND = 3
-
-# Actions that answer an existing requirement thread (stored as comments).
-REPLY_ACTIONS = frozenset({
-    SrsAction.CLARIFY_QUESTION,
-    SrsAction.ELABORATE_DETAIL,
-    SrsAction.ASSERT_CONSTRAINT,
-    SrsAction.CHALLENGE_ASSUMPTION,
-    SrsAction.SYNTHESIZE_SPEC,
-    SrsAction.CONFIRM_SPEC,
-})
 
 # Statements that must quote their evidence from the meeting or the knowledge graph context.
 EVIDENCE_ACTIONS = frozenset({
@@ -134,8 +124,6 @@ SRS_PROTOCOL = MeetingProtocol(
     closing_writer=Phase.CLOSING,
     closing_reviewer=Phase.CLOSING_REVIEW,
 )
-
-PHASE_ROLE_GROUP: Dict[Phase, Optional[str]] = {phase: rule.role_group for phase, rule in SRS_PROTOCOL.rules.items()}
 
 
 def allowed_actions(phase: Phase) -> List[SrsAction]:
