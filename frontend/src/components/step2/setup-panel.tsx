@@ -35,8 +35,6 @@ import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 import {
-  ALLOWED_MAX_ROUNDS,
-  ALLOWED_MIN_ROUNDS,
   SECONDS_PER_ROUND,
   type Draft,
   type DraftPost,
@@ -45,8 +43,6 @@ import {
 } from "./types";
 
 export {
-  ALLOWED_MAX_ROUNDS,
-  ALLOWED_MIN_ROUNDS,
   SECONDS_PER_ROUND,
   type Draft,
   type DraftPost,
@@ -62,6 +58,7 @@ export function SetupPanel({
   setDraft,
   saving,
   rounds,
+  roundLimits,
   recommended,
   projectId,
   onStart,
@@ -231,10 +228,11 @@ export function SetupPanel({
               </div>
               <input
                 type="range"
-                min={ALLOWED_MIN_ROUNDS}
-                max={ALLOWED_MAX_ROUNDS}
-                value={rounds || ALLOWED_MIN_ROUNDS}
-                disabled={!isReady || !draft}
+                min={roundLimits?.min}
+                max={roundLimits?.max}
+                step={1}
+                value={rounds || roundLimits?.min || 0}
+                disabled={!isReady || !draft || !roundLimits}
                 onChange={(e) =>
                   setDraft((d) =>
                     d ? { ...d, recommendedRounds: Number(e.target.value) } : d,
@@ -244,8 +242,8 @@ export function SetupPanel({
                 className="w-full cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
               />
               <div className="flex items-center justify-between font-mono text-sm text-muted-foreground">
-                <span>{ALLOWED_MIN_ROUNDS}</span>
-                <span>{ALLOWED_MAX_ROUNDS}</span>
+                <span>{roundLimits?.min ?? "–"}</span>
+                <span>{roundLimits?.max ?? "–"}</span>
               </div>
               <p className="text-xs text-muted-foreground">
                 {t("step2.estimate.suggestNote")}
@@ -281,7 +279,7 @@ export function SetupPanel({
                     </label>
                   ))}
                 </div>
-                <p className="text-xs text-muted-foreground">{t("step2.adaptive.note", { max: ALLOWED_MAX_ROUNDS })}</p>
+                <p className="text-xs text-muted-foreground">{t("step2.adaptive.note", { max: roundLimits?.max ?? "–" })}</p>
               </div>
             </div>
 
@@ -298,7 +296,7 @@ export function SetupPanel({
               </Button>
               <Button
                 type="button"
-                disabled={!isReady || saving}
+                disabled={!isReady || !draft || !roundLimits || saving}
                 onClick={onStart}
                 className="h-11 flex-1 justify-center bg-primary font-semibold text-primary-foreground"
               >

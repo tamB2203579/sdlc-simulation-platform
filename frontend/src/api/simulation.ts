@@ -127,6 +127,12 @@ export interface ProfilesRealtime {
   count: number;
 }
 
+/** Runtime bounds loaded by the backend from SIMULATION_MIN/MAX_ROUNDS. */
+export interface RoundLimits {
+  min: number;
+  max: number;
+}
+
 export interface ConfigRealtime {
   simulation_id: string;
   file_exists: boolean;
@@ -137,6 +143,7 @@ export interface ConfigRealtime {
   config_generated: boolean;
   error: string | null;
   config: SimulationConfig | null;
+  round_limits: RoundLimits;
 }
 
 export interface PrepareResponse {

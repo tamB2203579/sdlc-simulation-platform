@@ -1542,6 +1542,37 @@ def _fake_config(sim_id, progress_callback=None, llm_client=None):
     return config
 
 
+@pytest.mark.parametrize("minimum,maximum", [(5, 20), (2, 8), (12, 12)])
+def test_config_realtime_round_limits_match_save_validation(session_client, monkeypatch, minimum, maximum):
+    """The slider's advertised bounds match config validation, even before config generation."""
+    monkeypatch.setattr(Config, "SIMULATION_MIN_ROUNDS", minimum)
+    monkeypatch.setattr(Config, "SIMULATION_MAX_ROUNDS", maximum)
+    sim_id = SimulationManager.create_simulation(project_id="proj_demo").simulation_id
+
+    response = session_client.get(f"/api/simulation/{sim_id}/config/realtime")
+    assert response.status_code == 200
+    data = response.get_json()["data"]
+    assert data["config"] is None
+    assert data["round_limits"] == {"min": minimum, "max": maximum}
+
+    _fake_config(sim_id)
+    data = session_client.get(f"/api/simulation/{sim_id}/config/realtime").get_json()["data"]
+    assert data["round_limits"] == {"min": minimum, "max": maximum}
+
+    for rounds in (minimum, maximum):
+        saved = session_client.put(
+            f"/api/simulation/{sim_id}/config", json={"round_config": {"recommended_rounds": rounds}}
+        )
+        assert saved.status_code == 200
+        assert SimulationManager.get_config(sim_id)["round_config"]["recommended_rounds"] == rounds
+    for rounds in (minimum - 1, maximum + 1):
+        rejected = session_client.put(
+            f"/api/simulation/{sim_id}/config", json={"round_config": {"recommended_rounds": rounds}}
+        )
+        assert rejected.status_code == 400
+        assert f"between {minimum} and {maximum}" in rejected.get_json()["error"]
+
+
 @pytest.fixture()
 def prepare_client(tmp_path, monkeypatch):
     monkeypatch.setattr(Config, "UPLOAD_FOLDER", str(tmp_path / "uploads"))

@@ -14,6 +14,7 @@ import {
   getConfigRealtime,
   updateConfig,
   type AgentProfile,
+  type RoundLimits,
   type SimulationConfig,
   type SimulationStatus,
 } from "@/api/simulation";
@@ -60,6 +61,7 @@ export function Step2Workspace({
   const [simStatus, setSimStatus] = useState<SimulationStatus | null>(null);
   const [profiles, setProfiles] = useState<AgentProfile[]>([]);
   const [config, setConfig] = useState<SimulationConfig | null>(null);
+  const [roundLimits, setRoundLimits] = useState<RoundLimits | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const [logs, setLogs] = useState<LogLine[]>([]);
@@ -128,10 +130,13 @@ export function Step2Workspace({
 
   // Seed the editable draft from the generated config, once.
   useEffect(() => {
-    if (draftInitRef.current || !config) return;
+    if (draftInitRef.current || !config || !roundLimits) return;
     draftInitRef.current = true;
     setDraft({
-      recommendedRounds: config.round_config?.recommended_rounds ?? 10,
+      recommendedRounds: Math.min(
+        roundLimits.max,
+        Math.max(roundLimits.min, config.round_config?.recommended_rounds ?? roundLimits.min),
+      ),
       convergenceRounds: config.round_config?.convergence_rounds ?? 2,
       convergenceEpsilon: config.round_config?.convergence_epsilon ?? 0.05,
       extraRounds: config.round_config?.extra_rounds ?? 3,
@@ -143,7 +148,7 @@ export function Step2Workspace({
         poster_agent_id: p.poster_agent_id,
       })),
     });
-  }, [config]);
+  }, [config, roundLimits]);
 
   const poll = useCallback(async (id: string) => {
     for (;;) {
@@ -171,6 +176,7 @@ export function Step2Workspace({
         }
       }
       if (cr.status === "fulfilled") {
+        setRoundLimits(cr.value.round_limits);
         if (cr.value.config) setConfig(cr.value.config);
         status = cr.value.status;
         failure = cr.value.error || null;
@@ -182,7 +188,7 @@ export function Step2Workspace({
         if (failure) appendLog("warn", failure);
         return;
       }
-      if (status && statusToPhase(status) === "ready") {
+      if (status && statusToPhase(status) === "ready" && cr.status === "fulfilled" && cr.value.config) {
         setPhase("ready");
         appendLog("success", t("step2.log.ready"));
         return;
@@ -290,6 +296,7 @@ export function Step2Workspace({
           setDraft={setDraft}
           saving={saving}
           rounds={rounds}
+          roundLimits={roundLimits}
           recommended={recommended}
           projectId={projectId}
           onStart={handleStart}

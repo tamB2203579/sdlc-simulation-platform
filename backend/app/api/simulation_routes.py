@@ -466,6 +466,10 @@ def get_simulation_config_realtime(sim_id: str):
         "config_generated": state.config_generated,
         "error": state.error,
         "config": config,
+        "round_limits": {
+            "min": Config.SIMULATION_MIN_ROUNDS,
+            "max": Config.SIMULATION_MAX_ROUNDS,
+        },
         "summary": summary,
     }})
 
