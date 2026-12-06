@@ -37,11 +37,6 @@ export function numberField(value: unknown, key: string): number | null {
   return typeof field === "number" ? field : null;
 }
 
-export function arrayLength(value: unknown, key: string): number | null {
-  const field = asRecord(value)?.[key];
-  return Array.isArray(field) ? field.length : null;
-}
-
 function records(value: unknown, key: string): Row[] {
   const field = asRecord(value)?.[key];
   return Array.isArray(field) ? field.map(asRecord).filter((row): row is Row => row !== null) : [];

@@ -196,18 +196,18 @@ function Step4WorkspaceBody({ simulationId, initialProjectId }: Step4WorkspacePr
     }
     return weight;
   };
-  // The pane's final width at xl, from the row's width (100cqw) minus the two gap-5 gaps.
+  // The pane's final width at xl, from the row's width (100cqw) minus the two 12px gutters.
   const targetWidth = (pane: Step4Pane): string | null => {
     const weight = paneWeight(pane);
     if (weight === 0) return null;
-    return split ? `calc((100cqw - 2.5rem) * ${weight} / 10)` : "100cqw";
+    return split ? `calc((100cqw - 1.5rem) * ${weight} / 10)` : "100cqw";
   };
 
   // A hiding pane keeps its last width, so its content does not reflow while it fades.
   const [paneWidth, setPaneWidth] = useState<Record<Step4Pane, string>>(() => ({
-    graph: "calc((100cqw - 2.5rem) * 0.3)",
-    chat: "calc((100cqw - 2.5rem) * 0.3)",
-    report: "calc((100cqw - 2.5rem) * 0.4)",
+    graph: "calc((100cqw - 1.5rem) * 0.3)",
+    chat: "calc((100cqw - 1.5rem) * 0.3)",
+    report: "calc((100cqw - 1.5rem) * 0.4)",
   }));
   const nextPaneWidth: Record<Step4Pane, string> = {
     graph: targetWidth("graph") ?? paneWidth.graph,

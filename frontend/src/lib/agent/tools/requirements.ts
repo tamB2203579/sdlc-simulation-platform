@@ -120,7 +120,7 @@ export function requirementsTool(context: AgentContext) {
     description:
       "Read the canonical requirement set of the simulation: atomic requirements with their status " +
       "(confirmed / specified / open), kind, acceptance criteria and traceability rowids. " +
-      "Use it to answer what is already specified, what is still open, and to cite a requirement as [Q:<id>]. " +
+      "Use it to answer what is already specified and what is still open. " +
       "The meeting transcript is a different source — use lookup_meeting_transcript for what people said.",
     inputSchema: z.object({
       query: optionalText(textSchema).describe(

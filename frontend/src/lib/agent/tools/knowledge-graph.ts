@@ -188,7 +188,7 @@ export function quickSearchTool(context: AgentContext) {
             .map((entity) => [entity.uuid as string, entity.name as string]),
         );
 
-        // Entities survive first: they are shorter than edge facts and carry the [G:] anchors.
+        // Entities survive first because they are shorter than edge facts.
         return trimFieldsToBudget(
           {
             query: data.query,
@@ -247,7 +247,7 @@ export function insightForgeTool(context: AgentContext) {
             relationship_chains: data.relationship_chains,
             constraints: compactConstraints(data.constraints),
           },
-          // Chains repeat what entities and facts already say; entities carry the [G:] anchors.
+          // Chains repeat what entities and facts already say.
           ["relationship_chains", "facts", "entities"],
           AGENT_LIMITS.toolOutputChars.insight,
         );
