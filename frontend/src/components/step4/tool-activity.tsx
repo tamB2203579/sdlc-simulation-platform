@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   Check,
   ChevronRight,
+  Clock3,
   FileText,
   Globe,
   LayoutDashboard,
@@ -21,9 +22,7 @@ import {
 
 import {
   ToolSummary,
-  arrayLength,
   asRecord,
-  numberField,
   stringField,
   toolSummary,
 } from "@/components/step4/tool-summary";
@@ -31,16 +30,16 @@ import type { ToolActivityProps } from "@/components/step4/types";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
-const ICONS: Record<string, LucideIcon> = {
-  quick_search: Search,
-  insight_forge: Sparkles,
-  panorama_search: Globe,
-  lookup_meeting_transcript: MessageSquareQuote,
-  lookup_requirements: ListChecks,
-  get_simulation_overview: LayoutDashboard,
-  read_srs: FileText,
-  rewrite_srs: PenLine,
-  generate_diagram: Workflow,
+const TOOLS: Record<string, { Icon: LucideIcon; labelKey: string }> = {
+  quick_search: { Icon: Search, labelKey: "agent.tool.quickSearch" },
+  insight_forge: { Icon: Sparkles, labelKey: "agent.tool.insightForge" },
+  panorama_search: { Icon: Globe, labelKey: "agent.tool.panorama" },
+  lookup_meeting_transcript: { Icon: MessageSquareQuote, labelKey: "agent.tool.transcript" },
+  lookup_requirements: { Icon: ListChecks, labelKey: "agent.tool.requirements" },
+  get_simulation_overview: { Icon: LayoutDashboard, labelKey: "agent.tool.overview" },
+  read_srs: { Icon: FileText, labelKey: "agent.tool.srs" },
+  rewrite_srs: { Icon: PenLine, labelKey: "agent.tool.rewrite" },
+  generate_diagram: { Icon: Workflow, labelKey: "agent.tool.diagram" },
 };
 
 /** True when the tool returned `{ error }` instead of data. */
@@ -52,46 +51,19 @@ export function ToolActivity({ name, state, output }: ToolActivityProps) {
   const { t } = useT();
 
   const failed = state === "output-error" || hasErrorOutput(output);
-  const running = state === "input-streaming" || state === "input-available";
-  const Icon = ICONS[name] ?? Search;
-
-  let label: string;
-  if (failed) {
-    label = t("agent.tool.failed");
-  } else if (running) {
-    label = t("agent.tool.running");
-  } else if (name === "lookup_meeting_transcript") {
-    label = t("agent.tool.transcript", { count: numberField(output, "returned") ?? 0 });
-  } else if (name === "lookup_requirements") {
-    // Only include=items carries a count; threads, stats and project lookups would read as zero.
-    label = t("agent.tool.requirements");
-  } else if (name === "quick_search") {
-    label = t("agent.tool.quickSearch", { count: arrayLength(output, "edges") ?? 0 });
-  } else if (name === "insight_forge") {
-    label = t("agent.tool.insightForge", { count: arrayLength(output, "entities") ?? 0 });
-  } else if (name === "panorama_search") {
-    label = t("agent.tool.panorama", { count: arrayLength(output, "active_facts") ?? 0 });
-  } else if (name === "get_simulation_overview") {
-    label = t("agent.tool.overview");
-  } else if (name === "read_srs") {
-    const title = stringField(output, "title");
-    label = title ? t("agent.tool.srsSection", { title }) : t("agent.tool.srsOutline");
-  } else if (name === "rewrite_srs") {
-    label = t("agent.tool.rewrite");
-  } else if (name === "generate_diagram") {
-    label =
-      stringField(output, "status") === "completed"
-        ? t("agent.tool.diagram", { title: stringField(output, "title") })
-        : t("agent.tool.diagramPending");
-  } else {
-    label = t("agent.tool.generic", { name });
-  }
+  const running = !failed && (state === "input-streaming" || state === "input-available");
+  const pending = !failed && !running && name === "generate_diagram" && stringField(output, "status") === "processing";
+  const tool = Object.hasOwn(TOOLS, name) ? TOOLS[name] : undefined;
+  const Icon = tool?.Icon ?? Search;
+  const label = t(tool?.labelKey ?? "agent.tool.generic");
+  const statusLabel = t(failed ? "agent.tool.failed" : running ? "agent.tool.running" : pending ? "agent.tool.diagramPending" : "agent.tool.completed");
 
   const blocks = !failed && !running ? toolSummary(name, output, t) : [];
   const expandable = blocks.length > 0;
 
   const chip = (
     <span
+      title={statusLabel}
       className={cn(
         "inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 font-medium transition-colors",
         failed
@@ -105,11 +77,14 @@ export function ToolActivity({ name, state, output }: ToolActivityProps) {
         <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden />
       ) : failed ? (
         <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
+      ) : pending ? (
+        <Clock3 className="size-3.5 shrink-0" aria-hidden />
       ) : (
         <Icon className="size-3.5 shrink-0" aria-hidden />
       )}
       <span className="truncate">{label}</span>
-      {!running && !failed ? (
+      <span className="sr-only"> · {statusLabel}</span>
+      {!running && !failed && !pending ? (
         <Check className="size-3 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
       ) : null}
       {expandable ? (

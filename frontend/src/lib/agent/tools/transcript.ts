@@ -1,4 +1,4 @@
-/** Tool: verbatim meeting statements and evidence, the `[R:<rowid>]` anchors the report cites. */
+/** Tool: verbatim meeting statements and evidence, identified by transcript rowids. */
 
 import { tool } from "ai";
 import { z } from "zod";
