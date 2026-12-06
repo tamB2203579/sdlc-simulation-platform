@@ -49,8 +49,9 @@ function fitTransform(nodes: GraphNode[], width: number, height: number, maxZoom
   }
   if (!Number.isFinite(minX)) return null;
 
-  const graphW = Math.max(maxX - minX, 1);
-  const graphH = Math.max(maxY - minY, 1);
+  // Node glyphs scale with the graph too; fitting only their centers can clip edge nodes on mobile.
+  const graphW = Math.max(maxX - minX, 1) + (NODE_RADIUS + 5) * 2;
+  const graphH = Math.max(maxY - minY, 1) + (NODE_RADIUS + 5) * 2;
   // Fit may zoom out past the pinch limit so a narrow pane shows the whole graph; the margin scales with the viewport.
   const pad = Math.min(NODE_RADIUS + 60, NODE_RADIUS + Math.min(width, height) * 0.05);
   const k = Math.max(0.05, Math.min(maxZoom, (width - pad * 2) / graphW, (height - pad * 2) / graphH));

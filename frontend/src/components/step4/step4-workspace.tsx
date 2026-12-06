@@ -231,7 +231,7 @@ function Step4WorkspaceBody({ simulationId, initialProjectId }: Step4WorkspacePr
       className: cn(
         // basis-0 splits purely by flex-grow; contain keeps one pane's relayout from spilling over.
         "min-w-0 basis-0 overflow-hidden [contain:layout_paint]",
-        "transition-[flex-grow,opacity] duration-300 ease-in-out motion-reduce:transition-none",
+        "transition-opacity duration-150 motion-reduce:transition-none",
         shownBeneathXl ? "flex grow" : "hidden",
         "xl:flex",
         GROW[weight],
@@ -245,8 +245,8 @@ function Step4WorkspaceBody({ simulationId, initialProjectId }: Step4WorkspacePr
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background">
-      <header className="relative z-40 flex h-16 shrink-0 items-center gap-4 border-b border-border/70 bg-card/85 px-6 backdrop-blur">
-        <div className="flex min-w-0 flex-1 items-center gap-3">
+      <header className="relative z-40 flex h-16 shrink-0 items-center gap-2 border-b border-border/70 bg-card/85 px-3 backdrop-blur sm:gap-4 sm:px-6">
+        <div className="flex min-w-0 shrink-0 items-center gap-3 sm:flex-1">
           <Link href="/" className="flex shrink-0 items-center gap-2">
             <Image
               src="/agora-logo.png"
@@ -292,7 +292,7 @@ function Step4WorkspaceBody({ simulationId, initialProjectId }: Step4WorkspacePr
                 }
                 title={label}
                 className={cn(
-                  "inline-flex size-9 cursor-pointer items-center justify-center rounded-lg transition-all duration-200 active:scale-95",
+                  "inline-flex size-8 cursor-pointer items-center justify-center rounded-lg transition-all duration-200 active:scale-95 sm:size-9",
                   active
                     ? "bg-card text-foreground shadow-sm ring-1 ring-foreground/10"
                     : "text-muted-foreground hover:bg-card/50 hover:text-foreground",
@@ -304,12 +304,12 @@ function Step4WorkspaceBody({ simulationId, initialProjectId }: Step4WorkspacePr
           })}
         </div>
 
-        <div className="flex min-w-0 flex-1 items-center justify-end gap-3">
-          <Badge render={<Link href={`/simulation/${simulationId}/review`} />} className="h-6 px-2.5">
+        <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 sm:gap-3">
+          <Badge aria-label={t("step4.toReview")} render={<Link href={`/simulation/${simulationId}/review`} />} className="h-6 px-2.5">
             <span className="hidden lg:inline">{t("step4.toReview")}</span>
             <ArrowRight aria-hidden />
           </Badge>
-          <LanguageToggle />
+          <LanguageToggle compact />
         </div>
       </header>
 

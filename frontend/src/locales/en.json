@@ -414,8 +414,8 @@
   }
  },
  "step4": {
-  "phaseLabel": "PHASE 04 OF 05",
-  "title": "Report & Artifacts Synthesis",
+  "phaseLabel": "Phase 4 of 5",
+  "title": "Report & specification",
   "viewAria": "Workspace view",
   "panes": {
    "split": "All panes",
