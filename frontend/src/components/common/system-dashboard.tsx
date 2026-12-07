@@ -1,9 +1,8 @@
 "use client";
 
-/** Console panel of build/system events; auto-scrolls to the newest line and can be cleared. */
+/** Console panel of build/system events; auto-scrolls to the newest line. */
 
 import { useEffect, useRef } from "react";
-import { Trash2, Zap } from "lucide-react";
 import { useT } from "@/lib/i18n";
 import { localizeMessage } from "@/lib/i18n-core";
 import { cn } from "@/lib/utils";
@@ -28,7 +27,6 @@ export interface LiveStatus {
 
 interface SystemDashboardProps {
   logs: LogLine[];
-  onClear: () => void;
   title?: string;
   className?: string;
   liveStatus?: LiveStatus;
@@ -36,7 +34,6 @@ interface SystemDashboardProps {
 
 export function SystemDashboard({
   logs,
-  onClear,
   title,
   className,
   liveStatus,
@@ -61,19 +58,10 @@ export function SystemDashboard({
     >
       <header className="flex items-center justify-between border-b border-white/10 px-4 py-2.5">
         <div className="flex items-center gap-2">
-          <Zap className="size-4 text-sky-400" aria-hidden />
           <span className="font-mono text-xs font-semibold tracking-widest text-slate-300">
             {title ?? t("systemDashboard.title")}
           </span>
         </div>
-        <button
-          type="button"
-          onClick={onClear}
-          aria-label={t("systemDashboard.clearAria")}
-          className="inline-flex size-7 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-white/10 hover:text-slate-200"
-        >
-          <Trash2 className="size-3.5" aria-hidden />
-        </button>
       </header>
 
       <div

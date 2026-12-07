@@ -18,7 +18,7 @@ export type AgentLang = z.infer<typeof agentLangSchema>;
 export const agentSelectionSchema = z.object({
   text: z.string().min(1).max(8000),
   reqIds: z.array(z.string().max(64)).max(20).default([]),
-  intent: z.enum(["ask", "rewrite", "verify", "fix"]),
+  intent: z.enum(["ask", "proofread", "rewrite", "verify", "fix"]),
   instruction: z.string().max(2000).optional(),
 });
 

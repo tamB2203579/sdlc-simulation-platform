@@ -2,7 +2,7 @@
 
 /** Environment-setup panel (personas, meeting setup, rounds & launch); state lives in `Step2Workspace`. */
 
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
@@ -69,6 +69,7 @@ export function SetupPanel({
 }: SetupPanelProps) {
   const { t } = useT();
   const router = useRouter();
+  const adaptiveId = useId();
   const [selected, setSelected] = useState<AgentProfile | null>(null);
   const [adding, setAdding] = useState(false);
 
@@ -255,7 +256,7 @@ export function SetupPanel({
                 <p className="text-[11px] uppercase tracking-widest text-muted-foreground">
                   {t("step2.adaptive.title")}
                 </p>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <div className="grid gap-3 sm:grid-cols-3">
                   {(
                     [
                       { key: "k", field: "convergenceRounds", min: 1, max: 5, step: 1, scale: 1 },
@@ -263,9 +264,13 @@ export function SetupPanel({
                       { key: "extra", field: "extraRounds", min: 0, max: 10, step: 1, scale: 1 },
                     ] as const
                   ).map(({ key, field, min, max, step, scale }) => (
-                    <label key={key} className="space-y-1">
-                      <span className="block text-[11px] text-muted-foreground">{t(`step2.adaptive.${key}`)}</span>
+                    <div key={key} className="space-y-1">
+                      <label htmlFor={`${adaptiveId}-${key}`} className="block text-[11px] text-muted-foreground">
+                        {t(`step2.adaptive.${key}`)}
+                      </label>
                       <input
+                        id={`${adaptiveId}-${key}`}
+                        aria-describedby={`${adaptiveId}-${key}-hint`}
                         type="number"
                         min={min}
                         max={max}
@@ -278,7 +283,10 @@ export function SetupPanel({
                         }}
                         className="h-8 w-full rounded-md border border-border bg-background px-2 text-sm disabled:opacity-50"
                       />
-                    </label>
+                      <p id={`${adaptiveId}-${key}-hint`} className="text-[11px] leading-relaxed text-muted-foreground">
+                        {t(`step2.adaptive.${key}Hint`)}
+                      </p>
+                    </div>
                   ))}
                 </div>
                 <p className="text-xs text-muted-foreground">{t("step2.adaptive.note", { max: roundLimits?.max ?? "–" })}</p>

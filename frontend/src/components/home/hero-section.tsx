@@ -10,11 +10,6 @@ export function HeroSection() {
   return (
     <div className="grid items-center gap-10 lg:grid-cols-[1.1fr_0.9fr]">
       <div className="space-y-6">
-        <span className="animate-fade-up inline-flex items-center gap-2 rounded-full border border-border bg-card/70 px-3 py-1 text-xs text-muted-foreground backdrop-blur">
-          <SparklesIcon className="size-3.5 text-brand-secondary" />
-          {t("hero.badge")}
-        </span>
-
         <div className="w-fit max-w-full space-y-6">
           <h1 className="animate-fade-up delay-100 font-heading text-4xl font-extrabold leading-[1.18] tracking-tight sm:text-5xl">
             <span className="block sm:whitespace-nowrap">

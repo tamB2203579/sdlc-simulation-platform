@@ -76,11 +76,6 @@ export function AgentDock({
             </button>
           ))}
         </div>
-        {mode === "ask" ? (
-          <p className="hidden min-w-0 flex-1 truncate text-[11px] text-muted-foreground md:block">
-            {t("step5.dock.askHint")}
-          </p>
-        ) : null}
         <button
           type="button"
           onClick={onClose}

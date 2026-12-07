@@ -3,7 +3,7 @@
 /** Review side panel for the selected requirement: evidence, comments and history. */
 
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { CheckCircle2, CircleAlert, History, Loader2, MessageSquare, PanelRight, Pin, Quote } from "lucide-react";
+import { CheckCircle2, CircleAlert, Loader2, PanelRight, Pin } from "lucide-react";
 
 import type { ReportRequirement, RequirementReview, ReviewState } from "@/api/report";
 import { lookupTranscript, type TranscriptUtterance } from "@/api/simulation";
@@ -21,10 +21,10 @@ import { cn } from "@/lib/utils";
 
 type Tab = "evidence" | "comments" | "history";
 
-const TABS: { id: Tab; Icon: typeof Quote }[] = [
-  { id: "evidence", Icon: Quote },
-  { id: "comments", Icon: MessageSquare },
-  { id: "history", Icon: History },
+const TABS: { id: Tab }[] = [
+  { id: "evidence" },
+  { id: "comments" },
+  { id: "history" },
 ];
 
 interface ReviewSidePanelProps {
@@ -108,7 +108,7 @@ export function ReviewSidePanel({
         {requirement?.title ? <p className="basis-full truncate text-xs text-muted-foreground" title={requirement.title}>{requirement.title}</p> : null}
       </header>
       <div role="tablist" aria-label={t("step5.panel.aria")} onKeyDown={handleTabKeyDown} className="flex shrink-0 gap-1 border-b border-border/70 px-3">
-        {TABS.map(({ id: tabId, Icon }) => (
+        {TABS.map(({ id: tabId }) => (
           <button
             key={tabId}
             id={`${id}-${tabId}-tab`}
@@ -123,7 +123,6 @@ export function ReviewSidePanel({
               tab === tabId ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:bg-muted/50",
             )}
           >
-            <Icon className="size-3.5 shrink-0 max-[360px]:hidden" aria-hidden />
             {t(`step5.panel.${tabId}`)}
           </button>
         ))}

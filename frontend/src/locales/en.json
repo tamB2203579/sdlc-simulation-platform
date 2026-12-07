@@ -9,7 +9,6 @@
   "logoAlt": "{app} logo"
  },
  "hero": {
-  "badge": "Multi-agent requirements engineering",
   "titleLine1": "From Simple Ideas to",
   "titleLine2": "Software Reality",
   "subtitle": "Autonomous Multi-Agent SRS Engine",
@@ -47,7 +46,6 @@
  },
  "specInput": {
   "title": "Specification Input",
-  "readyBadge": "Ready for Stream",
   "promptAi": "Prompt AI",
   "promptAiLoading": "Polishing…",
   "promptAiUndo": "Undo",
@@ -301,11 +299,14 @@
   "eyebrow": "Environment Setup",
   "graphHint": "Prior Knowledge Graph is loading...",
   "adaptive": {
-   "title": "Adaptive stop",
-   "k": "Rounds without progress (k)",
-   "epsilon": "Minimum coverage gain ε (%)",
+   "title": "Auto-stop",
+   "k": "Wait limit (rounds)",
+   "kHint": "Stop after consecutive rounds without progress.",
+   "epsilon": "Minimum progress (%)",
+   "epsilonHint": "Required increase in completion per round.",
    "extra": "Extra rounds",
-   "note": "The meeting stops when the work is done or after k rounds without progress. Work completed and coverage gains at or above ε count as progress. If work remains and the stop threshold has not been reached, the meeting can use extra rounds, up to the {max}-round limit."
+   "extraHint": "Use only while progress continues.",
+   "note": "Stops when work is done. Maximum: {max} rounds."
   }
  },
  "step3": {
@@ -575,12 +576,14 @@
    "selection": {
     "aria": "Actions for the selected text",
     "ask": "Explain",
-    "rewrite": "Proofread",
+    "proofread": "Proofread",
+    "rewrite": "Rewrite",
     "verify": "Verify",
     "prompt": {
-     "ask": "Explain this passage and say what it is based on.",
+     "ask": "Explain this selected passage in plain language. Clarify technical terms and what it means without changing the text.",
+     "proofread": "Proofread this passage in the context of the SRS: check spelling, grammar, punctuation, formatting, clarity and consistency. Preserve its meaning and flag unresolved ambiguities separately.",
      "rewrite": "Rewrite this passage so it is clearer and testable, without adding facts the sources do not support.",
-     "verify": "Verify this passage against the meeting record and the knowledge graph."
+     "verify": "Cross-check this selected passage against both the meeting transcript and the knowledge graph. Identify what is supported, what contradicts the sources, and what details or evidence are missing. Cite the sources and state any verification limits; do not edit the text."
     },
     "inputPlaceholder": "Edit with AI...",
     "submit": "Submit"
@@ -920,7 +923,7 @@
   "deleteFailed": "Could not delete the project.",
   "retry": "Retry",
   "newSimulation": "New simulation from the project graph",
-  "newSimShort": "New sim",
+  "newSimShort": "New simulation",
   "continueSimulation": "Continue this simulation",
   "followUpShort": "Follow-up"
  },

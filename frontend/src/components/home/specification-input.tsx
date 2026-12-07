@@ -4,7 +4,6 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   FileTextIcon,
-  ZapIcon,
   ArrowRightIcon,
   Loader2Icon,
 } from "lucide-react";
@@ -64,20 +63,13 @@ export function SpecificationInput() {
 
   return (
     <Card className="flex flex-col gap-0 p-6">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <FileTextIcon className="size-4 text-brand-secondary" />
           <h2 className="font-heading text-base font-bold text-foreground">
             {t("specInput.title")}
           </h2>
         </div>
-        <Badge className="gap-1.5 bg-brand-secondary/15 font-mono text-brand-secondary">
-          <span className="size-1.5 animate-pulse rounded-full bg-brand-secondary" />
-          <span className="text-xs">{t("specInput.readyBadge")}</span>
-        </Badge>
-      </div>
-
-      <div className="mt-3 flex justify-end">
         <BriefPolishButton
           value={description}
           onChange={setDescription}
@@ -92,7 +84,7 @@ export function SpecificationInput() {
         value={description}
         onChange={(e) => setDescription(e.target.value)}
         placeholder={t("specInput.placeholder")}
-        className="mt-2 h-28 min-h-24 flex-none resize-y bg-muted/40 text-sm"
+        className="mt-5 h-28 min-h-24 flex-none resize-y bg-muted/40 text-sm placeholder:font-mono"
         disabled={isSubmitting || isPolishing}
       />
 
@@ -141,10 +133,8 @@ export function SpecificationInput() {
         className="mt-5 h-11 w-full flex-none justify-between bg-primary text-sm text-white shadow-md shadow-brand-primary/20 transition-all hover:shadow-lg hover:brightness-105 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none"
       >
         <span className="flex items-center gap-2">
-          {isSubmitting ? (
+          {isSubmitting && (
             <Loader2Icon className="size-4 animate-spin" />
-          ) : (
-            <ZapIcon className="size-4" />
           )}
           {isSubmitting ? t("specInput.starting") : t("specInput.start")}
         </span>

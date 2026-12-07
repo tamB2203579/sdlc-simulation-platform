@@ -33,7 +33,6 @@ interface WorkspaceLayoutProps {
   rightPanel: ReactNode;
   topbarActions?: ReactNode;
   logs: LogLine[];
-  onClearLogs: () => void;
   initialView?: WorkspaceView;
   liveStatus?: LiveStatus;
 }
@@ -50,7 +49,6 @@ export function WorkspaceLayout({
   rightPanel,
   topbarActions,
   logs,
-  onClearLogs,
   initialView = "split",
   liveStatus,
 }: WorkspaceLayoutProps) {
@@ -114,7 +112,6 @@ export function WorkspaceLayout({
               </div>
               <SystemDashboard
                 logs={logs}
-                onClear={onClearLogs}
                 liveStatus={liveStatus}
                 className="lg:shrink-0"
               />

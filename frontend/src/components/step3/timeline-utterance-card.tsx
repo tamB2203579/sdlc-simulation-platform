@@ -155,12 +155,6 @@ export function TimelineUtteranceCard({
                   <QuoteIcon className="size-3 text-brand-secondary" aria-hidden />
                   {t("step3.timeline.citedEvidence")}
                 </span>
-                {utterance.evidence_verified && (
-                  <span className="inline-flex items-center gap-1 text-[9.5px] font-medium text-emerald-700 dark:text-emerald-400">
-                    <ShieldCheckIcon className="size-3" aria-hidden />
-                    {t("step3.timeline.verifiedInGraph")}
-                  </span>
-                )}
               </figcaption>
               <blockquote className="mt-1 text-[12.5px] leading-relaxed text-muted-foreground italic">
                 &ldquo;{utterance.evidence}&rdquo;
