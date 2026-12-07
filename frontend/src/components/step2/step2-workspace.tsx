@@ -286,7 +286,6 @@ export function Step2Workspace({
       graphEmptyHint={t("step2.graphHint")}
       graphLoading={graphData === null}
       logs={logs}
-      onClearLogs={() => setLogs([])}
       rightPanel={
         <SetupPanel
           phase={phase}

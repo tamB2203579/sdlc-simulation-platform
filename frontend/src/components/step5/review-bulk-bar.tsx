@@ -3,7 +3,7 @@
 /** Bulk approve or reject the checked requirements; rejecting asks for one shared reason. */
 
 import { useState } from "react";
-import { Check, Loader2, X } from "lucide-react";
+import { Loader2 } from "lucide-react";
 
 import type { RequirementReviewStatus } from "@/api/report";
 import { Button } from "@/components/ui/button";
@@ -55,7 +55,7 @@ export function ReviewBulkBar({ chapterIds, selected, busy, onSelectionChange, o
         </span>
         <div className="ml-auto flex flex-wrap gap-2">
           <Button size="sm" disabled={busy || count === 0} onClick={() => void onDecide("approved")}>
-            {busy ? <Loader2 className="animate-spin" aria-hidden /> : <Check aria-hidden />}
+            {busy && <Loader2 className="animate-spin" aria-hidden />}
             {t("step5.bulk.approve", { count })}
           </Button>
           <Button
@@ -65,7 +65,6 @@ export function ReviewBulkBar({ chapterIds, selected, busy, onSelectionChange, o
             aria-pressed={rejecting}
             onClick={() => setRejecting((open) => !open)}
           >
-            <X aria-hidden />
             {t("step5.bulk.reject", { count })}
           </Button>
         </div>

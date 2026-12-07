@@ -3,7 +3,7 @@
 /** One requirement under review; requesting a change or rejecting needs a reason, stored as a comment. */
 
 import { useState } from "react";
-import { Check, Loader2, PanelRight, PencilLine, Sparkles, TriangleAlert, Users, X } from "lucide-react";
+import { Loader2, PanelRight, Sparkles, TriangleAlert, Users } from "lucide-react";
 
 import type {
   ReportRequirement,
@@ -146,7 +146,7 @@ export function RequirementReviewCard({
                 void onDecide("approved");
               }}
             >
-              {busy ? <Loader2 className="animate-spin" aria-hidden /> : <Check aria-hidden />}
+              {busy && <Loader2 className="animate-spin" aria-hidden />}
               {t("step5.card.approve")}
             </Button>
             <Button
@@ -159,7 +159,6 @@ export function RequirementReviewCard({
                 setMode(mode === "needs_change" ? null : "needs_change");
               }}
             >
-              <PencilLine aria-hidden />
               {t("step5.card.requestChange")}
             </Button>
             <Button
@@ -172,7 +171,6 @@ export function RequirementReviewCard({
                 setMode(mode === "rejected" ? null : "rejected");
               }}
             >
-              <X aria-hidden />
               {t("step5.card.reject")}
             </Button>
             </>

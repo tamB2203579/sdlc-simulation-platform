@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRightIcon, FastForwardIcon, HistoryIcon, Loader2Icon, PlusIcon, RotateCwIcon, Trash2Icon } from "lucide-react";
+import { HistoryIcon, Loader2Icon, RotateCwIcon, Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
 
 import { ApiError } from "@/api/client";
@@ -134,33 +134,31 @@ export function ProjectHistory() {
                       <div className="flex items-center justify-end gap-1">
                         <Button
                           size="sm"
-                          variant={resume?.done ? "outline" : "default"}
+                          variant="secondary"
+                          className="bg-accent px-2 text-xs text-accent-foreground hover:bg-primary/15"
                           onClick={() => router.push(openHref)}
                         >
                           {resume?.done ? t("history.open") : t("history.continue")}
-                          <ArrowRightIcon />
                         </Button>
                         {resume?.continuable && resume.simulation_id && (
                           <Button
                             size="sm"
-                            variant="outline"
-                            className="px-2 text-xs text-muted-foreground hover:text-foreground"
+                            variant="secondary"
+                            className="bg-accent px-2 text-xs text-accent-foreground hover:bg-primary/15"
                             title={t("history.continueSimulation")}
                             onClick={() => setStarting({ project, continueFrom: resume.simulation_id ?? undefined })}
                           >
-                            <FastForwardIcon />
                             {t("history.followUpShort")}
                           </Button>
                         )}
                         {project.status === "graph_completed" && (
                           <Button
                             size="sm"
-                            variant="outline"
-                            className="px-2 text-xs text-muted-foreground hover:text-foreground"
+                            variant="secondary"
+                            className="bg-accent px-2 text-xs text-accent-foreground hover:bg-primary/15"
                             title={t("history.newSimulation")}
                             onClick={() => setStarting({ project })}
                           >
-                            <PlusIcon />
                             {t("history.newSimShort")}
                           </Button>
                         )}

@@ -90,7 +90,7 @@ export interface ChatSessionProps {
 }
 
 // "fix" carries several requirement blocks (one proposal each); only phase 05 sends it.
-export type SelectionIntent = "ask" | "rewrite" | "verify" | "fix";
+export type SelectionIntent = "ask" | "proofread" | "rewrite" | "verify" | "fix";
 
 /** A passage sent from the editor to the report agent. */
 export interface SelectionPayload {

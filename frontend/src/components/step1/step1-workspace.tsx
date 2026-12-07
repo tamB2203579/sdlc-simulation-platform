@@ -469,7 +469,6 @@ export function Step1Workspace({
       graphLoading={isGeneratingOntology || buildState === "building"}
       graphLiveHint={buildState === "building" ? t("graphPanel.liveBuilding") : undefined}
       logs={logs}
-      onClearLogs={() => setLogs([])}
       liveStatus={liveStatus}
       rightPanel={
         <KnowledgeBasePanel

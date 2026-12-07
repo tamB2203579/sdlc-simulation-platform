@@ -4,7 +4,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronDown, Loader2, Lock, ShieldCheck, Send, Sparkles, TriangleAlert } from "lucide-react";
+import { ChevronDown, Loader2, Lock, ShieldCheck, Sparkles, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -253,12 +253,11 @@ export function ReviewTopbarActions({
         ) : (
           <>
             <Button size="sm" variant="outline" disabled={verifying} onClick={() => void runVerification()}>
-              {verifying ? <Loader2 className="animate-spin" aria-hidden /> : <ShieldCheck aria-hidden />}
+              {verifying && <Loader2 className="animate-spin" aria-hidden />}
               {t("step5.verify.run")}
             </Button>
             {reviews.review_status === "draft" ? (
               <Button size="sm" variant="outline" disabled={pending} onClick={() => void run(() => submitReview(reportId))}>
-                <Send aria-hidden />
                 {t("step5.submit")}
               </Button>
             ) : null}
@@ -268,7 +267,6 @@ export function ReviewTopbarActions({
               title={canBaseline ? undefined : t("step5.baseline.blocked")}
               onClick={() => setConfirming(true)}
             >
-              <Lock aria-hidden />
               {t("step5.baseline.action")}
             </Button>
           </>
@@ -303,7 +301,7 @@ export function ReviewTopbarActions({
                   }
                 }}
               >
-                {pending ? <Loader2 className="animate-spin" aria-hidden /> : <Lock aria-hidden />}
+                {pending && <Loader2 className="animate-spin" aria-hidden />}
                 {t("step5.baseline.confirm")}
               </Button>
             </div>

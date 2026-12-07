@@ -9,7 +9,6 @@
   "logoAlt": "Logo {app}"
  },
  "hero": {
-  "badge": "Kỹ thuật phân tích yêu cầu Đa tác tử thế hệ mới",
   "titleLine1": "Từ Ý Tưởng Đơn Giản đến",
   "titleLine2": "Phần Mềm Thực Tế",
   "subtitle": "Công cụ đặc tả yêu cầu phần mềm đa tác tử tự hành",
@@ -47,7 +46,6 @@
  },
  "specInput": {
   "title": "Nhập đặc tả",
-  "readyBadge": "Sẵn sàng xử lý",
   "promptAi": "Gợi ý AI",
   "promptAiLoading": "Đang trau chuốt…",
   "promptAiUndo": "Hoàn tác",
@@ -301,11 +299,14 @@
   "eyebrow": "Thiết lập môi trường",
   "graphHint": "Đồ thị tri thức tiền nghiệm đang tải...",
   "adaptive": {
-   "title": "Dừng thích ứng",
-   "k": "Số vòng chờ tiến triển (k)",
-   "epsilon": "Mức tăng độ phủ tối thiểu ε (%)",
-   "extra": "Vòng cộng thêm",
-   "note": "Cuộc họp dừng khi hết việc hoặc sau k vòng liên tiếp không có tiến triển. Các việc đã xử lý và mức tăng độ phủ từ ε trở lên đều được tính. Nếu vẫn còn việc và chưa tới ngưỡng dừng, hệ thống có thể dùng số vòng cộng thêm, tối đa {max} vòng."
+   "title": "Tự động dừng",
+   "k": "Chờ tối đa (vòng)",
+   "kHint": "Dừng nếu liên tiếp không có tiến triển.",
+   "epsilon": "Tiến triển tối thiểu (%)",
+   "epsilonHint": "Mức tăng tỷ lệ hoàn thành mỗi vòng.",
+   "extra": "Vòng bổ sung",
+   "extraHint": "Chỉ dùng khi vẫn còn tiến triển.",
+   "note": "Xong việc sẽ dừng sớm. Tối đa {max} vòng."
   }
  },
  "step3": {
@@ -575,12 +576,14 @@
    "selection": {
     "aria": "Thao tác cho đoạn văn đang chọn",
     "ask": "Giải thích",
-    "rewrite": "Đọc sửa & viết lại",
+    "proofread": "Rà soát văn bản",
+    "rewrite": "Viết lại",
     "verify": "Kiểm chứng",
     "prompt": {
-     "ask": "Giải thích đoạn này và cho biết nó dựa trên căn cứ nào.",
+     "ask": "Giải thích đoạn bôi đen bằng lời dễ hiểu. Làm rõ thuật ngữ và ý nghĩa của đoạn, không chỉnh sửa văn bản.",
+     "proofread": "Rà soát đoạn này trong ngữ cảnh SRS: kiểm tra chính tả, ngữ pháp, dấu câu, định dạng, độ rõ ràng và tính nhất quán. Giữ nguyên ý nghĩa và nêu riêng những điểm còn mơ hồ.",
      "rewrite": "Viết lại đoạn này cho rõ ràng và kiểm thử được, không thêm dữ kiện mà nguồn không chống đỡ.",
-     "verify": "Kiểm chứng đoạn này với biên bản cuộc họp và đồ thị tri thức."
+     "verify": "Đối chiếu đoạn bôi đen với cả biên bản họp và đồ thị tri thức. Chỉ rõ phần có căn cứ, mâu thuẫn với nguồn và còn thiếu chi tiết hoặc bằng chứng. Nêu nguồn và giới hạn kiểm chứng, không chỉnh sửa văn bản."
     },
     "inputPlaceholder": "Chỉnh sửa với AI...",
     "submit": "Gửi"
@@ -920,7 +923,7 @@
   "deleteFailed": "Không xóa được dự án.",
   "retry": "Thử lại",
   "newSimulation": "Simulation mới từ graph của project",
-  "newSimShort": "Sim mới",
+  "newSimShort": "Mô phỏng mới",
   "continueSimulation": "Chạy tiếp simulation này",
   "followUpShort": "Chạy tiếp"
  },

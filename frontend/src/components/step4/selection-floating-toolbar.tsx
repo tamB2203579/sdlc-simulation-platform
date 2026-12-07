@@ -3,6 +3,7 @@
 /** Floating toolbar for a selected passage: quick actions and an inline AI rewrite input. */
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ArrowUp, Eye, MessageSquare, ShieldCheck, type LucideIcon } from "lucide-react";
 
 import type {
@@ -14,7 +15,7 @@ import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 const ACTIONS: { intent: SelectionIntent; Icon: LucideIcon; key: string }[] = [
-  { intent: "rewrite", Icon: Eye, key: "rewrite" },
+  { intent: "proofread", Icon: Eye, key: "proofread" },
   { intent: "ask", Icon: MessageSquare, key: "ask" },
   { intent: "verify", Icon: ShieldCheck, key: "verify" },
 ];
@@ -156,12 +157,13 @@ export function SelectionFloatingToolbar({
     isInteractingRef.current = false;
     setPosition(null);
     setInstruction("");
-    onAction("rewrite", text, customPrompt || undefined);
+    onAction(customPrompt ? "rewrite" : "proofread", text, customPrompt || undefined);
   };
 
   const hasInstruction = instruction.trim().length > 0;
 
-  return (
+  // Viewport coordinates must escape the workspace panes' layout/paint containment.
+  return createPortal(
     <div
       ref={toolbarRef}
       data-selection-toolbar
@@ -235,6 +237,7 @@ export function SelectionFloatingToolbar({
           <ArrowUp className="size-3.5 stroke-[2.5]" aria-hidden />
         </button>
       </form>
-    </div>
+    </div>,
+    document.body,
   );
 }

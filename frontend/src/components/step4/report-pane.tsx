@@ -38,7 +38,7 @@ export function ReportPane({ className, inert }: ReportPaneProps) {
   const { report, openSection, sectionRequest } = useSrsSync();
 
   const [view, setView] = useState<ReportView>("srs");
-  const [outlineOpen, setOutlineOpen] = useState(true);
+  const [outlineOpen, setOutlineOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   /** Standard preselected in the compile dialog (from the template menu). */
   const [pickerStandard, setPickerStandard] = useState<ReportStandard | null>(null);

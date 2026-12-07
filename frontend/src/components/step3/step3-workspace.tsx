@@ -632,7 +632,6 @@ export function Step3Workspace({
         </div>
       }
       logs={logs}
-      onClearLogs={() => setLogs([])}
       initialView="split"
     />
     {continuing && (

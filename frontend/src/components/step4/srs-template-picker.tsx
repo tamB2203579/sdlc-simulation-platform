@@ -3,7 +3,7 @@
 /** First-run card: compiling is an explicit LLM action; reused for regenerate with another standard. */
 
 import { useState } from "react";
-import { Check, FileText, Loader2, Sparkles } from "lucide-react";
+import { Check, Loader2 } from "lucide-react";
 
 import type { ReportStandard } from "@/api/report";
 import type { SrsTemplatePickerProps } from "@/components/step4/types";
@@ -37,9 +37,6 @@ export function SrsTemplatePicker({
     <div className="flex h-full items-center justify-center overflow-y-auto p-4">
       <div className="w-full max-w-lg space-y-5">
         <div className="space-y-1.5 text-center">
-          <span className="mx-auto flex size-11 items-center justify-center rounded-full border border-border bg-background text-primary">
-            <FileText className="size-5" aria-hidden />
-          </span>
           <h3 className="font-heading text-base font-semibold">
             {mode === "regenerate"
               ? t("step4.report.setup.regenerateTitle")
@@ -106,10 +103,8 @@ export function SrsTemplatePicker({
             onClick={() => onStart(standard)}
             className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {pending ? (
+            {pending && (
               <Loader2 className="size-4 animate-spin" aria-hidden />
-            ) : mode === "regenerate" ? null : (
-              <Sparkles className="size-4" aria-hidden />
             )}
             {pending
               ? t("step4.report.setup.starting")
