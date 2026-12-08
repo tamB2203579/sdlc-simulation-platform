@@ -205,7 +205,11 @@ def thread_normalizer_schema() -> Dict[str, Any]:
         "properties": {
             "open_items": {
                 "type": "array",
-                "description": "Unresolved decisions and unanswered questions from the latest thread state. Quote the evidence exactly.",
+                "description": (
+                    "Consolidated, self-contained unresolved decisions and unanswered questions from the latest "
+                    "thread state. Group related sub-questions on the same topic into one complete statement naming "
+                    "the feature or scope (never truncated fragments or conversational phrasing). Quote the evidence verbatim."
+                ),
                 "items": {"type": "object", "additionalProperties": False, "required": ["kind", "text", "rowid", "quote", "item_index"],
                           "properties": {"kind": {"type": "string", "enum": ["TBD", "TBR"]},
                                          "item_index": {"type": ["integer", "null"], "description": "One-based index into items, null for a thread-level question."},
