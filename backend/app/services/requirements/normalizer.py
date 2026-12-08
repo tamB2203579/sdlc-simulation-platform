@@ -61,7 +61,7 @@ GRAPH_LINK_METHOD = "llm-confirmed-v1"
 # Recorded in the set's stats; a saved set written before this rule, with text in another language, is redone once.
 LANGUAGE_RULE = "translate-all-v1"
 # Recorded in the set's stats; bump it when the statement or rationale wording changes so saved sets are redone once.
-WRITING_RULE = "predicate-statement-product-need-v2"
+WRITING_RULE = "predicate-statement-product-need-v3"
 
 # Only these kinds are deduplicated across threads; functional items keep their own thread even when similar.
 DEDUP_KINDS = frozenset({"constraint", "quality"})
@@ -104,6 +104,15 @@ def _clean_title(raw: Any, statement: str) -> str:
     if len(title) > 90 or len(title.split()) > 8:
         title = " ".join(title.split()[:8])
     return title
+
+
+def _trim_excerpt(text: str, limit: int = 120) -> str:
+    """Trim a long excerpt on a word boundary so dropped-field notes never cut mid-word."""
+    cleaned = " ".join((text or "").split())
+    if len(cleaned) <= limit:
+        return cleaned
+    clipped = cleaned[:limit].rsplit(" ", 1)[0].rstrip(",;:")
+    return f"{clipped or cleaned[:limit]}..."
 
 
 def _numbers(text: str) -> Tuple[str, ...]:
@@ -727,7 +736,14 @@ class RequirementNormalizer:
             "9. Describe the product only: never name participants, their discussion roles (business analyst, "
             "domain expert), the meeting, this thread or #numbers. Actors are product users or external systems.\n"
             "10. Record explicit item-level confirmation using an exact affirmative quote from the latest review after the latest specification. A partial confirmation covers only the stated portions. Leave confirmation null when ambiguous.\n"
-            "11. Extract every still-open question separately into open_items. Preserve explicit TBD/TBR and reservations in the latest review without reviving questions already answered. Link to the relevant item by its one-based index where possible.\n"
+            "11. Record every still-open decision, explicit TBD/TBR, and reservation in the latest review in open_items "
+            "without reviving questions already answered. Consolidate closely related sub-questions on the same "
+            "requirement or topic into one concise, self-contained open item (typically 1-2 per requirement or shared "
+            "thread concern) instead of splitting every minor detail into its own entry. Do not repeat a shared "
+            "thread-level unknown across multiple items; record it once with item_index null. Write every open item "
+            "as a complete standalone statement or question naming the feature or scope it applies to (never a "
+            "truncated fragment such as 'The handling is [TBD]' or conversational phrasing such as 'Please leave...' "
+            "or 'Can you confirm...'). Link to the relevant item by its one-based index when it applies to one item.\n"
             "12. Separate required or optional product scope from delivery priority. Only assign scope from an explicit statement in the thread and return the exact source quote. Use unspecified when scope is unclear.\n"
         )
         user_message = (
@@ -816,7 +832,7 @@ class RequirementNormalizer:
                     OpenItem(
                         id="",
                         kind="TBD",
-                        text=f"Item dropped for lacking grounded source rowids in thread #{post_id}: '{statement[:80]}'",
+                        text=f"Item dropped for lacking grounded source rowids in thread #{post_id}: '{_trim_excerpt(statement)}'",
                         item_id=None,
                         source_rowids=raw_source_rowids,
                     )
@@ -840,7 +856,7 @@ class RequirementNormalizer:
                         OpenItem(
                             id="",
                             kind="TBD",
-                            text=f"Constraint dropped for missing sources: '{c_text[:80]}'",
+                            text=f"Constraint dropped for missing sources: '{_trim_excerpt(c_text)}'",
                             item_id=item_id,
                         )
                     )
@@ -861,7 +877,7 @@ class RequirementNormalizer:
                         OpenItem(
                             id="",
                             kind="TBD",
-                            text=f"Acceptance criterion dropped for missing sources: Given {given[:30]}",
+                            text=f"Acceptance criterion dropped for missing sources: Given {_trim_excerpt(given, 90)}",
                             item_id=item_id,
                         )
                     )
@@ -886,7 +902,7 @@ class RequirementNormalizer:
                         OpenItem(
                             id="",
                             kind="TBD",
-                            text=f"Exception flow dropped for missing sources: '{cond[:60]} -> {beh[:60]}'",
+                            text=f"Exception flow dropped for missing sources: '{_trim_excerpt(cond, 80)} -> {_trim_excerpt(beh, 80)}'",
                             item_id=item_id,
                         )
                     )
@@ -906,7 +922,7 @@ class RequirementNormalizer:
                         OpenItem(
                             id="",
                             kind="TBD",
-                            text=f"Interface dropped for missing sources: '{name[:60]}'",
+                            text=f"Interface dropped for missing sources: '{_trim_excerpt(name, 80)}'",
                             item_id=item_id,
                         )
                     )
