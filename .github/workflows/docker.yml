@@ -15,9 +15,12 @@ jobs:
       github.event_name != 'workflow_run' ||
       (github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_repository.full_name == github.repository)
+    # The guard above limits PR builds to this repository; workflow_run needs explicit cache write access.
+    cache-mode: write
     runs-on: ubuntu-latest
     environment: REGISTRY_DEPLOY
     strategy:
+      fail-fast: false
       matrix:
         service: [frontend, backend]
     steps:
