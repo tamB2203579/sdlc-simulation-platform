@@ -38,6 +38,9 @@ services:
       LLM_MODEL_NAME: ${LLM_MODEL_NAME:?LLM_MODEL_NAME is required}
       LLM_EMBEDDING_MODEL: ${LLM_EMBEDDING_MODEL:?LLM_EMBEDDING_MODEL is required}
       ZEP_API_KEY: ${ZEP_API_KEY}
+      OASIS_DEFAULT_MAX_ROUNDS: ${OASIS_DEFAULT_MAX_ROUNDS:-10}
+      SIMULATION_MIN_ROUNDS: ${SIMULATION_MIN_ROUNDS:-10}
+      SIMULATION_MAX_ROUNDS: ${SIMULATION_MAX_ROUNDS:-50}
       PLANTUML_URL: http://plantuml:8080
     extra_hosts:
       - "host.docker.internal:host-gateway"
